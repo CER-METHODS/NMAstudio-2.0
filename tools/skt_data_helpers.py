@@ -141,7 +141,8 @@ def Generate_kt_standad_data(forest_data_STORAGE, num_outcomes, effect_sizes, ci
         for k in cinema_cols:
             out[f"{k}{suf}"] = ""
 
-        if i < len(cinema_data_STORAGE):
+        # (no CINeMA report uploaded: None)
+        if cinema_data_STORAGE and i < len(cinema_data_STORAGE):
             cdf = to_df(cinema_data_STORAGE[i])
             if cdf is not None and "Comparison" in cdf.columns:
                 lookup = {}
@@ -207,6 +208,43 @@ def Generate_kt_standad_data(forest_data_STORAGE, num_outcomes, effect_sizes, ci
     return merged
 
 
+# ---------- CINeMA domains next to the confidence rating (hidden until "+" in its column title) ----------
+CINEMA_DOMAINS = [
+    ("within_study", "Within-study\nbias"),
+    ("reporting", "Reporting\nbias"),
+    ("indirectness", "Indirectness"),
+    ("imprecision", "Imprecision"),
+    ("heterogeneity", "Heterogeneity"),
+    ("incoherence", "Incoherence"),
+]
+_DOMAIN_STYLE = {"white-space": "normal", "display": "grid", "text-align": "center", "alignItems": "center",
+                 "line-height": "1.25", "font-size": "13px"}
+
+
+def cinema_domain_columns(suffix=""):
+    """The six CINeMA domains of a confidence rating (fields <domain><suffix>), hidden at first: the "+" in
+    the confidence rating title shows them (HeaderWithIcon in assets/dashAgGridComponentFunctions.js)."""
+    # (simple comparisons only: the style rules of dash-ag-grid do not run any JavaScript)
+    def any_of(*words):
+        return " || ".join(f"params.value == '{w}'" for w in words)
+    good = any_of("No concerns", "no concerns", "Low risk", "low risk", "Undetected", "undetected")
+    some = any_of("Some concerns", "some concerns", "Suspected", "suspected")
+    bad = any_of("Major concerns", "major concerns", "High risk", "high risk")
+    cols = []
+    for key, header in CINEMA_DOMAINS:
+        cols.append({
+            "field": f"{key}{suffix}", "headerName": header, "hide": True, "width": 118, "minWidth": 60,
+            "resizable": True, "suppressHeaderMenuButton": True, "wrapText": True, "autoHeight": False,
+            "headerClass": "kt-domain-header",
+            "cellStyle": {"styleConditions": [
+                {"condition": good, "style": {"backgroundColor": "#e3f1e6", "color": "#1e6b45", **_DOMAIN_STYLE}},
+                {"condition": some, "style": {"backgroundColor": "#fcefd4", "color": "#8a5a00", **_DOMAIN_STYLE}},
+                {"condition": bad, "style": {"backgroundColor": "#fbe2dc", "color": "#a3352a", **_DOMAIN_STYLE}},
+            ]},
+        })
+    return cols
+
+
 def Generate_kt_standad_columnDefs(num_outcomes, outcome_names, effect_sizes):
     """
     Generate column definitions for standard KT data grid.
@@ -230,12 +268,15 @@ def Generate_kt_standad_columnDefs(num_outcomes, outcome_names, effect_sizes):
     # Treatment column
     cols.append(
         {
-            "headerName": "Treatment",
+            "headerName": "Intervention",
             "field": "Treatment",
             "suppressHeaderMenuButton": True,
             "editable": False,
             "resizable": False,
-            "cellStyle": {"font-weight": "bold"},
+            "valueFormatter": {"function": "ktName(params.value)"},  # full name once uploaded
+            "wrapText": True,
+            "cellStyle": {"font-weight": "bold", "white-space": "normal", "line-height": "1.3",
+                          "display": "flex", "align-items": "center"},
         }
     )
 
@@ -249,7 +290,7 @@ def Generate_kt_standad_columnDefs(num_outcomes, outcome_names, effect_sizes):
             "resizable": False,
             "headerComponent": "HeaderWithIcon",
             "cellRenderer": "DMC_Button",
-            "cellRendererParams": {"icon": "subway:round-arrow-3", "color": "#ffc000"},
+            "cellRendererParams": {"icon": "subway:round-arrow-3", "color": "#1f8a8a"},
             "cellStyle": {"background-color": "white", "white-space": "pre"},
         }
     )
@@ -262,7 +303,10 @@ def Generate_kt_standad_columnDefs(num_outcomes, outcome_names, effect_sizes):
             "suppressHeaderMenuButton": True,
             "editable": False,
             "resizable": False,
-            "cellStyle": {"white-space": "pre", "font-weight": "bold", "border-right": "solid 0.8px"},
+            "valueFormatter": {"function": "ktName(params.value)"},  # full name once uploaded
+            "wrapText": True,
+            "cellStyle": {"white-space": "normal", "line-height": "1.3", "font-weight": "bold",
+                          "border-right": "solid 0.8px", "display": "flex", "align-items": "center"},
         }
     )
 
@@ -284,27 +328,31 @@ def Generate_kt_standad_columnDefs(num_outcomes, outcome_names, effect_sizes):
 
         children = [
             {"field": rr_field, 
+             "cellClassRules": {"kt-no-value": "!params.value || String(params.value).trim() === ''"},
              "headerName": f"{effect_s}", 
              "headerComponent": "HeaderWithIcon", "suppressHeaderMenuButton": True},
             {
                 "field": cert_field,
                 "suppressHeaderMenuButton": True,
-                "headerName": "Confidence in the evidence",
+                "headerName": "Confidence\nrating",
                 "resizable": True,
                 "suppressSizeToFit": True,
                 "headerComponent": "HeaderWithIcon",
                 "tooltipField": cert_field,
                 "tooltipComponentParams": {"color": "#d8f0d3", "outcomeIndex": i},
                 "tooltipComponent": "CustomTooltip",
+                # "+" in the title: show / hide the CINeMA domains of this outcome
+                "headerComponentParams": {"domainCols": [f"{k}_out{i}" for k, _ in CINEMA_DOMAINS]},
                 "cellStyle": {
                     "styleConditions": [
                         {"condition": "params.value == 'High'", "style": {"backgroundColor": "rgb(90, 164, 105)", **style_certainty}},
                         {"condition": "params.value == 'Low'", "style": {"backgroundColor": "#B85042", **style_certainty}},
+                        {"condition": "params.value == 'Very low' || params.value == 'Very Low' || params.value == 'very low'", "style": {"backgroundColor": "#c4473a", "color": "#ffffff", **style_certainty}},  # very low: clearly darker than low
                         {"condition": "params.value == 'Moderate'", "style": {"backgroundColor": "rgb(248, 212, 157)", **style_certainty}},
                     ]
                 },
             },
-        ]
+        ] + cinema_domain_columns(f"_out{i}")
 
         cols.append(
             {
@@ -388,10 +436,14 @@ def Generate_advanced_data(data, p_score, net_dat, effect_size, out_idx, consist
     df = prepare_base_dataframe(data, cinema_lookup, net_split_data_lookup)
     df = add_stat_columns(df, effect_size)
     df = apply_forest_plot_options(df, effect_size, n_treatments, consistency_data, lower)
+    df = _round_numbers(df)  # numbers shown in the table (the forest plots above used the full precision)
+    range_ref_ab = pd.DataFrame(columns=['treat', 'min_value', 'max_value'])
     if effect_size in ['RR', 'OR', 'HR']:
-        range_ref_ab = compute_reference_ranges(net_dat, out_idx)
-    else:
-        range_ref_ab = pd.DataFrame(columns=['treat', 'min_value', 'max_value'])
+        # (needs event counts: none in inverse variance data, e.g. hazard ratios -> the column stays empty)
+        try:
+            range_ref_ab = compute_reference_ranges(net_dat, out_idx)
+        except (KeyError, ValueError):
+            pass
 
     row_data_default = build_grouped_rows(df, effect_size)
 
@@ -530,11 +582,34 @@ def prepare_base_dataframe(data, cinema_lookup=None, net_split_data_lookup = Non
 
     return df
 
+def _round_numbers(df, digits=2):
+    """Round every number of the table to 2 decimals, also in columns that mix numbers and text
+    (pandas' round skips those)."""
+    import numbers
+
+    def r(v):
+        if isinstance(v, bool) or not isinstance(v, numbers.Real):
+            return v
+        return round(float(v), digits) if pd.notna(v) else v
+
+    out = df.copy()
+    for col in out.columns:
+        if col == "Graph":
+            continue
+        if pd.api.types.is_numeric_dtype(out[col]):
+            out[col] = out[col].round(digits)
+        elif out[col].dtype == object:
+            out[col] = out[col].map(r)
+    return out
+
+
 def add_stat_columns(df, effect_size):
     df['CI_width_hf'] = df['CI_upper'] - df[effect_size]
     df['lower_error'] = df[effect_size] - df['CI_lower']
     df['weight'] = 1 / df['CI_width_hf']
-    return df.round(2)
+    # not rounded here: the small forest plots are drawn from these values (rounding to 2 decimals made
+    # intervals of small effects lopsided on the log scale); the numbers shown are rounded afterwards
+    return df
 
 def apply_forest_plot_options(df, effect_size, n_treatments, consistency_data, lower):
     from tools.functions_skt_forestplot import __skt_options_forstplot
@@ -558,12 +633,13 @@ def compute_reference_ranges(net_dat, outcome_idx):
     ev2 = f"event2{outcome_idx+1}"
     n2  = f"n2{outcome_idx+1}"
 
+    keep = ['studlab'] if 'studlab' in net_dat.columns else []
     long_df = pd.concat(
         [
-            net_dat[['treat1', ev1, n1]].rename(
+            net_dat[keep + ['treat1', ev1, n1]].rename(
                 columns={'treat1': 'treat', ev1: 'event', n1: 'n'}
             ),
-            net_dat[['treat2', ev2, n2]].rename(
+            net_dat[keep + ['treat2', ev2, n2]].rename(
                 columns={'treat2': 'treat', ev2: 'event', n2: 'n'}
             )
         ],
@@ -571,16 +647,31 @@ def compute_reference_ranges(net_dat, outcome_idx):
     )
     
     long_df = long_df.dropna(subset=['event', 'n'])
+    # an arm of a study with more than two arms appears in several comparisons: count it once
+    if keep:
+        long_df = long_df.drop_duplicates(subset=['studlab', 'treat'])
 
+    # risk per 1000 of each study arm: lowest, highest and mean (default risk of the effect windows)
     return (
         long_df
         .groupby('treat')
         .apply(lambda g: pd.Series({
             'min_value': (g['event'] / g['n']).min() * 1000,
-            'max_value': (g['event'] / g['n']).max() * 1000
+            'max_value': (g['event'] / g['n']).max() * 1000,
+            'mean_value': (g['event'] / g['n']).mean() * 1000,
         }))
         .reset_index()
     )
+
+
+def comparator_mean_risk(net_dat, outcome_idx, treat):
+    """Mean risk per 1000 of an intervention in the dataset (mean over its study arms), or None."""
+    try:
+        r = compute_reference_ranges(net_dat, outcome_idx)
+        v = r.loc[r['treat'] == treat, 'mean_value']
+        return None if v.empty or pd.isna(v.iloc[0]) else float(v.iloc[0])
+    except (KeyError, ValueError):
+        return None
 
 def build_grouped_rows(df, effect_size):
     rows = []
@@ -692,22 +783,26 @@ def Generate_advanced_columnDefs(effect_size):
     # Base definition for all columns, in the original order
     masterColumnDefs = [
         {
-            "headerName": "Reference Treatment",
+            "headerName": "Comparator",
             "filter": True,
             "field": "Reference",
             "headerComponent": "HeaderWithIcon",
-            "cellRenderer": "agGroupCellRenderer",
+            # treatment name + "Show comparisons" button opening the nested table
+            # (assets/dashAgGridComponentFunctions.js: NestedToggle)
+            "cellRenderer": "NestedToggle",
+            "valueFormatter": {"function": "ktName(params.value)"},  # full name once uploaded
+            "minWidth": 190,  # the "Show comparisons" button sits under the name
             'cellStyle': {'border-left': 'solid 0.8px', 'border-right': 'solid 0.8px'}
         },
-        {"headerName": "P score\n(Ranking)", "field": "pscore", "editable": True,
+        {"headerName": "Ranking\n(P-scores)", "field": "pscore", "editable": False,  # a result, not an input
          'cellStyle': {'border-right': 'solid 0.8px'}},
     ]
 
     # For RR, OR, HR, add these extra columns in order
     if effect_size in ['RR', 'OR', 'HR']:
         masterColumnDefs.extend([
-            {"headerName": "Range of the risk\n(in dataset)", "field": "risk_range",
-             "headerComponent": "HeaderWithIcon", "editable": True,
+            {"headerName": "Risk range\nin the data", "field": "risk_range",
+             "headerComponent": "HeaderWithIcon", "editable": False,  # computed from the data
              'cellStyle': {'border-right': 'solid 0.8px'}},
             {"headerName": "Risk per 1000", "field": "risk", "editable": True,
              "headerComponent": "HeaderWithIcon",
@@ -717,15 +812,7 @@ def Generate_advanced_columnDefs(effect_size):
              'cellStyle': {'color': 'grey', 'border-right': 'solid 0.8px'}}
         ])
 
-    # Columns always at the end
-    masterColumnDefs.extend([
-        {"headerName": "Scale lower\n(forestplots)", "field": "Scale_lower",
-         "headerComponent": "HeaderWithIcon", "editable": True,
-         'cellStyle': {'color': 'grey', 'border-right': 'solid 0.8px'}},
-        {"headerName": "Scale upper\n(forestplots)", "field": "Scale_upper",
-         "headerComponent": "HeaderWithIcon", "editable": True,
-         'cellStyle': {'color': 'grey', 'border-right': 'solid 0.8px'}}
-    ])
+    # (the scale of the forest plots is set once for all rows in the Options box: kt_scale_lower/upper)
 
     return masterColumnDefs
 
@@ -761,42 +848,52 @@ def Generate_advanced_detailColumnDefs(effect_size):
 
     # Columns common to all effect sizes
     detailColumnDefs = [
-        {"field": "Treatment", "headerName": "Treatment", "sortable": False, "filter": True, "width": 130,
+        {"field": "Treatment", "headerName": "Intervention", "sortable": False, "filter": True, "width": 130,
          "headerComponent": "HeaderWithIcon", "resizable": True,
-         'cellStyle': {'display': 'grid', "text-align": 'center', 'white-space': 'pre', 'line-height': 'normal', 'align-items': 'center'}},
+         "valueFormatter": {"function": "ktName(params.value)"},  # full name once uploaded
+         "wrapText": True,
+         'cellStyle': {'display': 'grid', "text-align": 'center', 'white-space': 'normal', 'line-height': 'normal', 'align-items': 'center'}},
 
-        {"field": effect_size, "headerName": "Mixed effect\n(95%CI)", "width": 180, "resizable": True,
+        {"field": effect_size, "headerName": f"Mixed {effect_size}\n(95% CI)", "width": 180, "resizable": True,
          'cellStyle': mixed_cell_style()},
 
         {"field": "Graph", "cellRenderer": "DCC_GraphClickData", "headerName": "Forest plot",
          "headerComponent": "HeaderWithIcon", "width": 300, "resizable": True,
+         "headerComponentParams": {"infoKey": "Graph"},  # "i" in the column title (how to read / drag the plots)
          'cellStyle': {'border-left': 'solid 0.8px', ''
          'border-right': 'solid 0.8px', 
         #  'background-color': 'white'
          }},
 
-        {"field": "direct", "headerName": "Direct effect\n(95%CI)", "headerComponent": "HeaderWithIcon",
+        {"field": "direct", "headerName": f"Direct {effect_size}\n(95% CI)", "headerComponent": "HeaderWithIcon",
          "width": 170, "resizable": True,
          'cellStyle': {'color': '#707B7C', 'text-align': 'center', 'display': 'grid', 'white-space': 'pre', 'line-height': 'normal', 'align-items': 'center'}},
 
-        {"field": "indirect", "headerName": "Indirect effect\n(95%CI)", "width": 170, "resizable": True,
+        {"field": "indirect", "headerName": f"Indirect {effect_size}\n(95% CI)", "width": 170, "resizable": True,
          'cellStyle': {'color': '#ABB2B9', 'text-align': 'center', 'display': 'grid', 'white-space': 'pre', 'line-height': 'normal', 'align-items': 'center'}},
 
         {"field": "p-value", "headerName": "p-value\n(Consistency)", "width": 140, "resizable": True,
          'cellStyle': {'text-align': 'center', 'display': 'grid', 'line-height': 'normal', 'white-space': 'pre', 'align-items': 'center'}},
 
-        {"field": "Certainty", "headerName": "Confidence in the evidence", "headerComponent": "HeaderWithIcon", "filter": True,
+        {"field": "Certainty", "headerName": "Confidence\nrating", "headerComponent": "HeaderWithIcon", "filter": True,
          "width": 110, "resizable": True, "tooltipField": 'Certainty',
          "tooltipComponentParams": {"color": '#d8f0d3'}, "tooltipComponent": "CustomTooltip2",
+         # "+" in the title: show / hide the CINeMA domains
+         "headerComponentParams": {"domainCols": [k for k, _ in CINEMA_DOMAINS]},
          'cellStyle': {"styleConditions": [
              {"condition": "params.value == 'High'", "style": {"backgroundColor": "rgb(90, 164, 105)", **style_certainty}},
              {"condition": "params.value == 'Moderate'", "style": {"backgroundColor": "rgb(248, 212, 157)", **style_certainty}},
-             {"condition": "params.value == 'Low'", "style": {"backgroundColor": "#B85042", **style_certainty}}
+             {"condition": "params.value == 'Low'", "style": {"backgroundColor": "#B85042", **style_certainty}},
+                        {"condition": "params.value == 'Very low' || params.value == 'Very Low' || params.value == 'very low'", "style": {"backgroundColor": "#c4473a", "color": "#ffffff", **style_certainty}}  # very low: clearly darker than low
          ]}},
 
         {"field": "Comments", "width": 120, "headerComponent": "HeaderWithIcon", "resizable": True, "editable": True,
          'cellStyle': {'border-left': 'solid 0.5px', 'text-align': 'center', 'display': 'grid', 'border-right': 'solid 0.8px'}},
     ]
+
+    # the CINeMA domains right after the confidence rating (hidden until "+")
+    pos = next(i for i, c in enumerate(detailColumnDefs) if c.get("field") == "Certainty") + 1
+    detailColumnDefs[pos:pos] = cinema_domain_columns("")
 
     if effect_size in ['RR', 'OR', 'HR']:
         detailColumnDefs.insert(2, {"field": "ab_difference", "headerName": "Absolute Difference",
@@ -822,14 +919,29 @@ def _first_number(x):
 
 
 def treated_risk(base_risk, eff, measure):
+    """Risk with the intervention (a proportion, 0-1) from the risk with the comparator (0-1) and the relative
+    effect: RR multiplies the risk, OR the odds, HR acts on survival (1 - (1 - risk) ** HR). At most 1."""
+    if base_risk is None or eff is None:
+        return None
+    p = min(max(float(base_risk), 0.0), 1.0)
     if measure == "RR":
-        return base_risk * eff
+        return min(p * eff, 1.0)
     elif measure == "OR":
-        odds_c = base_risk / (1 - base_risk)
-        odds_t = odds_c * eff
+        if p >= 1.0:
+            return 1.0
+        odds_t = p / (1 - p) * eff
         return odds_t / (1 + odds_t)
+    elif measure == "HR":
+        return 1 - (1 - p) ** eff
     else:
         return None
+
+
+def risk_per_1000(base_per_1000, eff, measure):
+    """treated_risk with risks per 1000 (rounded): the absolute differences of NMA-KIT (effect windows,
+    Detailed report, KIT summary) all use this."""
+    r = treated_risk(float(base_per_1000) / 1000.0, eff, measure)
+    return None if r is None else int(round(r * 1000))
     
 def _change_abs_diff(change, rowData, effect_size):
     df = pd.DataFrame(rowData).reset_index(drop=True)
@@ -847,12 +959,15 @@ def _change_abs_diff(change, rowData, effect_size):
         if eff is None or ci_lo is None or ci_up is None:
             continue
 
-        risk_t = int(treated_risk(base_risk, eff, effect_size))
+        # (the risk is per 1000: it used to go into the OR formula as it was, which gave wrong values)
+        risk_t = risk_per_1000(base_risk, eff, effect_size)
+        if risk_t is None:
+            continue
         diff = risk_t - base_risk
         sign = "more" if diff > 0 else "less"
 
-        lo = int(treated_risk(base_risk, ci_lo, effect_size)) - base_risk
-        up = int(treated_risk(base_risk, ci_up, effect_size)) - base_risk
+        lo = risk_per_1000(base_risk, ci_lo, effect_size) - base_risk
+        up = risk_per_1000(base_risk, ci_up, effect_size) - base_risk
         sign_l = "more" if lo > 0 else "less"
         sign_u = "more" if up > 0 else "less"
 
@@ -887,21 +1002,35 @@ def update_indirect_direct(row):
 
 from dash import ctx
 
-def update_kt_plots_scale(value_effect, value_change, lower, rowData, effect_size):
+def _valid_scale(scale_lower, scale_upper, effect_size):
+    """Scale limits from the Options box: numbers, > 0 on a ratio (log) scale, lower < upper."""
+    lo, hi = _first_number(scale_lower), _first_number(scale_upper)
+    if effect_size in ["RR", "OR", "HR"]:
+        lo = lo if lo is not None and lo > 0 else None
+        hi = hi if hi is not None and hi > 0 else None
+    if lo is not None and hi is not None and lo >= hi:
+        return None, None
+    return lo, hi
+
+
+def update_kt_plots_scale(value_effect, value_change, lower, rowData, effect_size,
+                          scale_lower=None, scale_upper=None):
     df = pd.DataFrame(rowData)
 
     triggered = ctx.triggered_id
+    opt_lower, opt_upper = _valid_scale(scale_lower, scale_upper, effect_size)
 
     # --------------------------------------------------
-    # 1. value_effect changed → update ALL rows
+    # 1. an option changed (effects, smallest worthwhile difference, scale) → update ALL rows
     #    even if value_effect == []
     # --------------------------------------------------
-    if triggered == "checklist_effects" or triggered == "range_lower":
+    if triggered in ("checklist_effects", "range_lower", "kt_scale_lower", "kt_scale_upper"):
         for i in range(len(df)):
             row = df.iloc[i]
 
-            row_scale_lower = _first_number(row.get("Scale_lower"))
-            row_scale_upper = _first_number(row.get("Scale_upper"))            
+            # scale: one for all rows (Options box)
+            row_scale_lower = opt_lower
+            row_scale_upper = opt_upper
 
             df.iloc[i] = __kt_options_forstplot_row(
                 value_effect,
@@ -957,13 +1086,13 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
 
     # Compute row-specific scale
     if scale_lower is not None and scale_upper is not None:
-        range_scale = [np.log10(scale_lower), np.log10(scale_upper)] if effect_size in ["RR", "OR"] else [scale_lower, scale_upper]
+        range_scale = [np.log10(scale_lower), np.log10(scale_upper)] if effect_size in ["RR", "OR", "HR"] else [scale_lower, scale_upper]
     elif scale_lower is not None:
-        range_scale = [np.log10(scale_lower), np.log10(max(up_rng_max, up_mix_max))] if effect_size in ["RR", "OR"] else [scale_lower, max(up_rng_max, up_mix_max)]
+        range_scale = [np.log10(scale_lower), np.log10(max(up_rng_max, up_mix_max))] if effect_size in ["RR", "OR", "HR"] else [scale_lower, max(up_rng_max, up_mix_max)]
     elif scale_upper is not None:
-        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(scale_upper)] if effect_size in ["RR", "OR"] else [min(low_rng_min, low_mix_min), scale_upper]
+        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(scale_upper)] if effect_size in ["RR", "OR", "HR"] else [min(low_rng_min, low_mix_min), scale_upper]
     else:
-        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(max(up_rng_max, 10, up_mix_max))] if effect_size in ["RR", "OR"] else [min(low_rng_min, low_mix_min), max(up_rng_max, up_mix_max)]
+        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(max(up_rng_max, 10, up_mix_max))] if effect_size in ["RR", "OR", "HR"] else [min(low_rng_min, low_mix_min), max(up_rng_max, up_mix_max)]
 
     fig_template = go.Figure(go.Scatter(y=[], x=[]))
 
@@ -995,7 +1124,7 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
     )
     fig_template.update_xaxes(
         ticks="outside",
-        type="log" if effect_size in ["RR", "OR"] else "linear",
+        type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
         showgrid=False,
         # autorange=True,
         showline=True,
@@ -1083,14 +1212,14 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
             )
             fig.update_xaxes(
                 ticks="outside",
-                type="log" if effect_size in ["RR", "OR"] else "linear",
+                type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
                 range=range_scale,
             )
 
         fig.update_layout(
             barmode="group",
             bargap=0.25,
-            xaxis=dict(range=range_scale, type="log" if effect_size in ["RR", "OR"] else "linear"),
+            xaxis=dict(range=range_scale, type="log" if effect_size in ["RR", "OR", "HR"] else "linear"),
             # xaxis=dict(range=[min(low_rng_min, -10), up_rng_max]),
             showlegend=False,
             yaxis_visible=False,
@@ -1106,9 +1235,9 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
                     type="rect",
                     xref="x",
                     yref="paper",
-                    x0=f"{1/(1-lower)}" if effect_size in ["RR", "OR"] else f"{lower}",
+                    x0=f"{1/(1-lower)}" if effect_size in ["RR", "OR", "HR"] else f"{lower}",
                     y0="0",
-                    x1=f"{1-lower}" if effect_size in ["RR", "OR"] else f"{-lower}",
+                    x1=f"{1-lower}" if effect_size in ["RR", "OR", "HR"] else f"{-lower}",
                     y1="1",
                     fillcolor="orange",
                     opacity=0.4,
@@ -1121,7 +1250,7 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
 
         fig.add_trace(
             go.Scatter(
-                x=[1/(1-lower), 1-lower] if effect_size in ["RR", "OR"] else [0 - lower, 0 + lower],  # x-coordinate in the middle of the shape
+                x=[1/(1-lower), 1-lower] if effect_size in ["RR", "OR", "HR"] else [0 - lower, 0 + lower],  # x-coordinate in the middle of the shape
                 y=[
                     0,
                     0,
@@ -1144,8 +1273,8 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
             y0=0,
             y1=1,
             xref="x",
-            x0=1 if effect_size in ["RR", "OR"] else 0,
-            x1=1 if effect_size in ["RR", "OR"] else 0,
+            x0=1 if effect_size in ["RR", "OR", "HR"] else 0,
+            x1=1 if effect_size in ["RR", "OR", "HR"] else 0,
             line=dict(color="green", width=2, dash="dot"),
             layer="below",
         )
@@ -1154,3 +1283,70 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
 
     row["Treatments"] = treatments_orig.to_dict("records")
     return row
+
+
+
+def add_absolute_labels(df, net_df, num_outcomes, effect_sizes):
+    """KIT summary, "Absolute differences": for each RR / OR outcome a column abs_out<i>_label with the
+    difference per 1000 between the intervention and the comparator (95% CI), at the comparator's mean risk
+    in the dataset (the risk the effect windows start with)."""
+    def phrase(d):
+        return "no difference" if d == 0 else f"{abs(d)} {'more' if d > 0 else 'fewer'}"
+
+    for i in range(1, int(num_outcomes or 0) + 1):
+        es = effect_sizes[i - 1] if i - 1 < len(effect_sizes) else None
+        col, lo_c, hi_c = f"{es}_out{i}", f"CI_lower_out{i}", f"CI_upper_out{i}"
+        label = f"abs_out{i}_label"
+        if es not in ("RR", "OR", "HR") or col not in df.columns:
+            continue
+        try:
+            ranges = compute_reference_ranges(net_df, i - 1)
+            means = dict(zip(ranges["treat"], ranges["mean_value"]))
+        except (KeyError, ValueError):
+            means = {}
+
+        def one(row):
+            base = means.get(row["Reference"])
+            eff, lo, hi = row.get(col), row.get(lo_c), row.get(hi_c)
+            if base is None or pd.isna(base) or pd.isna(eff):
+                return ""
+            p0 = float(base) / 1000.0
+
+            def risk(e):
+                r = treated_risk(p0, float(e), es)
+                # a risk cannot be above 1000 per 1000 (a large RR with a high comparator risk)
+                return None if r is None else int(round(min(r, 1.0) * 1000))
+
+            b = int(round(p0 * 1000))
+            d = risk(eff) - b
+            text = f"{phrase(d)} per 1000"
+            if pd.notna(lo) and pd.notna(hi):
+                text += f"\n({phrase(risk(lo) - b)} to {phrase(risk(hi) - b)})"
+            return text
+
+        df[label] = df.apply(one, axis=1)
+    return df
+
+
+def summary_effect_mode(column_defs, absolute):
+    """KIT summary columns for "Relative effects" (as built) or "Absolute differences": the RR / OR cells show
+    abs_out<i>_label instead (the cell value stays the relative effect, so clicking a cell still opens the
+    effect window)."""
+    if not absolute:
+        return column_defs
+    out = []
+    for col in column_defs:
+        col = dict(col)
+        children = []
+        for child in col.get("children") or []:
+            child = dict(child)
+            m = re.fullmatch(r"(RR|OR|HR)_out(\d+)_label", str(child.get("field", "")))
+            if m:
+                i = m.group(2)
+                child["valueFormatter"] = {"function": f"(params.data && params.data.abs_out{i}_label) || ''"}
+                child["headerName"] = "Absolute difference\nper 1000"
+            children.append(child)
+        if children:
+            col["children"] = children
+        out.append(col)
+    return out

@@ -254,7 +254,7 @@ modal_treat_compare = [
         },
     },
     {
-        "headerName": "Study size",
+        "headerName": "Sample size",
         "field": "sample_size",
         "suppressHeaderMenuButton": True,
         "editable": False,

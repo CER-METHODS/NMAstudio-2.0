@@ -618,6 +618,7 @@ def __data_trans(
     net_data_STORAGE,
     raw_data_STORAGE,
     results_ready_STORAGE,
+    robselectors=None,
 ):
     ctx = dash.callback_context
     if not ctx.triggered:
@@ -688,17 +689,24 @@ def __data_trans(
         effect_data = [[] for _ in range(number_outcomes)]
         direct_data = [[] for _ in range(number_outcomes)]
 
+        # (source column, new column) pairs: the same source column may feed several new columns (e.g. one
+        # sample size column for two outcomes, or the study ID also used as the study name)
+        pairs = []
         if search_value_format == "iv":
-            studlab, treat1, treat2, rob, year = overall_variables[0:]
+            # study name, year and the two intervention-class columns are optional
+            # order as in setup box 4: study ID, study name, interventions, their classes, then year
+            studlab, sname, treat1, treat2, cls1, cls2, year = (list(overall_variables) + [None] * 7)[:7]
             var_dict1 = {
                 studlab: "studlab",
                 treat1: "treat1",
                 treat2: "treat2",
             }
-            if rob:
-                var_dict1[rob] = "rob"
             if year:
                 var_dict1[year] = "year"
+            if cls1:
+                var_dict1[cls1] = "treat_class1"
+            if cls2:
+                var_dict1[cls2] = "treat_class2"
             iv_data = [
                 [] for _ in range(number_outcomes)
             ]  # Initialize as a list of lists
@@ -708,10 +716,9 @@ def __data_trans(
                 effect_data[i] = effectselectors[i]
                 direct_data[i] = directionselectors[i]
 
-            TE_dict = {iv_data[i][0]: f"TE{i + 1}" for i in range(number_outcomes)}
-            seTE_dict = {iv_data[i][1]: f"seTE{i + 1}" for i in range(number_outcomes)}
-            n1_dict = {iv_data[i][2]: f"n1{i + 1}" for i in range(number_outcomes)}
-            n2_dict = {iv_data[i][3]: f"n2{i + 1}" for i in range(number_outcomes)}
+            for i in range(number_outcomes):
+                for src, dst in zip(iv_data[i], [f"TE{i + 1}", f"seTE{i + 1}", f"n1{i + 1}", f"n2{i + 1}"]):
+                    pairs.append((src, dst))
             effect_size = {
                 f"effect_size{i + 1}": effect_data[i] for i in range(number_outcomes)
             }
@@ -720,21 +727,23 @@ def __data_trans(
                 for i in range(number_outcomes)
             }
 
-            var_dict = var_dict1.copy()  # Make a copy of the first dictionary
-            var_dict.update({**TE_dict, **seTE_dict, **n1_dict, **n2_dict})  # Merge
+            var_dict = var_dict1.copy()
             var_outcomes.update({**effect_size, **direct})
 
         elif search_value_format == "contrast":
-            studlab, treat1, treat2, rob, year = overall_variables[0:]
+            # study name, year and the two intervention-class columns are optional
+            studlab, sname, treat1, treat2, cls1, cls2, year = (list(overall_variables) + [None] * 7)[:7]
             var_dict1 = {
                 studlab: "studlab",
                 treat1: "treat1",
                 treat2: "treat2",
             }
-            if rob:
-                var_dict1[rob] = "rob"
             if year:
                 var_dict1[year] = "year"
+            if cls1:
+                var_dict1[cls1] = "treat_class1"
+            if cls2:
+                var_dict1[cls2] = "treat_class2"
             len_n = [6 if type_i == "continuous" else 4 for type_i in outcome_type]
             len_ci = [sum(len_n[: i_n + 1]) for i_n in range(len(len_n))]
             iv_data = [
@@ -767,23 +776,20 @@ def __data_trans(
                 for i in range(number_outcomes)
             }
 
-            result_dict = {}
-            add_dirct = {}
             for sublist_a, sublist_b in zip(iv_data, name_n):
                 for key, value in zip(sublist_a, sublist_b):
-                    add_dirct = {key: value}
-                    result_dict.update({**add_dirct})
-
-            var_dict.update({**result_dict})
+                    pairs.append((key, value))
             var_outcomes.update({**effect_size, **direct})
 
         else:
-            studlab, treat, rob, year = overall_variables[0:]
+            # study name, year and the intervention-class column are optional
+            # order as in setup box 4: study ID, study name, intervention, its class, then year
+            studlab, sname, treat, cls, year = (list(overall_variables) + [None] * 5)[:5]
             var_dict1 = {studlab: "studlab", treat: "treat"}
-            if rob:
-                var_dict1[rob] = "rob"
             if year:
                 var_dict1[year] = "year"
+            if cls:
+                var_dict1[cls] = "treat_class"
             len_n = [3 if type_i == "continuous" else 2 for type_i in outcome_type]
             len_ci = [sum(len_n[: i_n + 1]) for i_n in range(len(len_n))]
             long_data = [
@@ -809,22 +815,46 @@ def __data_trans(
                 for i in range(number_outcomes)
             }
 
-            result_dict = {}
-            add_dirct = {}
             for sublist_a, sublist_b in zip(long_data, name_n):
                 for key, value in zip(sublist_a, sublist_b):
-                    add_dirct = {key: value}
-                    result_dict.update({**add_dirct})
-
-            var_dict.update({**result_dict})
+                    pairs.append((key, value))
             var_outcomes.update({**effect_size, **direct})
 
-        data_user.rename(columns=var_dict, inplace=True)
+        # Intervention class: only used when chosen in setup. Columns that merely have the same
+        # name (treat_class, treat_class1/2) are dropped unless the user picked them, so
+        # "Grouping by class" is only offered when classes were provided, and a chosen column
+        # never ends up next to a same-named one.
+        for col in ("treat_class", "treat_class1", "treat_class2"):
+            if col in data_user.columns and col not in var_dict:
+                data_user = data_user.drop(columns=[col])
 
-        # Handle rob column: if not selected by user, set to NaN
-        # (even if CSV has a column named "rob" that wasn't mapped)
-        if "rob" not in var_dict.values():
-            data_user["rob"] = np.nan
+        # overall columns, study name and the risk of bias of each outcome
+        pairs = [(src, dst) for src, dst in var_dict.items()] + pairs
+        if sname:
+            pairs.append((sname, "study_name"))
+        for i_out, rob_src in enumerate(list(robselectors or [])[:number_outcomes]):
+            if rob_src:
+                pairs.append((rob_src, f"rob_o{i_out + 1}"))
+        # copy instead of rename: one source column can feed several analysis columns
+        source = data_user
+        used_sources = {src for src, _ in pairs if src in source.columns}
+        new_data = source.drop(columns=list(used_sources))
+        for src, dst in pairs:
+            if src in source.columns:
+                new_data[dst] = source[src].values
+        data_user = new_data
+
+        # inverse variance: the numbers of participants are optional; without them the columns are empty
+        # (the participant counts are then not shown)
+        if search_value_format == "iv":
+            for k in range(1, number_outcomes + 1):
+                for c in (f"n1{k}", f"n2{k}"):
+                    if c not in data_user.columns:
+                        data_user[c] = np.nan
+
+        # "rob" (older code and projects): the risk of bias of the first outcome that has one
+        rob_cols = [f"rob_o{k + 1}" for k in range(number_outcomes) if f"rob_o{k + 1}" in data_user.columns]
+        data_user["rob"] = data_user[rob_cols[0]] if rob_cols else np.nan
 
         # Handle year column: if not selected by user, set to NaN
         # (even if CSV has a column named "year" that wasn't mapped)
@@ -864,6 +894,13 @@ def __data_trans(
 
         try:
             data = adjust_data(data_user, search_value_format, number_outcomes)
+            # meta::pairwise adds the arm number to extra columns (study_name -> study_name1 / study_name2):
+            # the study-level value of the first arm is kept under the original name
+            for base in ["study_name"] + [f"rob_o{k + 1}" for k in range(number_outcomes)]:
+                if base not in data.columns and f"{base}1" in data.columns:
+                    data = data.rename(columns={f"{base}1": base})
+                    if f"{base}2" in data.columns:
+                        data = data.drop(columns=[f"{base}2"])
             net_data_STORAGE = {"data": data.to_json(orient="split")}
             # data.to_csv('db/update_dat.csv', encoding='utf-8')
 

@@ -1,4 +1,5 @@
 import dash_ag_grid as dag
+from tools.utils import fit_header_widths
 import os
 import pandas as pd
 import itertools
@@ -71,7 +72,7 @@ style_certainty = {
 
 ColumnDefs_treat_compare = [
    
-    {"headerName": "Treatment", 
+    {"headerName": "Intervention", 
      "field": "Treatment",
      "suppressHeaderMenuButton": True,
      "editable": False,
@@ -93,7 +94,7 @@ ColumnDefs_treat_compare = [
      "cellRendererParams": {
             # "variant": "text",
             "icon": "subway:round-arrow-3",  # Use 'icon' instead of 'leftIcon' or 'rightIcon'
-            "color": "#ffc000",
+            "color": "#1f8a8a",
         },
      'cellStyle': {
         'background-color': 'white',
@@ -129,7 +130,7 @@ ColumnDefs_treat_compare = [
             #  },
             {'field': 'Certainty_out1',
              "suppressHeaderMenuButton": True, 
-             'headerName': 'Confidence in the evidence',
+             'headerName': 'Confidence\nrating',
              "resizable": False,
              "headerComponent": "HeaderWithIcon",
              "tooltipField": 'Certainty_out1',
@@ -139,6 +140,7 @@ ColumnDefs_treat_compare = [
                         "styleConditions": [
                         {"condition": "params.value == 'High'", "style": {"backgroundColor": "rgb(90, 164, 105)", **style_certainty}},   
                         {"condition": "params.value == 'Low'", "style": {"backgroundColor": "#B85042", **style_certainty}},
+                        {"condition": "params.value == 'Very low' || params.value == 'Very Low' || params.value == 'very low'", "style": {"backgroundColor": "#c4473a", "color": "#ffffff", **style_certainty}},  # very low: clearly darker than low
                         {"condition": "params.value == 'Moderate'", "style": {"backgroundColor": "rgb(248, 212, 157)", **style_certainty}},       
                     ]}
              },
@@ -167,6 +169,7 @@ ColumnDefs_treat_compare = [
                         "styleConditions": [
                         {"condition": "params.value == 'High'", "style": {"backgroundColor": "rgb(90, 164, 105)", **style_certainty}},   
                         {"condition": "params.value == 'Low'", "style": {"backgroundColor": "#B85042", **style_certainty}},
+                        {"condition": "params.value == 'Very low' || params.value == 'Very Low' || params.value == 'very low'", "style": {"backgroundColor": "#c4473a", "color": "#ffffff", **style_certainty}},  # very low: clearly darker than low
                         {"condition": "params.value == 'Moderate'", "style": {"backgroundColor": "rgb(248, 212, 157)", **style_certainty}},       
                     ]}
              },
@@ -179,7 +182,7 @@ treat_compare_grid = dag.AgGrid(
     className="ag-theme-alpine color-fonts",
     enableEnterpriseModules=True,
     licenseKey=os.environ["AG_GRID_KEY"],
-    columnDefs=ColumnDefs_treat_compare,
+    columnDefs=fit_header_widths(ColumnDefs_treat_compare),
     rowData = df.to_dict("records"),
     dangerously_allow_code=True,
     dashGridOptions = {"rowHeight": 60,
@@ -211,7 +214,8 @@ treat_compare_grid = dag.AgGrid(
     # use column flex sizing instead of sizeToFit so columns always fill width
     
     getRowId='params.data.index', 
-    columnSize="sizeToFit", 
+    # (no "sizeToFit": it squeezed the effect columns and cut the numbers; the starting widths are set by
+    #  _kt_summary_widths in pages/knowledge_translation.py) 
     style={ 
            "width": "100%",
            "maxHeight": "1000px",   # set your max
@@ -245,9 +249,6 @@ modal_treat_compare = [
      "suppressHeaderMenuButton": True,
      "editable": False,
      "resizable": False,
-     'cellStyle': {
-        'background-color': '#ffecb3',
-        },
     #  "cellRenderer": "StudyLink",
      },
      
@@ -266,19 +267,13 @@ modal_treat_compare = [
      "suppressHeaderMenuButton": True,
      "editable": False,
      "resizable": False,
-     'cellStyle': {
-        'background-color': '#ffecb3',
-        }
      },
      
-     {"headerName": "Study size", 
-     "field": "sample_size",
+     {"headerName": "Sample size", 
+     "field": "study_size",
      "suppressHeaderMenuButton": True,
      "editable": False,
      "resizable": False,
-     'cellStyle': {
-        'background-color': '#ffecb3',
-        }
      },
 
      {"headerName": "Age", 
@@ -286,9 +281,6 @@ modal_treat_compare = [
      "suppressHeaderMenuButton": True,
      "editable": False,
      "resizable": False,
-     'cellStyle': {
-        'background-color': '#ffecb3',
-        }
      },
 
      {"headerName": "BMI", 
@@ -296,9 +288,6 @@ modal_treat_compare = [
      "suppressHeaderMenuButton": True,
      "editable": False,
      "resizable": False,
-     'cellStyle': {
-        'background-color': '#ffecb3',
-        }
      },
 
      {"headerName": "Weight", 
@@ -306,9 +295,6 @@ modal_treat_compare = [
      "suppressHeaderMenuButton": True,
      "editable": False,
      "resizable": False,
-     'cellStyle': {
-        'background-color': '#ffecb3',
-        }
      },
      
      {"headerName": "Risk of bias", 
@@ -332,10 +318,12 @@ modal_compare_grid = dag.AgGrid(
     # className="ag-theme-alpine color-fonts",
     enableEnterpriseModules=True,
     licenseKey=os.environ["AG_GRID_KEY"],
-    columnDefs=modal_treat_compare,
+    columnDefs=fit_header_widths(modal_treat_compare),
     rowData = filtered_df.to_dict("records"),
     dangerously_allow_code=True,
-    dashGridOptions = {"rowHeight": 60},
+    dashGridOptions = {"rowHeight": 60,
+                       # empty when no study compares the two interventions head-to-head
+                       "overlayNoRowsTemplate": "No study compares these two interventions directly."},
     suppressDragLeaveHidesColumns=False,
     defaultColDef={
                     'filter':True,
@@ -356,7 +344,8 @@ modal_compare_grid = dag.AgGrid(
                     # "tooltipComponent": "CustomTooltip"
                     },
     # columnSize="autoSize", 
-    getRowId='params.data.studlab', 
+    # one row per study and comparison (a multi-arm study has several rows in "All studies")
+    getRowId="params.data.studlab + '|' + params.data.treat1 + '|' + params.data.treat2", 
     style={ 
         # "width": "100%",
         #    'height':f'{45.5 *30}px'
@@ -407,7 +396,7 @@ modal_fullname_grid = dag.AgGrid(
     # className="ag-theme-alpine color-fonts",
     enableEnterpriseModules=True,
     licenseKey=os.environ["AG_GRID_KEY"],
-    columnDefs=modal_fullname_column,
+    columnDefs=fit_header_widths(modal_fullname_column),
     rowData = fullname_df.to_dict("records"),
     dangerously_allow_code=True,
     dashGridOptions = {"rowHeight": 60},
@@ -439,3 +428,25 @@ modal_fullname_grid = dag.AgGrid(
            }
 )
 
+
+
+
+# "See all studies" window (tools/layouts_KT.py model_all_studies): every study of the network for one outcome
+all_studies_grid = dag.AgGrid(
+    id="kt_all_studies_grid",
+    enableEnterpriseModules=True,
+    licenseKey=os.environ["AG_GRID_KEY"],
+    columnDefs=[],
+    rowData=[],
+    dangerously_allow_code=True,
+    dashGridOptions={"rowHeight": 56, "overlayNoRowsTemplate": "No study reports this outcome."},
+    defaultColDef={
+        "filter": True,
+        "sortable": True,
+        "wrapText": True,
+        "cellStyle": {"white-space": "pre", "display": "grid", "text-align": "center",
+                      "align-items": "center", "line-height": "normal"},
+    },
+    getRowId="params.data.studlab + '|' + params.data.treat1 + '|' + params.data.treat2",
+    style={"height": "65vh", "width": "100%"},
+)

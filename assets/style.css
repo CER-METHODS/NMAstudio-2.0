@@ -2656,3 +2656,30 @@ margin: 10px
         top: 150%;
     }
 }
+/* Homepage: "Download a demonstration dataset" and "See an explanation..." row */
+.demo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 0.5rem clamp(1rem, 3vw, 3rem);
+    margin: 0 auto;
+    padding: 0 1rem;
+}
+
+/* override Bootstrap .row > * rules (full width, padding) */
+.demo-actions > * {
+    width: auto;
+    max-width: 100%;
+    padding: 0;
+}
+
+.demo-actions-button {
+    display: inline-block;
+    padding: 0.3rem 0.8rem;
+    white-space: normal;
+}
+
+.demo-actions-and {
+    align-self: center;
+}

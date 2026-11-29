@@ -7,12 +7,14 @@ league_info = html.P(
     "for the selected outcome and the upper triangles shows the direct estimates. "
     "Each cell includes the relative effect along with the respective confidence "
     "interval of the intervention in the column versus the intervention in the row. "
-    "Empty cells correspond to comparisons without direct evidence",
+    "Empty cells correspond to comparisons without direct evidence. "
+    "Network graph: click interventions (nodes, hold Shift for several) to show only those interventions in "
+    "the table, in the order you click them; click the white space of the graph to see all again.",
     className="infoModal",
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
 
-infoLeague1 = __info_modal("league1", "Infobox", league_info, "left")
+infoLeague1 = __info_modal("league1", "League table", league_info, "left")
 
 rob_info = html.P(
     "By default, the colors in the cells represent the average risk of bias of the "
@@ -23,7 +25,7 @@ rob_info = html.P(
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
 
-infoRoB = __info_modal("RoB", "Infobox", rob_info)
+infoRoB = __info_modal("RoB", "Risk of bias colouring", rob_info)
 
 cinema_info = html.P(
     "This requires that the CINeMA evaluation has been already performed for the "
@@ -35,16 +37,17 @@ cinema_info = html.P(
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
 
-infoCinema = __info_modal("cinema", "Infobox", cinema_info)
+infoCinema = __info_modal("cinema", "CINeMA rating colouring", cinema_info)
 
 league2_info = html.P(
     "The lower triangle corresponds to the network estimates for the first outcome "
-    "and the upper triangle to the network estimates for the second outcome as these "
-    "have been specified during data upload. Select the interventions in the network "
-    "diagram in the desired order to re-order or reduce the interventions in the "
-    "diagonal of the table",
+    "and the upper triangle to the network estimates for the second outcome. At first these are "
+    "the two outcomes chosen in the Setup page (main league table); choose the outcomes of the lower and the upper triangle above the table "
+    "to make it for any other two outcomes (the table is then computed again, which takes a few "
+    "seconds). Select the interventions in the network diagram in the desired order to re-order or "
+    "reduce the interventions in the diagonal of the table.",
     className="infoModal",
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
 
-infoLeague2 = __info_modal("league2", "Infobox", league2_info, "left")
+infoLeague2 = __info_modal("league2", "League table for two outcomes", league2_info, "left")

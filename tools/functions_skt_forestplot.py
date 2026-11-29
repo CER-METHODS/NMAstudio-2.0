@@ -11,6 +11,30 @@ def update_indirect_direct(row):
     return row
 
 
+
+def _interval_limits(data_ex, effect_size):
+    """(upper, lower) limits of the automatic scale of a nested table: wide enough for every interval
+    shown (confidence, prediction, direct and indirect), so none is cut on one side only; on the log
+    scale kept within 0.01 to 100 (wider intervals get an arrow at the edge: assets/
+    dashAgGridComponentFunctions.js)."""
+    lows, highs = [], []
+    for lo_col, hi_col in (("CI_lower", "CI_upper"), ("pre_lower", "pre_upper"),
+                           ("direct_lower", "direct_upper"), ("indirect_lower", "indirect_upper")):
+        if lo_col in data_ex.columns:
+            lows.append(pd.to_numeric(data_ex[lo_col], errors="coerce"))
+        if hi_col in data_ex.columns:
+            highs.append(pd.to_numeric(data_ex[hi_col], errors="coerce"))
+    lo = pd.concat(lows).min() if lows else np.nan
+    hi = pd.concat(highs).max() if highs else np.nan
+    log = effect_size in ("RR", "OR", "HR")
+    if log:
+        lo = 0.1 if not np.isfinite(lo) or lo <= 0 else max(lo, 0.01)
+        hi = 10 if not np.isfinite(hi) else min(hi, 100)
+    else:
+        lo = 0 if not np.isfinite(lo) else lo
+        hi = 0 if not np.isfinite(hi) else hi
+    return hi, lo
+
 def __skt_options_forstplot(
     value_effect, df, consistency_data,lower, effect_size, n_treatments, scale_lower, scale_upper, refer_name
 ):
@@ -41,7 +65,7 @@ def __skt_options_forstplot(
 
     for j in range(0, n_total, n_treatments):
         data_ex = df[j + 1 : j + n_treatments]
-        up_rng_max, low_rng_min = data_ex.CI_upper.mean(), data_ex.CI_lower.mean()
+        up_rng_max, low_rng_min = _interval_limits(data_ex, effect_size)  # every interval fits (PI too)
         # up_rng_max = 10**np.floor(np.log10(up_rng_max))
         # low_rng_min = 10 ** np.floor(np.log10(low_rng_min))
 
@@ -55,14 +79,14 @@ def __skt_options_forstplot(
             and scale_lower is not None
             and scale_upper is not None
         ):
-            range_scale = [np.log10(scale_lower), np.log10(scale_upper)] if effect_size in ["RR", "OR"] else [scale_lower, scale_upper]
+            range_scale = [np.log10(scale_lower), np.log10(scale_upper)] if effect_size in ["RR", "OR", "HR"] else [scale_lower, scale_upper]
         elif (
             refer_name is not None
             and refer_name == df["Reference"][j + 1]
             and scale_lower is not None
             and scale_upper is None
         ):
-            range_scale = [np.log10(scale_lower), np.log10(max(up_rng_max, up_mix_max))] if effect_size in ["RR", "OR"] else [scale_lower, max(up_rng_max, up_mix_max)]
+            range_scale = [np.log10(scale_lower), np.log10(max(up_rng_max, up_mix_max))] if effect_size in ["RR", "OR", "HR"] else [scale_lower, max(up_rng_max, up_mix_max)]
         elif (
             refer_name is not None
             and refer_name == df["Reference"][j + 1]
@@ -72,12 +96,12 @@ def __skt_options_forstplot(
             range_scale = [
                 np.log10(min(low_rng_min, 0.1, low_mix_min)),
                 np.log10(scale_upper),
-            ] if effect_size in ["RR", "OR"] else [min(low_rng_min, low_mix_min), scale_upper]
+            ] if effect_size in ["RR", "OR", "HR"] else [min(low_rng_min, low_mix_min), scale_upper]
         else:
             range_scale = [
                 np.log10(min(low_rng_min, 0.1, low_mix_min)),
                 np.log10(max(up_rng_max, 10, up_mix_max)),
-            ] if effect_size in ["RR", "OR"] else [min(low_rng_min, low_mix_min), max(up_rng_max, up_mix_max)]
+            ] if effect_size in ["RR", "OR", "HR"] else [min(low_rng_min, low_mix_min), max(up_rng_max, up_mix_max)]
 
         # print(range_scale) if j == 0  else 0
         fig = go.Figure(go.Scatter(y=[], x=[]))
@@ -110,7 +134,7 @@ def __skt_options_forstplot(
         )
         fig.update_xaxes(
             ticks="outside",
-            type="log" if effect_size in ["RR", "OR"] else "linear",
+            type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
             showgrid=False,
             # autorange=True,
             showline=True,
@@ -199,14 +223,14 @@ def __skt_options_forstplot(
                 )
                 fig.update_xaxes(
                     ticks="outside",
-                    type="log" if effect_size in ["RR", "OR"] else "linear",
+                    type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
                     range=range_scale,
                 )
 
             fig.update_layout(
                 barmode="group",
                 bargap=0.25,
-                xaxis=dict(range=range_scale, type="log" if effect_size in ["RR", "OR"] else "linear"),
+                xaxis=dict(range=range_scale, type="log" if effect_size in ["RR", "OR", "HR"] else "linear"),
                 # xaxis=dict(range=[min(low_rng_min, -10), up_rng_max]),
                 showlegend=False,
                 yaxis_visible=False,
@@ -222,9 +246,9 @@ def __skt_options_forstplot(
                         type="rect",
                         xref="x",
                         yref="paper",
-                        x0=f"{1/(1-lower) if effect_size in ['RR','OR'] else 0 + lower}",
+                        x0=f"{1/(1-lower) if effect_size in ['RR','OR','HR'] else 0 + lower}",
                         y0="0",
-                        x1=f"{1-lower if effect_size in ['RR','OR'] else 0 - lower}",
+                        x1=f"{1-lower if effect_size in ['RR','OR','HR'] else 0 - lower}",
                         y1="1",
                         fillcolor="orange",
                         opacity=0.4,
@@ -237,7 +261,7 @@ def __skt_options_forstplot(
 
             fig.add_trace(
                 go.Scatter(
-                    x=[1/(1-lower), 1-lower] if effect_size in ["RR", "OR"] else [0 - lower, 0 + lower],  # x-coordinate in the middle of the shape
+                    x=[1/(1-lower), 1-lower] if effect_size in ["RR", "OR", "HR"] else [0 - lower, 0 + lower],  # x-coordinate in the middle of the shape
                     y=[
                         0,
                         0,
@@ -260,8 +284,8 @@ def __skt_options_forstplot(
                 y0=0,
                 y1=1,
                 xref="x",
-                x0=1 if effect_size in ["RR", "OR"] else 0,
-                x1=1 if effect_size in ["RR", "OR"] else 0,
+                x0=1 if effect_size in ["RR", "OR", "HR"] else 0,
+                x1=1 if effect_size in ["RR", "OR", "HR"] else 0,
                 line=dict(color="green", width=2, dash="dot"),
                 layer="below",
             )
@@ -293,7 +317,7 @@ def __skt_mix_forstplot(df, lower, scale_lower, scale_upper, refer_name):
 
     for j in range(0, 400, 20):
         data_ex = df[j + 1 : j + 20]
-        up_rng_max, low_rng_min = data_ex.CI_upper.mean(), data_ex.CI_lower.mean()
+        up_rng_max, low_rng_min = _interval_limits(data_ex, "RR")  # every interval fits (PI too)
         up_mix_max, low_mix_min = data_ex.RR.max(), data_ex.RR.min()
 
         if (

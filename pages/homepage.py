@@ -1,519 +1,149 @@
+"""Home page (/): welcome title, the procedure, what results you get, NMA-KIT, and how to get started.
+Team, funding and citation are on the About page (pages/about.py).
+Styles: assets/home.css (the animated title colours are in assets/style.css)."""
+
 import dash
-from dash import html
-from dash import dcc
-import dash_bootstrap_components as dbc
-from dash import Input, Output, State, ALL, callback
+from dash import html, dcc, Input, Output, callback
 from dash_extensions import Download
 from dash_extensions.snippets import send_file
 
 dash.register_page(__name__, path="/", redirect_from=["/home"])
 
 MAIN_PIC = "/assets/logos/mainpage.png"
-BOXPLOT = "/assets/logos/boxplot.gif"
-NETPLOT = "/assets/logos/network.gif"
-FOREST = "/assets/logos/forest.gif"
-TABLE = "/assets/logos/table.gif"
-CONS = "/assets/logos/consist.gif"
-RANK = "/assets/logos/rank.gif"
-FUNEL = "/assets/logos/funel.gif"
-OSLO_LOGO = "/assets/logos/oslo_logo.png"
-UP_LOGO = "/assets/logos/universite.png"
-CRESS_LOGO = "/assets/logos/cress_logo2.png"
-inserm_logo = "/assets/logos/inserm_logo.png"
-###################homepage###############################
+TUTORIAL_URL = "https://youtu.be/CGj729iqBOQ"
+
+# what NMAstudio produces (animated icons in assets/logos)
+RESULTS = [
+    ("/assets/logos/network.gif", "Network plots of interventions"),
+    ("/assets/logos/boxplot.gif", "Boxplots for transitivity assessment"),
+    ("/assets/logos/forest.gif", "Forest plots for direct and network estimates"),
+    ("/assets/logos/table.gif", "League tables of relative effects"),
+    ("/assets/logos/rank.gif", "Relative rankings of interventions"),
+    ("/assets/logos/consist.gif", "Global & local consistency assessment"),
+    ("/assets/logos/funel.gif", "Funnel plots for small-study effects"),
+]
+
+# the two NMA-KIT reports (circle icons in the style of the procedure picture)
+KIT_REPORTS = [
+    ("/assets/logos/kit_report.svg", "Detailed report", "home-kit-name-report",
+     "In-depth exploration of the treatment effects, the underlying data, the assumptions "
+     "and the confidence in the evidence"),
+    ("/assets/logos/kit_summary.svg", "KIT summary", "home-kit-name-summary",
+     "Concise, clinically focused results for all outcomes at a glance"),
+]
+
+
+def _heading(text):
+    return html.H3(text, className="home-heading")
+
 
 layout = html.Div(
     [
+        # ---------- animated title ----------
+        html.H2(
+            [
+                html.Span("Welcome ", className="title-word title-word-1"),
+                html.Span("to ", className="title-word title-word-2"),
+                html.Span("NMA", className="title-word title-word-3"),
+                html.Span("studio 2.1", className="title-word title-word-4"),
+            ],
+            className="home-title",
+        ),
+        html.P(
+            "An interactive web application to perform network meta-analysis, visualise its results "
+            "and communicate the findings",
+            className="home-tagline",
+        ),
+        # ---------- procedure ----------
+        html.Img(src=MAIN_PIC, alt="Procedure: upload your dataset, select effect modifiers, run the analysis, "
+                                   "get your results", className="home-main-pic"),
+        # ---------- results ----------
+        _heading("What results can you get from NMAstudio?"),
         html.Div(
             [
-                html.H2(
+                html.Div([html.Img(src=icon, alt="", className="home-result-icon"),
+                          html.Span(label, className="home-result-label")], className="home-result")
+                for icon, label in RESULTS
+            ],
+            className="home-results",
+        ),
+        # ---------- NMA-KIT ----------
+        _heading("…and communicate your findings with NMA-KIT"),
+        html.P(
+            "NMA-KIT (NMA Knowledge Interactive Translation) is integrated in NMAstudio 2.0, for a seamless "
+            "workflow from the analysis to the communication of the results, for example to inform clinical "
+            "guidelines, health policy and decision-making. Choose between two reports:",
+            className="home-text",
+        ),
+        html.Div(
+            [
+                html.Div(
                     [
-                        html.Span("Welcome ", className="title-word title-word-1"),
-                        html.Span("to ", className="title-word title-word-2"),
-                        html.Span("NMA", className="title-word title-word-3"),
-                        html.Span("studio 2.0", className="title-word title-word-4"),
+                        html.Img(src=icon, alt="", className="home-kit-icon"),
+                        html.Div(name, className="home-kit-name " + name_class),
+                        html.Div(text, className="home-kit-text"),
                     ],
-                    className="title",
+                    className="home-kit",
                 )
+                for icon, name, name_class, text in KIT_REPORTS
             ],
-            # style={"fontSize": '40px',
-            #        'textAlign': 'center',
-            #        'color':'#5c7780',
-            #        'fontFamily':'sans-serif'},
-            className="container",
+            className="home-kits",
         ),
-        html.Br(),
-        html.Br(),
-        html.Br(),
-        html.Br(),
-        #  dcc.Markdown('NMAstudio serves as an interactive web application designed to simplifies the whole Network Meta-Analysis (NMA) procedures and enhances the visualization of results.',
-        #                 className="markdown_style", style={"color": "black", "marginRight":"10%"}),
-        #                 html.Div([dcc.Markdown("We strongly advise you to download and review the Tutorial prior to using it:", className="markdown_style",
-        #                 style={'marginRight':'5px', 'display':'inline-block', "color": "black"}),
-        #                 html.Button('Tutorial', id='full-tuto-pdf',
-        #                          style={'color': 'black',
-        #                                 'display': 'inline-block',
-        #                                 'marginLeft':'-23px',
-        #                                 'padding': '4px'}),
-        #                 Download(id="download-tuto")]),
-        # html.Br(),
-        html.Div(html.Img(src=MAIN_PIC, width="1200px", className="main_pic")),
-        html.Br(),
-        # html.Div([html.Span('What', style={'--i':'1'}),
-        #     html.Span('results',style={'--i':'2'}),
-        #     html.Span('you', style={'--i':'3'}),
-        #     html.Span('can', style={'--i':'4'}),
-        #     html.Span('get', style={'--i':'5'}),
-        #     html.Span('from', style={'--i':'6'}),
-        #     html.Span('NMAstudio?', style={'--i':'7'}),],
-        # # style={"fontSize": '40px',
-        # #        'textAlign': 'center',
-        # #        'color':'#5c7780',
-        # #        'fontFamily':'sans-serif'},
-        #        className='waviy'),
-        dcc.Markdown(
-            "What results you can get from NMAstudio?",
-            className="markdown_style_main",
-            style={
-                "fontSize": "30px",
-                "textAlign": "center",
-                "color": "#5c7780",
-            },
+        html.P(
+            "Interactive filtering through the network graph · customisable forest plots and graphs · "
+            "absolute effects from a risk you specify · study-level information · projects you can save and share",
+            className="home-kit-features",
         ),
-        html.Br(),
-        html.Br(),
+        # ---------- before uploading ----------
+        _heading("Before uploading your data, you can:"),
         html.Div(
             [
-                dbc.Row(
-                    [
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=NETPLOT,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "Network plot for interventions",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=BOXPLOT,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "Boxplots for transitivity assessment",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=FOREST,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "Forest plots for direct and network estimates",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=TABLE,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "League Table for relative effects",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=RANK,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "Ranking plots for interventions",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=CONS,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "Global & Local consistency assessment",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                        dbc.Col(
-                            [
-                                html.Img(
-                                    src=FUNEL,
-                                    width="70px",
-                                    style={"justifySelf": "center"},
-                                ),
-                                html.Span(
-                                    "Funnel plots for small-study effect",
-                                    className="main_results",
-                                ),
-                            ],
-                            className="col_results",
-                        ),
-                    ],
-                    style={
-                        "width": "-webkit-fill-available",
-                        "justifyContent": "center",
-                    },
-                ),
-            ]
-        ),
-        html.Br(),
-        html.Br(),
-        html.Br(),
-        dcc.Markdown(
-            "Before uploading your data, you can:",
-            className="markdown_style_main",
-            style={
-                "fontSize": "25px",
-                "textAlign": "center",
-                "color": "#5c7780",
-            },
-        ),
-        html.Br(),
-        dbc.Row(
-            [
-                html.Div(
-                    [
-                        html.Button(
-                            "Download demonstration data",
-                            id="demodata",
-                            style={"display": "inline-block", "padding": "1px"},
-                        ),
-                        Download(id="download-demodata"),
-                    ]
-                ),
-                html.Span(
-                    "and",
-                    style={"justifySelf": "center", "alignSelf": "center"},
-                ),
-                html.Div(
-                    [
-                        html.Button(
-                            "See the explanation of the variables",
-                            id="data_explain",
-                            style={"display": "inline-block", "padding": "1px"},
-                        ),
-                        Download(id="download-data-explain"),
-                    ]
-                ),
+                html.Div([
+                    html.Button("Download a demonstration dataset", id="demodata", n_clicks=0,
+                                className="ui-button ui-button-secondary"),
+                    Download(id="download-demodata"),
+                ]),
+                html.Span("and", className="home-and"),
+                html.Div([
+                    html.Button("See an explanation of the included variables", id="data_explain", n_clicks=0,
+                                className="ui-button ui-button-secondary"),
+                    Download(id="download-data-explain"),
+                ]),
             ],
-            style={
-                "display": "grid",
-                "width": "40%",
-                "justifySelf": "center",
-                "gridTemplateColumns": "1fr 1fr 1fr",
-            },
+            className="home-actions",
         ),
-        html.Br(),
-        html.Br(),
-        dbc.NavLink(
-            "Click to watch the tutorial video",
-            href="https://youtu.be/CGj729iqBOQ",
-            target="_blank",
-            external_link=True,
-            className="tutorial-link",
-            style={
-                "color": "orange",
-                "textDecoration": "unset",
-                "fontSize": "x-large",
-                "display": "block",
-                "marginRight": "20px",
-            },
-        ),
-        html.Span(
-            "More tutorials coming soon...",
-            style={"justifySelf": "center", "alignSelf": "center"},
-        ),
-        html.Br(),
-        html.Br(),
-        html.Br(),
-        dcc.Markdown(
-            "Now you are ready to:",
-            className="markdown_style_main",
-            style={
-                "fontSize": "25px",
-                "textAlign": "center",
-                "color": "#5c7780",
-            },
-        ),
-        html.Br(),
-        dbc.Row(
-            html.Button(
-                dbc.NavLink(
-                    "Start",
-                    href="/setup",
-                    external_link=True,
-                    className="upload_data",
-                    n_clicks=0,
-                    id="upload_homepage",
-                ),
-                style={
-                    "color": "white",
-                    "backgroundColor": "orange",
-                    "height": "fit-content",
-                    "display": "inline-block",
-                    "justifySelf": "center",
-                    "border": "unset",
-                    "padding": "4px",
-                },
-            ),
-            style={"display": "grid"},
-        ),
-        html.Br(),
-        html.Br(),
-        html.Br(),
-        dcc.Markdown(
-            "Any questions?",
-            className="markdown_style_main",
-            style={
-                "fontSize": "25px",
-                "textAlign": "center",
-                "color": "#5c7780",
-            },
-        ),
-        html.Br(),
-        html.Span(
-            "Please get in touch at tianqi.yu@etu.u-paris.fr",
-            style={
-                "justifySelf": "center",
-                "fontWeight": "bold",
-                "fontSize": "large",
-            },
-        ),
-        html.Br(),
-        html.Br(),
-        html.Br(),
-        dbc.Row(
+        html.A("Click here to watch a tutorial video", href=TUTORIAL_URL, target="_blank",
+               className="home-tutorial"),
+        html.Span("More tutorials coming soon...", className="home-muted"),
+        # ---------- start ----------
+        _heading("Now you are ready to:"),
+        dcc.Link("Start", href="/setup", id="upload_homepage", className="ui-button home-start"),
+        # ---------- questions ----------
+        _heading("Any questions?"),
+        html.P([
+            "Please get in touch at ",
+            html.A("anna.chaimani@medisin.uio.no", href="mailto:anna.chaimani@medisin.uio.no",
+                   className="home-link"),
+        ], className="home-contact"),
+        # ---------- institutions ----------
+        html.Div(
             [
-                dbc.Col(
-                    [
-                        dcc.Markdown(
-                            "Contributors",
-                            className="markdown_style_main",
-                            style={
-                                "fontSize": "20px",
-                                "textAlign": "center",
-                                "color": "orange",
-                                "borderBottom": "2px solid",
-                                "fontWeight": "bold",
-                                "height": "fit-content",
-                                # "marginRight": "20px",
-                            },
-                        ),
-                        dbc.NavLink(
-                            "Tianqi Yu",
-                            href="https://www.cer-methods.com/tianqi-yu/",
-                            external_link=True,
-                            style={
-                                "color": "#5b7780",
-                                "textDecoration": "unset",
-                                "fontSize": "large",
-                                "display": "block",
-                                "marginRight": "20px",
-                            },
-                        ),
-                        dbc.NavLink(
-                            "Anna Chaimani",
-                            href="https://www.cer-methods.com/anna/",
-                            external_link=True,
-                            style={
-                                "color": "#5b7780",
-                                "textDecoration": "unset",
-                                "fontSize": "large",
-                                "display": "block",
-                                "marginRight": "20px",
-                            },
-                        ),
-                        dbc.NavLink(
-                            "Silvia Metelli",
-                            href="https://www.cer-methods.com/team/",
-                            external_link=True,
-                            style={
-                                "color": "#5b7780",
-                                "textDecoration": "unset",
-                                "fontSize": "large",
-                                "display": "block",
-                                "marginRight": "20px",
-                            },
-                        ),
-                        dbc.NavLink(
-                            "Thodoris Papakonstantinou",
-                            href="https://www.cer-methods.com/team/",
-                            external_link=True,
-                            style={
-                                "color": "#5b7780",
-                                "textDecoration": "unset",
-                                "fontSize": "large",
-                                "display": "block",
-                                "marginRight": "20px",
-                            },
-                        ),
-                    ],
-                    style={
-                        "textAlign": "center",
-                        "display": "grid",
-                        "justifyContent": "space-around",
-                        "borderRight": "2px solid orange",
-                        "marginBottom": "2%",
-                    },
-                ),
-                dbc.Col(
-                    [
-                        dcc.Markdown(
-                            "Other Information",
-                            className="markdown_style_main",
-                            style={
-                                "fontSize": "20px",
-                                "textAlign": "center",
-                                "color": "orange",
-                                "borderBottom": "2px solid",
-                                "fontWeight": "bold",
-                                "height": "fit-content",
-                                # 'marginLeft': '20px',
-                                "width": "100%",
-                                "marginTop": "0",
-                            },
-                        ),
-                        html.Span(
-                            [
-                                "Please cite us as: ",
-                                html.A(
-                                    "Yu T, Metelli S, Papakonstantinou T, Chaimani A. NMAstudio 2.0: An interactive tool for network meta-analysis to enhance understanding, interpretation, and communication of the findings. Research Synthesis Methods. Published online 2026:1-14. doi: 10.1017/rsm.2026.10074",
-                                    href="https://doi.org/10.1017/rsm.2026.10074",
-                                    target="_blank",
-                                    style={"color": "#3498db", "textDecoration": "underline", "fontWeight": "bold"},
-                                ),
-                            ],
-                            className="markdown_style",
-                            style={"color": "black", "marginRight": "10%"},
-                        ),
-                        html.Br(),
-                        html.Br(),
-                        dcc.Markdown(
-                            "NMAstudio is a web application to produce and visualise interactive outputs from network meta-analyses. NMAstudio is written in Python, and linked to the R-package netmeta for performing network meta analysis.",
-                            className="markdown_style",
-                            style={"color": "black", "marginRight": "10%"},
-                        ),
-                        dbc.NavLink(
-                            "Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., & Schwarzer, G. (2023). netmeta: An R Package for Network Meta-Analysis Using Frequentist Methods. Journal of Statistical Software, 106(2), 1-40. https://doi.org/10.18637/jss.v106.i02",
-                            href="https://www.jstatsoft.org/article/view/v106i02",
-                            external_link=True,
-                            className="markdown_style",
-                            style={"fontSize": "14px", "color": "#3498db", "padding": "unset"},
-                        ),
-                        html.Br(),
-                        html.Br(),
-                        dcc.Markdown(
-                            "Embedded and demonstration datasets taken from:",
-                            className="markdown_style",
-                            style={
-                                "marginRight": "0px",
-                                "display": "inline-block",
-                                "color": "black",
-                            },
-                        ),
-                        dbc.NavLink(
-                            "Sbidian E, Chaimani A, Garcia-Doval I, Doney L, Dressler C, Hua C, et al. Systemic pharmacological treatments for chronic plaque psoriasis: a network meta-analysis. \n Cochrane Database Syst Rev. 2021 Apr 19;4:CD011535.",
-                            href="https://www.cochranelibrary.com/cdsr/doi/10.1002/14651858.CD011535.pub4/full",
-                            className="markdown_style",
-                            external_link=True,
-                            style={
-                                "fontSize": "14px",
-                                "color": "#3498db",
-                                "marginRight": "10%",
-                            },
-                        ),
-                        html.Br(),
-                        html.Br(),
-                    ],
-                    style={"width": "80%", "paddingLeft": "3%"},
-                ),
+                html.Img(src="/assets/logos/oslo_logo.png", alt="University of Oslo", className="home-inst-logo"),
+                html.Img(src="/assets/logos/universite2.jpeg", alt="Université Paris Cité", className="home-inst-logo"),
+                html.Img(src="/assets/logos/inserm_logo.png", alt="Inserm", className="home-inst-logo"),
             ],
-            style={
-                "height": "fit-content",
-                "backgroundColor": "#ede9e5",
-                "justifyContent": "center",
-            },
+            className="home-institutions",
         ),
-        #     html.Br(), html.Br(),html.Br(),
+        # ---------- footer ----------
         html.Footer(
             [
-                html.P(
-                    "Copyright © 2025. All rights reserved.",
-                    style={"color": "black", "marginLeft": "52px", "marginTop": "2%"},
-                ),
-                dcc.Markdown(
-                    "This project has received funding from the EU H2020 research and innovation programme under the Marie Skłodowska-Curie grant agreement No 101031840 & the French National Research Agency under the project ANR-22-CE36-0013-01",
-                    className="markdown_style",
-                    style={
-                        "color": "black",
-                        "fontWeight": "330",
-                        "fontSize": "14px",
-                        "paddingLeft": "3%",
-                    },
-                ),
-                #  dcc.Markdown('Project team members: \nAnna Chaimani  Silvia Metelli  Tianqi Yu',
-                #  className="markdown_style",style={"color": "white", "fontWeight": "330", "fontSize":"14px", 'whiteSpace': 'pre'}),
-                dbc.Col(
-                    [
-                        html.Img(src=OSLO_LOGO, height="57px"),
-                        html.Img(src=UP_LOGO, height="57px"),
-                        html.Img(src=CRESS_LOGO, height="57px"),
-                        html.Img(src=inserm_logo, height="57px"),
-                    ],
-                    style={
-                        "paddingRight": "1%",
-                        "paddingTop": "0.3%",
-                        "paddingBottom": "0.3%",
-                        "borderTop": "solid",
-                        "display": "flex",
-                        "marginLeft": "10px",
-                        "justifyContent": "space-between",
-                        "width": "700px",
-                        "marginLeft": "43px",
-                    },
-                    width="auto",
-                ),
+                html.Span("Copyright © 2025. All rights reserved."),
+                html.Span(["Team, funding and how to cite: see ", dcc.Link("About", href="/about", className="home-link")]),
             ],
-            className="__footer",
+            className="home-footer",
         ),
     ],
-    style={"display": "grid"},
+    className="nma-modern nma-home",
 )
 
 

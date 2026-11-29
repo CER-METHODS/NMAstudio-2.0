@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "nmastudio",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": ["-c", "export AG_GRID_KEY=\"${AG_GRID_KEY:-}\"; exec venv/bin/python app.py"],
+      "port": 8080
+    }
+  ]
+}

@@ -99,7 +99,7 @@ import io
 #             )
         
 #         comp_info = html.Span(
-#             f"Treatment: {source}, Comparator: {target}",
+#             f"Intervention: {source}, Comparator: {target}",
 #             style={'display': 'grid', 'text-align': 'center', 'font-weight': 'bold'}
 #         )
 
@@ -127,17 +127,16 @@ import io
 
 def __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data, effect_modifiers):
 
-    # default
-    text = dbc.Toast("Select a node or edge to see more information.",
-                     style={'display': 'grid', 
-                            'text-align': 'center', 
-                            'color':'#B85042',
-                            'font-weight': 'bold'})
-
     # ---- READ CSV ONCE ----
     describ_df = None
     if isinstance(instruct_data, list) and len(instruct_data) > 0:
         describ_df = pd.DataFrame(instruct_data)
+
+    # default: once treatment descriptions are uploaded, a red-orange note (same as the prompts on the
+    # Results page, .results-prompt in assets/results.css); before that, the upload note is shown instead
+    text = html.Div([html.Span("i", className="ui-note-icon"),
+                     html.Span("Select a node or edge to see more information.")],
+                    className="results-prompt kt-select-prompt") if describ_df is not None else None
 
     from tools.utils import get_net_data_json
     df_net = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
@@ -212,8 +211,9 @@ def __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data,
         for modif in effect_modifiers or []:
             col = modif + '1' if modif + '1' in dat_extract.columns else modif
             if col in dat_extract.columns:
-                median_val = round(dat_extract[col].median(), 2)
-                text_info += f'{col}: {median_val}\n'
+                # the study values are means (e.g. mean age): average over the studies of this comparison
+                mean_val = round(pd.to_numeric(dat_extract[col], errors="coerce").mean(), 2)
+                text_info += f'Mean {modif}: {mean_val}\n'
 
         modifiers_info = html.Span(
             text_info,
@@ -222,7 +222,7 @@ def __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data,
 
         text = dbc.Toast([
             html.Span(
-                f"Treatment: {source}, Comparator: {target}",
+                f"Intervention: {source}, Comparator: {target}",
                 style={'display': 'grid', 'text-align': 'center', 'font-weight': 'bold'}
             ),
             html.Span(

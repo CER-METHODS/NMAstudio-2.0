@@ -3,7 +3,12 @@ from assets.COLORS import *
 from tools.utils import CMAP
 
 def get_stylesheet(node_size=False, classes=False, n_class=1, edg_col= 'grey', nd_col=DFLT_ND_CLR, edge_size=False,
-                   pie=False, edg_lbl=False, nodes_opacity=1, edges_opacity=0.77,label_size=False):
+                   pie=False, edg_lbl=False, nodes_opacity=1, edges_opacity=0.77,label_size=False, size_scale=1):
+    """size_scale: overall scale of the nodes and edges (the "Node & edge size" setting, 1 = 100%)."""
+    try:
+        size_scale = float(size_scale or 1)
+    except (TypeError, ValueError):
+        size_scale = 1.0
     cmaps_class = CMAP[ :n_class] if n_class > 1 else [DFLT_ND_CLR]
     default_stylesheet = [
         {"selector": 'node',
@@ -15,15 +20,16 @@ def get_stylesheet(node_size=False, classes=False, n_class=1, edg_col= 'grey', n
                    'shape':'circle',
                    'color': "black", #"#1b242b"
                    'font-size': label_size,
-                   'width':50,
-                   'height':50
+                   'width': 50 * size_scale,
+                   'height': 50 * size_scale
                 #    'position':'data(position)'
 
                    },
          },
         {"selector": 'edge',
          'style': {"curve-style": "bezier",
-                   'width': 'data(weight)',
+                   # edge width = number of studies, times the overall scale
+                   'width': 'data(weight)' if size_scale == 1 else f"mapData(weight, 0, 100, 0, {100 * size_scale})",
                    'line-color': edg_col,
                     "opacity": edges_opacity}}]
    
@@ -36,7 +42,9 @@ def get_stylesheet(node_size=False, classes=False, n_class=1, edg_col= 'grey', n
        for x in list_classes:
            default_stylesheet.append(x)
     # if node_size: default_stylesheet[0]['style'].update({"width": "data(size)", "height": "data(size)"})
-    if node_size: default_stylesheet[0]['style'].update({"width": "data(size)", "height": "data(size)"})
+    if node_size:
+        sized = "data(size)" if size_scale == 1 else f"mapData(size, 0, 100, 0, {100 * size_scale})"
+        default_stylesheet[0]['style'].update({"width": sized, "height": sized})
     if edge_size: default_stylesheet[1]['style'].update({"width": None})
     # if edg_col:   default_stylesheet[1]['style'].update({'line-color': edg_col})
     if edg_lbl:   default_stylesheet[1]['style'].update({'label': 'data(weight_lab)'})

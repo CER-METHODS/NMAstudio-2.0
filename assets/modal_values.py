@@ -1,3 +1,4 @@
+from tools.ui_components import two_way  # two-option choices
 # import dash_core_components as dcc
 from dash import html
 from dash import dcc
@@ -15,7 +16,7 @@ from assets.cytoscape_styleesheeet import get_stylesheet
 options_format = [
     dict(label="long", value="long"),
     dict(label="wide", value="contrast"),
-    dict(label="iv", value="iv"),
+    dict(label="inverse-variance", value="iv"),
 ]
 options_outcomes = [
     dict(label="continuous", value="continuous"),
@@ -23,200 +24,112 @@ options_outcomes = [
 ]
 
 
+# ---- custom colour windows (Graph Options > Node colour / Edge colour > Custom selection) ----
+# Styles: .nma-color-* in assets/theme.css. Ids are used by callbacks in pages/results.py.
+COLOR_SWATCHES = [
+    ("#1f8a8a", "Teal"), ("#1d2b3a", "Navy"), ("#3a7bd5", "Blue"), ("#7b5ea7", "Purple"),
+    ("#2e9d6a", "Green"), ("#e3a82b", "Amber"), ("#f2836b", "Coral"), ("#c94a3c", "Red"),
+    ("#8a99a8", "Grey"),
+]
+
 Input_color = dcc.Input(
     id="node_color_input",
     type="text",
-    style={
-        #       'backgroundColor':'#40515e',
-        "marginLeft": "-px",
-        "fontSize": "10.5px",
-        "paddingLeft": "-2px",
-    },
-    placeholder="Type color name / Hex",
+    className="ui-input nma-color-input",
+    placeholder="Colour name or hex, e.g. teal or #1f8a8a",
+    debounce=True,
 )
 
 Input_color_edge = dcc.Input(
     id="edge_color_input",
     type="text",
-    style={
-        #       'backgroundColor':'#40515e',
-        "marginLeft": "-px",
-        "fontSize": "10.5px",
-        "paddingLeft": "-2px",
-    },
-    placeholder="Type color name / Hex",
+    className="ui-input nma-color-input",
+    placeholder="Colour name or hex, e.g. grey or #8a99a8",
+    debounce=True,
 )
 
 
-modal = dbc.Modal(
-    [
-        dbc.ModalHeader("Node color selection"),
-        dbc.ModalBody(Input_color),
-        dbc.ModalFooter(
-            dbc.Button(
-                "Close", id="close_modal_dd_nclr_input", n_clicks=0, className="ml-auto"
-            )
-        ),
-    ],
-    id="modal",
-    style={
-        #   'backgroundColor':'#40515e',
-        "marginLeft": "-px",
-        "fontSize": "10.5px",
-        "paddingLeft": "-2px",
-    },
+def __color_modal(target, title, what, color_input, close_id, modal_id):
+    return dbc.Modal(
+        [
+            dbc.ModalHeader(
+                html.Div(
+                    [
+                        html.Span("Colour", className="ui-eyebrow"),
+                        html.H2(title, className="nma-modal-title"),
+                    ]
+                )
+            ),
+            dbc.ModalBody(
+                [
+                    html.P(f"Choose one colour for all {what}.", className="nma-color-intro"),
+                    html.Div(
+                        [
+                            html.Button(
+                                id={"type": "color-swatch", "target": target, "index": hex_code},
+                                n_clicks=0,
+                                className="nma-color-swatch",
+                                title=name,
+                                style={"background": hex_code},
+                            )
+                            for hex_code, name in COLOR_SWATCHES
+                        ],
+                        className="nma-color-swatches",
+                    ),
+                    html.Label(
+                        [html.Span("Or type any colour", className="nma-color-label"), color_input],
+                        className="nma-color-field",
+                    ),
+                ]
+            ),
+            dbc.ModalFooter(
+                html.Button("Done", id=close_id, n_clicks=0, className="ui-button")
+            ),
+        ],
+        id=modal_id,
+        centered=True,
+        modal_class_name="nma-modal nma-color-modal",
+    )
+
+
+modal = __color_modal(
+    "node", "Custom node colour", "interventions (nodes)", Input_color, "close_modal_dd_nclr_input", "modal"
 )
 
-modal_edges = dbc.Modal(
-    [
-        dbc.ModalHeader("Edge color selection"),
-        dbc.ModalBody(Input_color_edge),
-        dbc.ModalFooter(
-            dbc.Button(
-                "Close", id="close_modal_dd_eclr_input", n_clicks=0, className="ml-auto"
-            )
-        ),
-    ],
-    id="modal_edge",
-    style={
-        #   'backgroundColor':'#40515e',
-        "marginLeft": "-px",
-        "fontSize": "10.5px",
-        "paddingLeft": "-2px",
-    },
+modal_edges = __color_modal(
+    "edge", "Custom edge colour", "comparisons (edges)", Input_color_edge, "close_modal_dd_eclr_input", "modal_edge"
 )
 
-Input_color_kt = dcc.Input(
-    id="node_color_input_kt",
-    type="text",
-    style={
-        #       'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
-    placeholder="Type color name / Hex",
+def __color_input(elem_id, example):
+    return dcc.Input(
+        id=elem_id,
+        type="text",
+        className="ui-input nma-color-input",
+        placeholder=f"Colour name or hex, e.g. {example}",
+        debounce=True,
+    )
+
+
+# NMA-KIT page: same colour windows as the Results page. "kt" = KIT summary graph,
+# "kt2" = Detailed report graph; ids are used by callbacks in pages/knowledge_translation.py.
+modal_kt = __color_modal(
+    "node_kt", "Custom node colour", "interventions (nodes)",
+    __color_input("node_color_input_kt", "teal or #1f8a8a"), "close_modal_kt_nclr_input", "modal_kt"
 )
 
-Input_color_edge_kt = dcc.Input(
-    id="edge_color_input_kt",
-    type="text",
-    style={
-        #       'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
-    placeholder="Type color name / Hex",
+modal_edges_kt = __color_modal(
+    "edge_kt", "Custom edge colour", "comparisons (edges)",
+    __color_input("edge_color_input_kt", "grey or #8a99a8"), "close_modal_kt_eclr_input", "modal_edge_kt"
 )
 
-
-modal_kt = dbc.Modal(
-    [
-        dbc.ModalHeader("Node color selection"),
-        dbc.ModalBody(Input_color_kt),
-        dbc.ModalFooter(
-            dbc.Button(
-                "Close", id="close_modal_kt_nclr_input", n_clicks=0, className="ml-auto"
-            )
-        ),
-    ],
-    id="modal_kt",
-    style={
-        #   'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
+modal_kt2 = __color_modal(
+    "node_kt2", "Custom node colour", "interventions (nodes)",
+    __color_input("node_color_input_kt2", "teal or #1f8a8a"), "close_modal_kt2_nclr_input", "modal_kt2"
 )
 
-modal_edges_kt = dbc.Modal(
-    [
-        dbc.ModalHeader("Edge color selection"),
-        dbc.ModalBody(Input_color_edge_kt),
-        dbc.ModalFooter(
-            dbc.Button(
-                "Close", id="close_modal_kt_eclr_input", n_clicks=0, className="ml-auto"
-            )
-        ),
-    ],
-    id="modal_edge_kt",
-    style={
-        #   'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
-)
-
-
-Input_color_kt2 = dcc.Input(
-    id="node_color_input_kt2",
-    type="text",
-    style={
-        #       'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
-    placeholder="Type color name / Hex",
-)
-
-Input_color_edge_kt2 = dcc.Input(
-    id="edge_color_input_kt2",
-    type="text",
-    style={
-        #       'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
-    placeholder="Type color name / Hex",
-)
-
-
-modal_kt2 = dbc.Modal(
-    [
-        dbc.ModalHeader("Node color selection"),
-        dbc.ModalBody(Input_color_kt2),
-        dbc.ModalFooter(
-            dbc.Button(
-                "Close",
-                id="close_modal_kt2_nclr_input",
-                n_clicks=0,
-                className="ml-auto",
-            )
-        ),
-    ],
-    id="modal_kt2",
-    style={
-        #   'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
-)
-
-modal_edges_kt2 = dbc.Modal(
-    [
-        dbc.ModalHeader("Edge color selection"),
-        dbc.ModalBody(Input_color_edge_kt2),
-        dbc.ModalFooter(
-            dbc.Button(
-                "Close",
-                id="close_modal_kt2_eclr_input",
-                n_clicks=0,
-                className="ml-auto",
-            )
-        ),
-    ],
-    id="modal_edge_kt2",
-    style={
-        #   'background-color':'#40515e',
-        "margin-left": "-px",
-        "font-size": "10.5px",
-        "padding-left": "-2px",
-    },
+modal_edges_kt2 = __color_modal(
+    "edge_kt2", "Custom edge colour", "comparisons (edges)",
+    __color_input("edge_color_input_kt2", "grey or #8a99a8"), "close_modal_kt2_eclr_input", "modal_edge_kt2"
 )
 
 
@@ -470,92 +383,91 @@ file_upload_controls2 = [
 # Note: para-check-data, para-anls-data, para-pairwise-data, para-LT-data, para-FA-data
 # are defined globally in app.py to prevent callback errors during page transitions.
 # The modal references these global components.
+def __analysis_step(number, label, loading_id, status_id):
+    """One row of the analysis progress window: number, step name, status (spinner while running)."""
+    return html.Div(
+        [
+            html.Span(f"{number}", className="ui-badge"),
+            html.Span(label, className="nma-analysis-step-label"),
+            html.Div(
+                dcc.Loading(
+                    id=loading_id,
+                    children=[html.Div(id=status_id)],
+                    type="dot",
+                    color="#1f8a8a",
+                ),
+                className="nma-analysis-step-status",
+            ),
+        ],
+        className="nma-analysis-step",
+    )
+
+
+# Analysis progress window (opened by "Run analysis" on the setup page).
+# Styles: .nma-modal in assets/theme.css. Component ids are used by the analysis callbacks
+# in pages/setup.py and by the Playwright tests - keep them unchanged.
 modal_checks = dbc.Modal(
     is_open=False,
     children=[
-        dbc.ModalHeader("Running data analysis", style={"font-size": "x-large"}),
+        dbc.ModalHeader(
+            html.Div(
+                [
+                    html.Span("Analysis", className="ui-eyebrow"),
+                    html.H2("Running data analysis", className="nma-modal-title"),
+                ]
+            ),
+            close_button=True,
+        ),
         dbc.ModalBody(
             [
-                html.P("* Network meta-analyses are conducted using the netmeta package with a random-effects model. Heterogeneity is estimated using the default netmeta setting (method.tau = 'DL').\n* A continuity correction (0.5) was applied to studies with a single zero-event arm, while studies with zero events in both treatment arms were excluded.",
-                                         style={"color":"red", 'font-size': 'large', 'white-space': 'pre-line'}),
-                html.Div(id="data_checks_div", style={"color": "black"}),
-                html.Br(),
-                html.P("Data check:", style={"color": "black", "font-size": "x-large"}),
-                dcc.Loading(
-                    id="loading-data-checks",
-                    # Reference the global para-check-data component
-                    children=[html.Div(id="para-check-data-modal")],
-                    type="default",
+                html.Div(
+                    [
+                        html.Span("i", className="ui-note-icon"),
+                        html.Ul(
+                            [
+                                html.Li(
+                                    "Network meta-analyses are conducted using the netmeta package with a "
+                                    "random-effects model. Heterogeneity is estimated using the default "
+                                    "netmeta setting (method.tau = 'DL')."
+                                ),
+                                html.Li(
+                                    "A continuity correction (0.5) was applied to studies with a single "
+                                    "zero-event arm, while studies with zero events in both treatment arms "
+                                    "were excluded."
+                                ),
+                            ],
+                            className="ui-note-list",
+                        ),
+                    ],
+                    className="ui-note nma-modal-methods",
                 ),
-                html.Br(),
-                html.P(
-                    "Network meta-analysis:",
-                    style={"color": "black", "font-size": "x-large"},
+                html.Div(id="data_checks_div"),
+                html.Div(
+                    [
+                        __analysis_step(1, "Data check", "loading-data-checks", "para-check-data-modal"),
+                        __analysis_step(2, "Network meta-analysis", "loading-data-analysis", "para-anls-data-modal"),
+                        __analysis_step(3, "Pairwise meta-analysis", "loading-data-analysis2", "para-pairwise-data-modal"),
+                        __analysis_step(
+                            4, "League table, consistency and ranking", "loading-data-analysis3", "para-LT-data-modal"
+                        ),
+                        __analysis_step(5, "Funnel plot", "loading-data-analysis4", "para-FA-data-modal"),
+                    ],
+                    className="nma-analysis-steps",
                 ),
-                dcc.Loading(
-                    id="loading-data-analysis",
-                    children=[html.Div(id="para-anls-data-modal")],
-                    type="default",
-                ),
-                html.Br(),
-                html.P(
-                    "Pairwise meta-analysis:",
-                    style={"color": "black", "font-size": "x-large"},
-                ),
-                dcc.Loading(
-                    id="loading-data-analysis2",
-                    children=[html.Div(id="para-pairwise-data-modal")],
-                    type="default",
-                ),
-                html.Br(),
-                html.P(
-                    "League table, Consistency and Ranking:",
-                    style={"color": "black", "font-size": "x-large"},
-                ),
-                dcc.Loading(
-                    id="loading-data-analysis3",
-                    children=[html.Div(id="para-LT-data-modal")],
-                    type="default",
-                ),
-                html.Br(),
-                html.P(
-                    "Funnel plot:", style={"color": "black", "font-size": "x-large"}
-                ),
-                dcc.Loading(
-                    id="loading-data-analysis4",
-                    children=[html.Div(id="para-FA-data-modal")],
-                    type="default",
-                ),
-                html.Br(),
-                html.P(
-                    "*Please check the treatment names within the dropdown list:",
-                    style={"color": "red", "font-size": "x-large"},
-                ),
-                dcc.Dropdown(
-                    id="dropdown-intervention",
-                    clearable=True,
-                    placeholder="",
-                    className="tapEdgeData-fig-class",
-                    style={
-                        "width": "150px",
-                        "height": "30px",
-                        "display": "inline-block",
-                    },
-                ),
-                html.Br(),
+                # (the treatment names are checked in Setup, before "Submit and setup analysis")
             ]
         ),
         dbc.ModalFooter(
-            [
-                dbc.Button(
-                    "Submit", id="submit_modal_data", className="ml-auto", disabled=True
-                )
-            ]
+            html.Button(
+                "Go to the results", id="submit_modal_data", n_clicks=0, disabled=True, className="ui-button"
+            )
         ),
     ],
     id="modal_data_checks",
     centered=True,
-    style={"max-width": "none", "width": "50%", "justify-self": "center"},
+    size="lg",
+    scrollable=True,
+    modal_class_name="nma-modal",
 )
 
 
@@ -667,37 +579,7 @@ modal_league_table = dbc.Modal(
                 html.Div("League Table", style={"display": "inline-block"}),
                 html.Div(
                     [
-                        html.P(
-                            "Risk of Bias",
-                            id="cinemaswitchlabel1_modal",
-                            style={
-                                "display": "inline-block",
-                                "fontSize": "12px",
-                                "paddingLeft": "10px",
-                            },
-                        ),
-                        daq.ToggleSwitch(
-                            id="rob_vs_cinema_modal",
-                            color="",
-                            size=30,
-                            labelPosition="bottom",
-                            style={
-                                "display": "inline-block",
-                                "margin": "auto",
-                                "paddingLeft": "10px",
-                                "paddingRight": "10px",
-                            },
-                        ),
-                        html.P(
-                            "CINeMA rating",
-                            id="cinemaswitchlabel2_modal",
-                            style={
-                                "display": "inline-block",
-                                "margin": "auto",
-                                "fontSize": "12px",
-                                "paddingRight": "0px",
-                            },
-                        ),
+                        two_way("rob_vs_cinema_modal", "Risk of Bias", "CINeMA rating", value=False, persistence=False),  # choice between two options
                     ],
                     style={
                         "float": "right",
@@ -833,46 +715,34 @@ modal_network = dbc.Modal(
 )
 
 
-modal_info = dbc.Toast(
+modal_info = dbc.Popover(
+    # Network summary, anchored to the "Network summary" button (id info_icon) on the results page.
+    # trigger="legacy": opens on click, closes on the next click anywhere.
+    # Styles: .results-summary-* in assets/results.css; counts filled by infor_overall().
     [
-        dbc.ModalHeader(
+        html.Div(
             [
-                html.P(
-                    "Overall Information",
-                    style={
-                        "font": "caption",
-                        "color": "black",
-                    },
-                ),
-                html.Img(
-                    src="/assets/icons/cancel.png",
-                    style={"width": "30px", "float": "right", "width": "18px"},
-                    id="close_modal_info",
-                ),
+                html.Span("Network summary", className="results-summary-title"),
+                html.Button("×", id="close_modal_info", n_clicks=0, className="results-summary-close",
+                            title="Close"),
             ],
-            style={"backgroundColor": "#c4c7c9"},
+            className="results-summary-header",
         ),
-        dbc.ModalBody(
+        html.Div(
             [
-                html.P(id="numstudies"),
-                html.P(id="numtreat"),
-                html.P(id="numcompar"),
-                html.P(id="numcom_without"),
+                html.Div(id="numparticipants", className="results-stat results-stat-wide"),
+                html.Div(id="numstudies", className="results-stat"),
+                html.Div(id="numtreat", className="results-stat"),
+                html.Div(id="numcompar", className="results-stat"),
+                html.Div(id="numcom_without", className="results-stat"),
             ],
-            style={"border": "solid #c4c7c9 1px", "fontSize": "small"},
+            className="results-summary-body",
         ),
-        #      dbc.ModalFooter(
-        #          dbc.Button(html.P("close", style={"marginLeft":'-17px'}), id="close_modal_info", n_clicks=0, className="ml-auto",
-        #                                style={'height':'20px',
-        #                                       'width':'25px'}),style={'height':'24px','backgroundColor':'#c4c7c9'}
-        #                                       )
     ],
     id="modal_info",
-    style={
-        "backgroundColor": "white",
-        "fontSize": "10.5px",
-        "position": "absolute",
-        # 'width':'200px',
-        "z-index": "1000",
-    },
+    target="info_icon",
+    trigger="legacy",
+    placement="bottom-start",
+    flip=False,  # always open below the button, over the network graph
+    class_name="nma-modal results-summary-card",
 )

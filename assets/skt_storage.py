@@ -27,6 +27,8 @@ SKT_STORAGE_SCHEMA = {
     "treatment_fullnames_SKT": "dict",  # Treatment abbreviation -> full name mapping
     "KT_standard_data_STORAGE": "dict",
     "KT_advanced_data_STORAGE": "dict",
+    "KT_standard_key_SKT": "str",   # fingerprint of the results the KIT summary table was built from
+    "KT_advanced_key_SKT": "str",   # same for the Detailed report table
     "treat_instruction": "dict",
     "treat_fullname": "dict",
 }
@@ -35,6 +37,8 @@ SKT_EMPTY_STORAGE = {
     "treatment_fullnames_SKT": {},
     "KT_standard_data_STORAGE": {},
     "KT_advanced_data_STORAGE": {},
+    "KT_standard_key_SKT": None,
+    "KT_advanced_key_SKT": None,
     "treat_instruction": {},
     "treat_fullname": {},
 
@@ -52,6 +56,10 @@ def skt_storage_components():
         dcc.Store(id="treatment_fullnames_SKT", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="KT_standard_data_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="KT_advanced_data_STORAGE", data=None, storage_type=SESSION_TYPE),
+        # fingerprints of the analysis results the two NMA-KIT tables were built from: the saved
+        # tables (with the user's edits) are reused while the results do not change
+        dcc.Store(id="KT_standard_key_SKT", data=None, storage_type=SESSION_TYPE),
+        dcc.Store(id="KT_advanced_key_SKT", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="treat_instruction", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="treat_fullname", data=None, storage_type=SESSION_TYPE),
         

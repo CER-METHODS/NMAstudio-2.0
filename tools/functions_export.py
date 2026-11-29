@@ -3,7 +3,8 @@ import dash
 from assets.COLORS import *
 
 
-def __generate_xlsx_league(n_clicks, leaguedata):
+def __generate_xlsx_league(n_clicks, leaguedata, table_format="xlsx"):
+    """League table download: coloured Excel file, or plain CSV when table_format == "csv"."""
     # Guard: Check if leaguedata is valid
     if not leaguedata:
         return None
@@ -42,6 +43,9 @@ def __generate_xlsx_league(n_clicks, leaguedata):
 
     df = df.set_index("Treatment")[df.Treatment]
 
+    if table_format == "csv":
+        return dash.dcc.send_data_frame(df.to_csv, filename="League_Table.csv")
+
     def to_xlsx(bytes_io):
         writer = pd.ExcelWriter(
             bytes_io, engine="xlsxwriter"
@@ -59,9 +63,13 @@ def __generate_xlsx_league(n_clicks, leaguedata):
 
         for r, rl in enumerate(df.columns):
             for c, cl in enumerate(df.columns):
+                value = df.loc[rl, cl]
+                empty = value is None or (isinstance(value, float) and pd.isna(value)) or str(value).strip() == ""
                 worksheet.write(
-                    r + 1, c + 1, df.loc[rl, cl], wrap_format
+                    r + 1, c + 1, "" if empty else value, wrap_format
                 )  # Overwrite both the value and the format of each header cell
+                if empty:
+                    continue  # empty cells (no estimate): no colour
                 worksheet.conditional_format(
                     first_row=r + 1,
                     first_col=c + 1,
@@ -103,7 +111,9 @@ def __generate_xlsx_league(n_clicks, leaguedata):
     ######### return dash.dcc.send_data_frame(writer.close(), filename="league_table.xlsx")
 
 
-def __generate_csv_consistency(n_nlicks, outcome_idx, consistencydata_all):
+def __generate_csv_consistency(n_nlicks, outcome_idx, consistencydata_all, table_format="csv", global_data=None,
+                               forest_data=None):
+    """Full side-splitting table download: CSV, or Excel when table_format == "xlsx"."""
     button_trigger = False
     triggered = [tr["prop_id"] for tr in dash.callback_context.triggered]
     if "btn-netsplit-all.n_clicks" in triggered:
@@ -122,20 +132,41 @@ def __generate_csv_consistency(n_nlicks, outcome_idx, consistencydata_all):
 
     if button_trigger:
         if df is not None:
+            # 95% CI of the NMA estimate: from the network meta-analysis results (Treatment vs Reference),
+            # the same estimates as the side-splitting "nma" column
+            try:
+                fd = pd.read_json(forest_data[outcome_idx], orient="split")
+                es = fd.columns[1]
+                look = {(str(r["Treatment"]), str(r["Reference"])): (r["CI_lower"], r["CI_upper"])
+                        for _, r in fd.iterrows()}
+                pairs = [tuple(str(c).split(":", 1)) for c in df["comparison"]]
+                df["nma_low"] = [look.get(pr, (None, None))[0] for pr in pairs]
+                df["nma_up"] = [look.get(pr, (None, None))[1] for pr in pairs]
+            except Exception:
+                pass
             comparisons = df.comparison.str.split(":", expand=True)
             df["Comparison"] = comparisons[0] + " vs " + comparisons[1]
             df = df.loc[:, ~df.columns.str.contains("comparison")]
             df = df.sort_values(by="Comparison").reset_index()
-            df = df[["Comparison", "k", "direct", "nma", "indirect", "p-value"]].round(
-                decimals=4
-            )
+            # estimates with their 95% confidence intervals (as stored by R: league_rank_new)
+            cols = {"k": "Number of studies", "direct": "Direct", "direct_low": "Direct 95% CI lower",
+                    "direct_up": "Direct 95% CI upper", "nma": "NMA", "nma_low": "NMA 95% CI lower",
+                    "nma_up": "NMA 95% CI upper", "indirect": "Indirect",
+                    "indirect_low": "Indirect 95% CI lower", "indirect_up": "Indirect 95% CI upper",
+                    "p-value": "p-value"}
+            keep = ["Comparison"] + [c for c in cols if c in df.columns]
+            df = df[keep].round(decimals=4).rename(columns=cols)
             df = df.set_index("Comparison")
             df = df.loc[
                 :, ~df.columns.str.contains("^Unnamed")
             ]  # Remove unnamed columns
-            return dash.dcc.send_data_frame(
-                df.to_csv, filename="consistency_table_full.csv"
-            )
+            # the side-splitting table only (the design-by-treatment result is not included)
+            if table_format == "xlsx":
+                return dash.dcc.send_data_frame(
+                    df.to_excel, filename="side_splitting.xlsx",
+                    sheet_name="Side-splitting", engine="xlsxwriter",
+                )
+            return dash.dcc.send_data_frame(df.to_csv, filename="side_splitting.csv")
 
     else:
         return None
@@ -224,3 +255,70 @@ def __generate_xlsx_netsplit(n_nlicks, consistencydata):
 
     return dash.dcc.send_bytes(to_xlsx, filename="Netsplit_Table.xlsx")
     ###########return dash.dcc.send_data_frame(writer.close(), filename="Netsplit_Table_table.xlsx")
+
+
+# ---------- NMA-KIT study tables (effect window, "See all studies"): coloured Excel file ----------
+_ROB_COLOURS = {  # as in the tables on screen (background, text)
+    "low": ("#e3f1e6", "#1e6b45"),
+    "moderate": ("#fcefd4", "#8a5a00"),
+    "high": ("#fbe2dc", "#a3352a"),
+}
+
+
+def study_table_xlsx(row_data, column_defs, filename, sheet="Studies"):
+    """The study table as shown: the visible columns in order (column groups, e.g. one per outcome, as a
+    header row above their columns), the risk of bias cells coloured. Returns a dcc.Download value."""
+    import re
+    leaves, groups = [], []          # leaves: (header, field); groups: (header, first, last) column index
+    for col in column_defs or []:
+        kids = [c for c in (col.get("children") or []) if not c.get("hide")]
+        if kids:
+            first = len(leaves)
+            leaves += [(c.get("headerName") or c.get("field"), c.get("field")) for c in kids]
+            groups.append((col.get("headerName") or "", first, len(leaves) - 1))
+        elif not col.get("hide") and col.get("field"):
+            leaves.append((col.get("headerName") or col.get("field"), col.get("field")))
+    rows = row_data or []
+    rob_fields = {f for h, f in leaves if re.search(r"risk of bias", str(h), re.I) or str(f).startswith("rob")}
+
+    def to_xlsx(bytes_io):
+        import xlsxwriter
+        wb = xlsxwriter.Workbook(bytes_io, {"in_memory": True})
+        ws = wb.add_worksheet(sheet)
+        base = {"text_wrap": True, "border": 1, "border_color": "#c9d3dc", "align": "center", "valign": "vcenter"}
+        head = wb.add_format({**base, "bold": True, "bg_color": "#f4f8f9", "font_color": "#1d2b3a"})
+        group = wb.add_format({**base, "bold": True, "bg_color": "#e1f0f0", "font_color": "#1f6f6f"})
+        cell = wb.add_format(base)
+        rob = {k: wb.add_format({**base, "bg_color": bg, "font_color": fg, "bold": True})
+               for k, (bg, fg) in _ROB_COLOURS.items()}
+        top = 0
+        if groups:
+            in_group = set()
+            for name, a, b in groups:
+                in_group.update(range(a, b + 1))
+                if b > a:
+                    ws.merge_range(0, a, 0, b, name, group)
+                else:
+                    ws.write(0, a, name, group)
+            for j, (h, _) in enumerate(leaves):
+                if j not in in_group:   # columns outside the groups: their name over both header rows
+                    ws.merge_range(0, j, 1, j, str(h).replace("\n", " "), head)
+            top = 1
+        for j, (h, _) in enumerate(leaves):
+            if not groups or any(a <= j <= b for _, a, b in groups):
+                ws.write(top, j, str(h).replace("\n", " "), head)
+        for i, r in enumerate(rows, start=top + 1):
+            for j, (_, f) in enumerate(leaves):
+                v = r.get(f)
+                if v is None or (isinstance(v, float) and pd.isna(v)):
+                    v = ""
+                fmt = rob.get(str(v).strip().lower(), cell) if f in rob_fields else cell
+                ws.write(i, j, v, fmt)
+        for j, (h, f) in enumerate(leaves):
+            texts = [str(h)] + [str(r.get(f, "")) for r in rows]
+            width = max(len(line) for t in texts for line in t.split("\n"))
+            ws.set_column(j, j, min(max(width + 2, 8), 40))
+        ws.freeze_panes(top + 1, 1)
+        wb.close()
+
+    return dash.dcc.send_bytes(to_xlsx, filename=filename)

@@ -5,7 +5,6 @@ import dash_daq as daq
 import dash_bootstrap_components as dbc
 
 from assets.storage import CONSISTENCY_DATA
-from assets.Infos.inconsInfo import infoIncons
 
 
 def tab_consistency(consistency_data=CONSISTENCY_DATA):
@@ -13,7 +12,6 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
     consistency_data["p-value"] = consistency_data["p-value"].round(3)
     return html.Div(
         [
-            infoIncons,
             html.Div(
                 [
                     html.Br(),
@@ -50,7 +48,7 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
                 style_data_conditional=[
                     {
                         "if": {
-                            "filter_query": "{p-value} > 0 && {p-value} < 0.10",
+                            "filter_query": "{p-value} is num && {p-value} > 0 && {p-value} < 0.10",
                             "column_id": "p-value",
                         },
                         "color": "tomato",
@@ -199,24 +197,22 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
                             },
                             style_data_conditional=[
                                 {
-                                    "if": {
-                                        "filter_query": "{p-value} <= 0.05",
-                                        "column_id": "p-value",
-                                    },
-                                    "color": "tomato",
-                                    "fontWeight": "bold",
-                                },
-                                {
-                                    "if": {
-                                        "filter_query": "{p-value} > 0.05 && {p-value} <= 0.10",
-                                        "column_id": "p-value",
-                                    },
-                                    "color": "blue",
-                                    "fontWeight": "bold",
-                                },
-                                {
                                     "if": {"row_index": "odd"},
                                     "backgroundColor": "rgba(0,0,0,0.1)",
+                                },
+                                # the whole row of a comparison: red when p <= 0.05, yellow when 0.05 < p <= 0.10
+                                {
+                                    # ("is num": a comparison without indirect evidence has no p-value)
+                                    "if": {"filter_query": "{p-value} is num && {p-value} <= 0.05"},
+                                    "backgroundColor": "#fbe2dc",
+                                    "color": "#a3352a",
+                                    "fontWeight": "bold",
+                                },
+                                {
+                                    "if": {"filter_query": "{p-value} is num && {p-value} > 0.05 && {p-value} <= 0.10"},
+                                    "backgroundColor": "#fcefd4",
+                                    "color": "#8a5a00",
+                                    "fontWeight": "bold",
                                 },
                                 {
                                     "if": {"state": "active"},

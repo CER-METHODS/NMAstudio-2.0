@@ -431,7 +431,7 @@ league_rank_new <- function(dat, i){
     ne <- netsplit(nma_primary)
     comparison <- ne$compare.random$comparison[!is.na(ne$compare.random$p)]
     
-    if (sm == "OR" || sm == "RR") {
+    if (sm == "OR" || sm == "RR" || sm == "HR") {  # ratio measures: back from the log scale
         direct <- exp(ne$direct.random$TE[!is.na(ne$compare.random$p)])
         di_lower <- exp(ne$direct.random$lower[!is.na(ne$compare.random$p)])
         di_upper <- exp(ne$direct.random$upper[!is.na(ne$compare.random$p)])
@@ -464,7 +464,7 @@ league_rank_new <- function(dat, i){
     comp_all <- ne$compare.random$comparison
     k_all <- ne$k
     
-    if (sm == "OR" || sm == "RR") {
+    if (sm == "OR" || sm == "RR" || sm == "HR") {  # ratio measures: back from the log scale
         direct_all <- exp(ne$direct.random$TE)
         direct_low <- exp(ne$direct.random$lower)
         direct_up  <- exp(ne$direct.random$upper)
@@ -799,7 +799,7 @@ pairwise_forest_new <- function(dat,i){
       ) %>%
     select(-temp)
 
-    dat$ID <- dat %>% group_indices(treat1, treat2)
+    dat$ID <- dat %>% group_by(treat1, treat2) %>% group_indices()
 
     for (id in dat$ID){
     dat_temp <- dat[which(dat$ID==id), ]
@@ -896,6 +896,10 @@ get_pairwise_data_long_new <- function(dat, num_outcome=1){
     # pick the longest (max rows)
     new_cols <- extra_cols_list[[ which.max(sapply(extra_cols_list, nrow)) ]]
     final_dat = reduce(pairwise_dat, full_join, by = c("studlab","treat1","treat2"))
+    # meta::pairwise copies the input columns with an arm suffix (input n1 -> n11, n12 = outcome 1,
+    # arms 1 and 2). These clash with the arm sizes built above (n1{i}, n2{i} = arm 1 / arm 2 of
+    # outcome i) and, being added later, overwrote them. Keep only extra columns that do not clash.
+    new_cols <- new_cols[, setdiff(names(new_cols), names(final_dat)), drop = FALSE]
     # add_columns <- names(pair_dat)[10:length(names(pair_dat))]
     
     # new_cols <- pair_dat %>%

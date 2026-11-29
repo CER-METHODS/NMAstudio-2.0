@@ -8,7 +8,9 @@ def __netsplit(edges, outcome_idx, net_split_data, consistency_data):
         return no_update
 
     df = pd.read_json(net_split_data[outcome_idx], orient="split")
-    consistency_data = pd.read_json(consistency_data[0], orient="split")
+    # the design-by-treatment model of the outcome chosen (it always showed the first outcome)
+    k = int(outcome_idx) if int(outcome_idx) < len(consistency_data) and consistency_data[int(outcome_idx)] else 0
+    consistency_data = pd.read_json(consistency_data[k], orient="split")
 
     if df is not None:
         comparisons = df.comparison.str.split(":", expand=True)
@@ -30,14 +32,27 @@ def __netsplit(edges, outcome_idx, net_split_data, consistency_data):
 
     data_cols = [{"name": c, "id": c} for c in df.columns]
     data_output = df.to_dict("records") if df is not None else dict()
+    # a comparison without indirect evidence (e.g. a network of two interventions, or not in any loop):
+    # say so instead of empty cells
+    for row in data_output:
+        if row.get("indirect") is None or pd.isna(row.get("indirect")):
+            row["indirect"] = "no indirect evidence"
+            if row.get("p-value") is None or pd.isna(row.get("p-value")):
+                row["p-value"] = "\u2013"
     _out_net_split_table = [data_output, data_cols]
 
-    consistency_data["Q"] = consistency_data["Q"].round(2)
-    consistency_data["p-value"] = consistency_data["p-value"].round(3)
+    consistency_data["Q"] = pd.to_numeric(consistency_data["Q"], errors="coerce").round(2)
+    consistency_data["p-value"] = pd.to_numeric(consistency_data["p-value"], errors="coerce").round(3)
     data_consistency = consistency_data.to_dict("records")
     consistency_tbl_cols = [{"name": i, "id": i} for i in consistency_data.columns]
-    if data_consistency[0]["p-value"] == 0.0:
-        data_consistency[0]["p-value"] = "<0.0001"
+    first = data_consistency[0] if data_consistency else {}
+    dfq = pd.to_numeric(pd.Series([first.get("df(Q)")]), errors="coerce").iloc[0]
+    # no closed loop in the network (e.g. two interventions): R gives df = 0 and a missing value, which
+    # arrived as -2147483648
+    if pd.isna(dfq) or dfq <= 0 or pd.isna(first.get("p-value")) or (first.get("Q") is not None and first.get("Q") < -1e9):
+        first.update({"Q": "\u2013", "df(Q)": 0, "p-value": "n/a (no closed loops)"})
+    elif first.get("p-value") == 0.0:
+        first["p-value"] = "<0.0001"
 
     _out_consistency_table = [data_consistency, consistency_tbl_cols]
 

@@ -329,6 +329,52 @@ from assets.COLORS import *
 
 
 # THIS FUNCTION UPDATES ALMOST EVERYTHING
+
+# ---------- league table colours: the same soft colours as the confidence ratings of NMA-KIT ----------
+LT_INK = "#1d2b3a"
+LT_CELL_BG = "#ffffff"          # cells without a rating
+LT_HEAD_BG = "#f6f8fa"          # header row and first column (intervention names)
+LT_DIAG_BG = "#e3e8ed"          # diagonal: soft grey
+LT_DIAG_INK = "#3d4f60"
+_LT_HIGH = ("#dff2e7", "#1e6b45")
+_LT_MODERATE = ("#fcefd4", "#8a5a00")
+_LT_LOW = ("#fbe2dc", "#a3352a")
+_LT_VERY_LOW = ("#c4473a", "#ffffff")  # clearly darker than low (same as NMA-KIT)
+
+
+def _lt_colors(colour, cinema):
+    """(background, text) for a league table cell coloured with the old palette (assets/COLORS.py):
+    CINeMA: very low / low / moderate / high; risk of bias: low (green) / some concerns / high (red)."""
+    if cinema:
+        table = {CINEMA_r: _LT_VERY_LOW, CINEMA_y: _LT_LOW, CINEMA_lb: _LT_MODERATE, CINEMA_g: _LT_HIGH}
+    else:
+        table = {CINEMA_g: _LT_HIGH, CINEMA_y: _LT_MODERATE, CINEMA_r: _LT_LOW}
+    return table.get(colour, (colour, "white"))
+
+
+def _lt_legend(cinema):
+    """Legend of the league table colours: one labelled chip per category, coloured like the cells."""
+    if cinema:
+        title, items = "CINeMA rating:", [("Very low", _LT_VERY_LOW), ("Low", _LT_LOW),
+                                          ("Moderate", _LT_MODERATE), ("High", _LT_HIGH)]
+    else:
+        # same direction as CINeMA: from the worst (red, left) to the best (green, right)
+        title, items = "Risk of bias:", [("High risk", _LT_LOW), ("Some concerns", _LT_MODERATE),
+                                         ("Low risk", _LT_HIGH)]
+    chip = {"display": "inline-block", "padding": "2px 10px", "borderRadius": "6px", "fontSize": "12.5px",
+            "fontWeight": 600, "lineHeight": "1.6", "border": "1px solid rgba(29, 43, 58, 0.12)"}
+    return [
+        html.Span(title, style={"fontSize": "13px", "fontWeight": 700, "color": LT_INK, "marginRight": "4px"}),
+        *[html.Span(label, style={**chip, "backgroundColor": bg, "color": fg}) for label, (bg, fg) in items],
+        html.Span("Not rated", style={**chip, "backgroundColor": LT_CELL_BG, "color": "#5b6b7b"}),
+    ]
+
+
+def _lt_legend_colour(colour, cinema):
+    """Colour of a legend bar: the strong (text) colour, or the background when the text is white."""
+    bg, fg = _lt_colors(colour, cinema)
+    return bg if fg.lower() in ("#ffffff", "white") else fg
+
 def __update_output_new(
     slider_value,
     store_node,
@@ -419,8 +465,12 @@ def __update_output_new(
     # Only update slider value on initial load or data change, not when slider itself changes
     # This prevents resetting the user's slider position
     slider_triggered = "slider-year.value" in triggered
-    if slider_triggered:
-        # User moved the slider - don't update the value output
+    # reset to the last year only on the first load or when the data change (not when e.g. the network
+    # graph is redrawn after the user moved the slider, which made the slider jump back to the last year)
+    data_triggered = (not triggered or "." in triggered
+                      or any(t.startswith(("net_data_STORAGE", "raw_data_STORAGE")) for t in triggered))
+    if slider_triggered or not data_triggered:
+        # User moved the slider (or something else changed) - don't update the value output
         slider_value_out = dash.no_update
     elif years is not None:
         # Initial load or data change - set to max year from actual data
@@ -495,6 +545,8 @@ def __update_output_new(
     confidence_map = {k: n for n, k in enumerate(["low", "medium", "high"])}
     treatments = np.unique(net_data[["treat1", "treat2"]].dropna().values.flatten())
 
+    from tools.utils import rob_column
+    net_data["rob"] = net_data[rob_column(net_data, outcome_idx)]  # this outcome's risk of bias
     # Process ROB data only if column exists and has non-NaN values
     if "rob" in net_data.columns and not net_data["rob"].isna().all():
         net_data["rob"] = net_data["rob"].replace("__none__", "")
@@ -678,36 +730,7 @@ def __update_output_new(
         if not toggle_cinema
         else [CINEMA_r, CINEMA_y, CINEMA_lb, CINEMA_g]
     )
-    legend_height = "4px"
-    legend = [
-        html.Div(
-            style={"display": "inline-block", "width": "100px"},
-            children=[
-                html.Div(),
-                html.Small(
-                    "Risk of bias: " if not toggle_cinema else "CINeMA rating: ",
-                    style={"color": "black"},
-                ),
-            ],
-        )
-    ]
-    legend += [
-        html.Div(
-            style={"display": "inline-block", "width": "60px"},
-            children=[
-                html.Div(style={"backgroundColor": cmap[n], "height": legend_height}),
-                html.Small(
-                    ("Very Low" if toggle_cinema else "Low")
-                    if n == 0
-                    else "High"
-                    if n == N_BINS - 1
-                    else None,
-                    style={"paddingLeft": "2px", "color": "black"},
-                ),
-            ],
-        )
-        for n in range(N_BINS)
-    ]
+    legend = _lt_legend(toggle_cinema)  # labelled colour chips, one per category
 
     cmap = (
         [CINEMA_g, CINEMA_y, CINEMA_r]
@@ -746,20 +769,33 @@ def __update_output_new(
                             "filter_query": f"{{Treatment}} = {{{treat_r}}}",
                             "column_id": treat_c,
                         },
-                        "backgroundColor": cmap[clr_indx]
-                        if not empty
-                        else CLR_BCKGRND2,
-                        "color": "white" if not empty else CX2 if diag else "black",
+                        # same soft colours as the confidence ratings of NMA-KIT (_lt_colors)
+                        "backgroundColor": _lt_colors(cmap[clr_indx], toggle_cinema)[0] if not empty else LT_CELL_BG,
+                        "color": _lt_colors(cmap[clr_indx], toggle_cinema)[1] if not empty else LT_INK,
+                        "fontWeight": 600 if not empty else 400,
                     }
                 )
     league_table_styles.append(
-        {"if": {"column_id": "Treatment"}, "backgroundColor": CX1}
+        {"if": {"column_id": "Treatment"}, "backgroundColor": LT_HEAD_BG, "color": LT_INK, "fontWeight": 700}
     )
+    # the diagonal (intervention names): its own colour
+    league_table_styles += [
+        {"if": {"filter_query": f"{{Treatment}} = {{{t}}}", "column_id": t},
+         "backgroundColor": LT_DIAG_BG, "color": LT_DIAG_INK, "fontWeight": 700}
+        for t in treatments
+    ]
+    # cells without an estimate: no colour
+    league_table_styles += [
+        {"if": {"filter_query": f"{{{t}}} is blank", "column_id": t}, "backgroundColor": LT_CELL_BG}
+        for t in treatments
+    ]
 
     # Prepare for output
     tips = robs
 
     leaguetable = leaguetable.reset_index().rename(columns={"index": "Treatment"})
+    # no dots for missing values: empty cells
+    leaguetable = leaguetable.replace(to_replace=r"^\s*\.\s*$", value="", regex=True)
     leaguetable_cols = [{"name": c, "id": c} for c in leaguetable.columns]
     leaguetable = leaguetable.to_dict("records")
 
@@ -778,20 +814,8 @@ def __update_output_new(
         for rn, (_, tip) in enumerate(tips.iterrows())
     ]
     if toggle_cinema:
-        tooltip_values = [
-            {
-                col["id"]: {
-                    "value": f"**Reason for Downgrading:**{tip[col['id']]}"
-                    if not comprs_downgrade.empty and not store_node
-                    else f"**Reason for Downgrading:**",
-                    "type": "markdown",
-                }
-                if col["id"] != "Treatment"
-                else None
-                for col in leaguetable_cols
-            }
-            for rn, (_, tip) in enumerate(comprs_downgrade.iterrows())
-        ]
+        # pop-up of each rated cell: comparison, confidence rating and reasons for downgrading
+        tooltip_values = _downgrading_tooltips(leaguetable, leaguetable_cols, comprs_downgrade, comprs_conf)
 
     data_cols = [{"name": c, "id": c} for c in net_data.columns]
     # Include rows where year is NaN OR year <= slider_value
@@ -829,13 +853,71 @@ def __update_output_new(
     )
 
 
+# ---------- league tables with CINeMA ratings: the pop-up of a cell (reasons for downgrading) ----------
+_CONF_LABELS = {0: "Very low", 1: "Low", 2: "Moderate", 3: "High"}
+
+
+def _reasons_list(value):
+    """Reasons for downgrading as written in the CINeMA report (e.g. '["Imprecision","Heterogeneity"]')."""
+    import ast, json
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value]
+    text = str(value).strip()
+    if text in ("", "nan", "None"):
+        return None
+    for parse in (json.loads, ast.literal_eval):
+        try:
+            v = parse(text)
+            if isinstance(v, (list, tuple)):
+                return [str(x).strip() for x in v if str(x).strip()]
+        except (ValueError, SyntaxError, TypeError):
+            pass
+    return [p.strip(" '\"") for p in text.strip("[]").split(",") if p.strip(" '\"")]
+
+
+def _downgrading_tooltips(table_rows, table_cols, downgrade, confidence):
+    """One pop-up per rated cell, looked up by the cell's own row and column intervention (not by position):
+    the comparison, its confidence rating and the reasons for downgrading as a list. Cells without a
+    CINeMA rating get no pop-up."""
+    def at(m, r, c):
+        try:
+            return m.loc[r, c]
+        except (KeyError, AttributeError, TypeError):
+            return None
+
+    tips = []
+    for row in table_rows:
+        r = row.get("Treatment")
+        out = {}
+        for col in table_cols:
+            c = col["id"]
+            if c == "Treatment" or c == r:
+                out[c] = None
+                continue
+            conf = at(confidence, r, c)
+            if conf is None or pd.isna(conf):
+                out[c] = None
+                continue
+            reasons = _reasons_list(at(downgrade, r, c))
+            lines = [f"**{r} vs {c}**", "", f"Confidence rating: **{_CONF_LABELS.get(int(conf), '')}**", ""]
+            if reasons:
+                lines += ["Downgraded for:", ""] + [f"- {x}" for x in reasons]
+            elif reasons is not None:
+                lines.append("No downgrading")
+            out[c] = {"value": "\n".join(lines), "type": "markdown"}
+        tips.append(out)
+    return tips
+
+
 def build_league_table(
     data, columns, style_data_conditional, tooltip_values, modal=False
 ):
     return dash_table.DataTable(
         style_cell={
-            "backgroundColor": "rgba(0,0,0,0.1)",
-            "color": "black",
+            "backgroundColor": LT_CELL_BG,
+            "color": LT_INK,
             "border": "1px solid #5d6d95",
             "fontFamily": "sans-serif",
             "fontSize": 11,
@@ -855,7 +937,7 @@ def build_league_table(
         style_data_conditional=style_data_conditional,
         # fixed_rows={'headers': True, 'data': 0},    # DOES NOT WORK / LEADS TO BUG
         # fixed_columns={'headers': True, 'data': 1}, # DOES NOT WORK / LEADS TO BUG
-        style_header={"backgroundColor": "#738789", "border": "1px solid #5d6d95"},
+        style_header={"backgroundColor": LT_HEAD_BG, "color": LT_INK, "border": "1px solid #dfe6ec"},
         style_header_conditional=[
             {"if": {"column_id": "Treatment", "header_index": 0}, "fontWeight": "bold"}
         ],
@@ -977,6 +1059,26 @@ def __update_output_bothout(
         # Create empty ROB DataFrame when no ROB data available
         robs = pd.DataFrame(np.nan, index=treatments, columns=treatments)
 
+    # each outcome's own risk of bias (given in Setup): outcome 1 in the lower triangle, outcome 2 in the upper
+    from tools.utils import rob_column
+    col1, col2 = rob_column(net_data, outcome_idx1), rob_column(net_data, outcome_idx2)
+    if not toggle_cinema and (col1 != "rob" or col2 != "rob"):
+        def _rob_mean(col):
+            d = net_data[["treat1", "treat2", col]].copy()
+            d[col] = pd.to_numeric(d[col], errors="coerce")
+            m = d.groupby(["treat1", "treat2"])[col].mean().reset_index()
+            mat = m.pivot_table(index="treat2", columns="treat1", values=col).reindex(
+                index=treatments, columns=treatments)
+            return mat.fillna(mat.T)
+        r1, r2 = _rob_mean(col1), _rob_mean(col2)
+        order = [t for t in leaguetable.index if t in treatments] or list(treatments)
+        pos = {t: k for k, t in enumerate(order)}
+        robs = pd.DataFrame(np.nan, index=treatments, columns=treatments)
+        for a in treatments:
+            for b in treatments:
+                if a != b and a in pos and b in pos:
+                    robs.loc[a, b] = r1.loc[a, b] if pos[a] > pos[b] else r2.loc[a, b]
+
     robs_slct = robs  # robs + robs.T - np.diag(np.diag(robs))  if not toggle_cinema else robs ## full rob table
 
     comprs_downgrade = pd.DataFrame()
@@ -999,39 +1101,32 @@ def __update_output_bothout(
             confidence_map = {
                 k: n for n, k in enumerate(["very low", "low", "moderate", "high"])
             }
-            comparisons1 = cinema_net_data1.Comparison.str.split(":", expand=True)
-            confidence1 = (
-                cinema_net_data1["Confidence rating"].str.lower().map(confidence_map)
-            )
-            # outcome2 always has real data (same storage, indexed by outcome_idx2)
-            confidence2 = (
-                cinema_net_data2["Confidence rating"].str.lower().map(confidence_map)
-            )
-            comparisons2 = cinema_net_data2.Comparison.str.split(":", expand=True)
-            comprs_conf_ut = comparisons2.copy()  # Upper triangle
-            comparisons1.columns = [1, 0]  # To get lower triangle
-            comprs_conf_lt = comparisons1  # Lower triangle
-            comprs_downgrade_lt = comprs_conf_lt
-            comprs_downgrade_ut = comprs_conf_ut
-            if "Reason(s) for downgrading" in cinema_net_data1.columns:
-                downgrading1 = cinema_net_data1["Reason(s) for downgrading"]
-                comprs_downgrade_lt["Downgrading"] = downgrading1
-                if "Reason(s) for downgrading" in cinema_net_data2.columns:
-                    downgrading2 = cinema_net_data2["Reason(s) for downgrading"]
-                else:
-                    downgrading2 = pd.Series(
-                        np.array([np.nan] * len(downgrading1)), copy=False
-                    )
-                comprs_downgrade_ut["Downgrading"] = downgrading2
-                comprs_downgrade = pd.concat([comprs_downgrade_ut, comprs_downgrade_lt])
-                comprs_downgrade = comprs_downgrade.pivot(
-                    index=0, columns=1, values="Downgrading"
-                )
-            comprs_conf_lt["Confidence"] = confidence1
-            comprs_conf_ut["Confidence"] = confidence2
-            comprs_conf = pd.concat([comprs_conf_ut, comprs_conf_lt])
-            comprs_conf = comprs_conf.pivot_table(index=0, columns=1, values="Confidence")
+            # each rating in its outcome's triangle: outcome 1 in the lower triangle (row after column in
+            # the table's order), outcome 2 in the upper triangle; the order of the two interventions in the
+            # CINeMA file ("A:B") does not matter
+            order = [str(t) for t in leaguetable.index]
+            pos = {t: i for i, t in enumerate(order)}
+            conf_m = pd.DataFrame(np.nan, index=order, columns=order)
+            down_m = pd.DataFrame(np.nan, index=order, columns=order, dtype=object)
 
+            def place(cdata, lower):
+                for _, r in cdata.iterrows():
+                    parts = str(r.get("Comparison", "")).split(":")
+                    if len(parts) != 2:
+                        continue
+                    a, b = parts[0].strip(), parts[1].strip()
+                    if a not in pos or b not in pos or a == b:
+                        continue
+                    late, early = (a, b) if pos[a] > pos[b] else (b, a)
+                    row, col = (late, early) if lower else (early, late)
+                    conf_m.loc[row, col] = confidence_map.get(str(r.get("Confidence rating", "")).strip().lower(), np.nan)
+                    if "Reason(s) for downgrading" in cdata.columns:
+                        down_m.loc[row, col] = r.get("Reason(s) for downgrading")
+
+            place(cinema_net_data1, True)
+            place(cinema_net_data2, False)
+            comprs_conf = conf_m
+            comprs_downgrade = down_m
             robs = comprs_conf
 
     # Filter according to cytoscape selection
@@ -1193,36 +1288,7 @@ def __update_output_bothout(
         if not toggle_cinema
         else [CINEMA_r, CINEMA_y, CINEMA_lb, CINEMA_g]
     )
-    legend_height = "4px"
-    legend = [
-        html.Div(
-            style={"display": "inline-block", "width": "100px"},
-            children=[
-                html.Div(),
-                html.Small(
-                    "Risk of bias: " if not toggle_cinema else "CINeMA rating: ",
-                    style={"color": "black"},
-                ),
-            ],
-        )
-    ]
-    legend += [
-        html.Div(
-            style={"display": "inline-block", "width": "60px"},
-            children=[
-                html.Div(style={"backgroundColor": cmap[n], "height": legend_height}),
-                html.Small(
-                    ("Very Low" if toggle_cinema else "Low")
-                    if n == 0
-                    else "High"
-                    if n == N_BINS - 1
-                    else None,
-                    style={"paddingLeft": "2px", "color": "black"},
-                ),
-            ],
-        )
-        for n in range(N_BINS)
-    ]
+    legend = _lt_legend(toggle_cinema)  # labelled colour chips, one per category
 
     cmap = (
         [CINEMA_g, CINEMA_y, CINEMA_r]
@@ -1263,21 +1329,34 @@ def __update_output_bothout(
                             "filter_query": f"{{Treatment}} = {{{treat_r}}}",
                             "column_id": treat_c,
                         },
-                        "backgroundColor": cmap[clr_indx]
-                        if not empty
-                        else CLR_BCKGRND2,
-                        "color": "white" if not empty else CX2 if diag else "black",
+                        # same soft colours as the confidence ratings of NMA-KIT (_lt_colors)
+                        "backgroundColor": _lt_colors(cmap[clr_indx], toggle_cinema)[0] if not empty else LT_CELL_BG,
+                        "color": _lt_colors(cmap[clr_indx], toggle_cinema)[1] if not empty else LT_INK,
+                        "fontWeight": 600 if not empty else 400,
                     }
                 )
 
     league_table_styles.append(
-        {"if": {"column_id": "Treatment"}, "backgroundColor": CX1}
+        {"if": {"column_id": "Treatment"}, "backgroundColor": LT_HEAD_BG, "color": LT_INK, "fontWeight": 700}
     )
+    # the diagonal (intervention names): its own colour
+    league_table_styles += [
+        {"if": {"filter_query": f"{{Treatment}} = {{{t}}}", "column_id": t},
+         "backgroundColor": LT_DIAG_BG, "color": LT_DIAG_INK, "fontWeight": 700}
+        for t in treatments
+    ]
+    # cells without an estimate: no colour
+    league_table_styles += [
+        {"if": {"filter_query": f"{{{t}}} is blank", "column_id": t}, "backgroundColor": LT_CELL_BG}
+        for t in treatments
+    ]
 
     # Prepare for output
     tips = robs
 
     leaguetable = leaguetable.reset_index().rename(columns={"index": "Treatment"})
+    # no dots for missing values: empty cells
+    leaguetable = leaguetable.replace(to_replace=r"^\s*\.\s*$", value="", regex=True)
     leaguetable_cols = [{"name": c, "id": c} for c in leaguetable.columns]
     leaguetable = leaguetable.to_dict("records")
 
@@ -1324,29 +1403,8 @@ def __update_output_bothout(
         #                                'type': 'markdown'} if col['id'] != 'Treatment' else None
         #                for col in leaguetable_cols} for rn, (_, tip) in enumerate(comprs_downgrade.iterrows())]
 
-        for rn, (_, tip) in enumerate(comprs_downgrade.iterrows()):
-            row_tooltips = {}  # Store tooltip values for the current row
-
-            # Iterate through the columns in `leaguetable_cols`
-            for col in leaguetable_cols:
-                if col["id"] == "Treatment":  # No tooltip for the 'Treatment' column
-                    row_tooltips[col["id"]] = None
-                else:
-                    # Determine the tooltip value based on conditions
-                    if not comprs_downgrade.empty:
-                        reason = tip[col["id"]] if col["id"] in tip else ""
-                        tooltip_text = f"**Reason for Downgrading:** {reason}"
-                    else:
-                        tooltip_text = "**Reason for Downgrading:**"
-
-                    # Assign the tooltip for this column
-                    row_tooltips[col["id"]] = {
-                        "value": tooltip_text,
-                        "type": "markdown",
-                    }
-
-            # Append the tooltips for this row to the list
-            tooltip_values.append(row_tooltips)
+        # pop-up of each rated cell (outcome 1: lower triangle, outcome 2: upper triangle)
+        tooltip_values = _downgrading_tooltips(leaguetable, leaguetable_cols, comprs_downgrade, comprs_conf)
 
     if store_edge or store_node:
         slctd_nods = {n["id"] for n in store_node} if store_node else set()

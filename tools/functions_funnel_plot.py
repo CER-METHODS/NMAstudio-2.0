@@ -1,377 +1,162 @@
-import pandas as pd, numpy as np
+"""Funnel plots of the Results page ("Consistency & Reporting bias", lower box).
+
+- comparison-adjusted funnel plot (click an intervention in the network graph): every study of the
+  comparisons with that intervention, centred at the comparison-specific pooled effect;
+- standard funnel plot (click a comparison): the studies of that comparison, centred at its pooled effect.
+
+One look for both (_funnel_figure): studies as dots coloured by comparison, the 95% region shaded, the 99%
+limits dotted, the centre line, standard error growing downwards, and a clear pop-up for each study.
+"""
+
+import numpy as np
+import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
+
 from tools.utils import get_net_data_json
+from tools.plot_prompt import empty_prompt_figure
+
+_COLOURS = px.colors.qualitative.Dark24 + px.colors.qualitative.Light24
+_INK, _MUTED, _LINE = "#1d2b3a", "#5b6b7b", "#c9d3dc"
+_REGION = "rgba(31, 138, 138, 0.10)"
 
 
-def __Tap_funnelplot(node, outcome_idx, funnel_data):
-    EMPTY_DF = pd.DataFrame(
-        [],
-        columns=[
-            "index",
-            "studlab",
-            "treat1",
-            "treat2",
-            "",
-            "TE_direct",
-            "TE_adj",
-            "seTE",
-            "Comparison",
-        ],
-    )
-    if node:
-        treatment = node[0]["label"]
-        funnel_data = pd.read_json(
-            funnel_data[outcome_idx if outcome_idx else 0],
-            orient="split",
-        )
-        # funnel_data_out2 = pd.read_json(funnel_data_out2, orient='split') if outcome2 else None #TODO: change when include dataselectors for var names
-        # df = funnel_data_out2[funnel_data_out2.treat2 == treatment].copy() if outcome2 else funnel_data[funnel_data.treat2 == treatment].copy()
-        df = funnel_data[funnel_data.treat2 == treatment].copy()
+def _funnel_figure(df, x_col, se_col, center, x_title, note):
+    """df: one row per study with studlab, Comparison, x_col (effect), se_col (standard error)."""
+    se_max = float(df[se_col].max()) * 1.08 or 1.0
+    half = max(float((df[x_col] - center).abs().max()), 2.58 * se_max) * 1.08
+    xr = [center - half, center + half]
 
-        df["Comparison"] = (df["treat1"] + " vs " + df["treat2"]).astype(str)
+    fig = go.Figure()
+    # 95% region (shaded) and 99% limits (dotted)
+    fig.add_trace(go.Scatter(
+        x=[center - 1.96 * se_max, center, center + 1.96 * se_max, center - 1.96 * se_max],
+        y=[se_max, 0, se_max, se_max], mode="lines", fill="toself", fillcolor=_REGION,
+        line=dict(color="rgba(31, 138, 138, 0.45)", width=1, dash="dash"),
+        hoverinfo="skip", showlegend=False, name="95% region",
+    ))
+    for sign in (-1, 1):
+        fig.add_trace(go.Scatter(
+            x=[center + sign * 2.58 * se_max, center], y=[se_max, 0], mode="lines",
+            line=dict(color=_MUTED, width=1, dash="dot"), hoverinfo="skip", showlegend=False, name="99% limits",
+        ))
+    fig.add_vline(x=center, line=dict(color=_INK, width=1.2), layer="below")
 
-        # remove comparisons with one study only
-        df = df[df["Comparison"].map(df["Comparison"].value_counts()) > 1]
-        effect_size = df.columns[3]
-        df = df.sort_values(by="seTE", ascending=False)
+    for i, (comp, g) in enumerate(df.groupby("Comparison", sort=True)):
+        colour = _COLOURS[i % len(_COLOURS)]
+        fig.add_trace(go.Scatter(
+            x=g[x_col], y=g[se_col], mode="markers", name=str(comp),
+            marker=dict(size=10, color=colour, opacity=0.9, line=dict(color="#ffffff", width=1.2)),
+            customdata=np.stack([g["studlab"].astype(str), g[x_col] - center], axis=-1),
+            hovertemplate=(f"<b>%{{customdata[0]}}</b><br>{comp}<br>"
+                           "Effect: %{x:.3f} (difference from the centre: %{customdata[1]:.3f})<br>"
+                           "Standard error: %{y:.3f}<extra></extra>"),
+        ))
 
-    else:
-        effect_size = ""
-        df = EMPTY_DF
-
-    max_y = df.seTE.max() + 0.2 if not np.isnan(df.seTE.max()) else 0.2
-    range_x = (
-        [min(df.TE_adj) - 3, max(df.TE_adj) + 3]
-        if not np.isnan(df.TE_adj.max())
-        else None
-    )
-
-    fig = px.scatter(
-        df,
-        x="TE_adj",
-        y="seTE",  # log_x=xlog,
-        range_x=range_x,
-        range_y=[0.01, max_y + 10],
-        symbol="Comparison",
-        color="Comparison",
-        color_discrete_sequence=px.colors.qualitative.Light24,
-    )
-
-    fig.update_traces(
-        marker=dict(
-            size=6,  # #symbol='circle',
-            line=dict(width=1, color="black"),
-        ),
-    )
     fig.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)",  # transparent bg
-        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", font=dict(color=_INK),
+        hovermode="closest", clickmode="event+select", autosize=True,
+        margin=dict(l=70, r=20, t=34, b=40),
+        xaxis=dict(title=dict(text=x_title, standoff=8), range=xr, autorange=False, showgrid=True,
+                   gridcolor="#eef2f6", zeroline=False, showline=True, linecolor=_LINE, ticks="outside",
+                   tickcolor=_LINE, tickfont=dict(color=_MUTED)),
+        yaxis=dict(title=dict(text="Standard error", standoff=8), range=[se_max, 0], autorange=False,
+                   showgrid=True, gridcolor="#eef2f6", zeroline=False, showline=True, linecolor=_LINE,
+                   ticks="outside", tickcolor=_LINE, tickfont=dict(color=_MUTED)),
+        legend=dict(orientation="h", x=0, xanchor="left", y=-0.16, yanchor="top", font=dict(size=10),
+                    itemclick="toggle", itemdoubleclick="toggleothers"),
+        hoverlabel=dict(bgcolor="#ffffff", bordercolor=_LINE, font=dict(color=_INK), align="left"),
+        showlegend=df["Comparison"].nunique() > 1,   # one comparison: its name is in the axis title
+        annotations=[dict(text=note, x=0, y=1.02, xref="paper", yref="paper", xanchor="left", yanchor="bottom",
+                          showarrow=False, font=dict(size=11.5, color=_MUTED))],
     )
-
-    if node:
-        fig.update_layout(
-            clickmode="event+select",
-            font_color="black",
-            coloraxis_showscale=False,
-            showlegend=True,
-            modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-            autosize=True,
-            margin=dict(l=10, r=5, t=20, b=60),
-            xaxis=dict(
-                showgrid=False,
-                autorange=False,
-                zeroline=False,
-                title="",
-                showline=True,
-                linewidth=1,
-                linecolor="black",
-            ),
-            yaxis=dict(
-                showgrid=False,
-                autorange=False,
-                title="Standard Error",
-                showline=True,
-                linewidth=1,
-                linecolor="black",
-                zeroline=False,
-            ),
-            annotations=[
-                dict(
-                    x=0,
-                    ax=0,
-                    y=-0.12,
-                    ay=-0.1,
-                    xref="x",
-                    axref="x",
-                    yref="paper",
-                    showarrow=False,
-                    text="Log"
-                    f"{effect_size} "
-                    " centered at comparison-specific pooled effect"
-                    if effect_size in ["OR", "RR"]
-                    else f"{effect_size} centered at comparison-specific pooled effect",
-                )
-            ],
-        )
-        fig.add_shape(
-            type="line",
-            yref="paper",
-            y0=0,
-            y1=1,
-            xref="x",
-            x0=0,
-            x1=0,
-            line=dict(color="black", width=1),
-            layer="below",
-        )
-
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=-1.96 * max_y,
-            y1=0,
-            x1=0,
-            line=dict(color="black", dash="dashdot", width=1.5),
-        )
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=1.96 * max_y,
-            y1=0,
-            x1=0,
-            line=dict(color="black", dash="dashdot", width=1.5),
-        )
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=-2.58 * max_y,
-            y1=0,
-            x1=0,
-            line=dict(color="black", dash="dot", width=1.5),
-        )
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=2.58 * max_y,
-            y1=0,
-            x1=0,
-            line=dict(color="black", dash="dot", width=1.5),
-        )
-
-        fig.update_yaxes(autorange="reversed", range=[max_y, 0])
-
-    if not node:
-        fig.update_shapes(dict(xref="x", yref="y"))
-        fig.update_xaxes(zeroline=False, title="", visible=False)
-        fig.update_yaxes(tickvals=[], ticktext=[], visible=False)
-        fig.update_layout(
-            margin=dict(l=100, r=100, t=12, b=80),
-            coloraxis_showscale=False,
-            showlegend=False,
-            modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0)"),
-        )
-        fig.update_traces(hoverinfo="skip", hovertemplate=None)
-
     return fig
+
+
+def _named(studlabs, net_data):
+    """Study names (chosen in Setup) instead of the study IDs, when available."""
+    from tools.utils import study_names
+    try:
+        nd = net_data if isinstance(net_data, pd.DataFrame) else (
+            pd.read_json(get_net_data_json(net_data), orient="split") if net_data else None)
+    except (ValueError, TypeError):
+        nd = None
+    names = study_names(nd) if nd is not None else {}
+    return studlabs.astype(str).map(lambda v: names.get(v, v)) if names else studlabs
+
+
+def _log_name(effect_size):
+    return f"log {effect_size}" if effect_size in ("OR", "RR", "HR") else str(effect_size)
+
+
+def __Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
+    """Comparison-adjusted funnel plot of the comparisons with the intervention clicked in the network graph."""
+    prompt = ("Click an intervention (node) in the network graph<br>to see the comparison-adjusted funnel plot "
+              "of its comparisons")
+    if not node or not funnel_data:
+        return empty_prompt_figure(prompt)
+    try:
+        treatment = node[0]["label"]
+        data = pd.read_json(funnel_data[int(outcome_idx or 0)], orient="split")
+    except (KeyError, IndexError, ValueError, TypeError):
+        return empty_prompt_figure(prompt)
+    df = data[data.treat2 == treatment].copy()
+    df["Comparison"] = (df["treat1"].astype(str) + " vs " + df["treat2"].astype(str))
+    # comparisons with one study only always lie on the centre line: left out
+    df = df[df["Comparison"].map(df["Comparison"].value_counts()) > 1]
+    df = df.dropna(subset=["TE_adj", "seTE"])
+    if df.empty:
+        return empty_prompt_figure(f"No comparison with {treatment} has two or more studies<br>"
+                                   "Click another intervention (node) in the network graph")
+    effect_size = data.columns[3] if len(data.columns) > 3 else ""
+    df["studlab"] = _named(df["studlab"], net_data)
+    note = ("Each dot: a study, centred at the pooled effect of its comparison · shaded: 95% region · "
+            "dotted: 99% limits")
+    return _funnel_figure(df, "TE_adj", "seTE", 0.0,
+                          f"{_log_name(effect_size)}, centred at the comparison-specific pooled effect", note)
 
 
 def __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data):
-    """
-    Edge-based funnel plot - shows funnel for a specific comparison.
-
-    Triggered by clicking an edge (connection) in the Cytoscape network graph.
-    Centers the funnel plot at the pooled effect from pairwise meta-analysis.
-
-    Parameters:
-    - edge: Selected edge data from Cytoscape (list with source/target)
-    - outcome_idx: Index of the outcome (0 or 1)
-    - net_data: Network data storage (raw study data)
-    - pw_data: Pairwise forest plot data storage (contains pooled effects)
-    """
-    outcome_idx = int(outcome_idx) + 1 if outcome_idx else 1
-    EMPTY_DF = pd.DataFrame(
-        [],
-        columns=[
-            "index",
-            "studlab",
-            "treat1",
-            "treat2",
-            "",
-            f"TE{outcome_idx}",
-            f"seTE{outcome_idx}",
-            "Comparison",
-        ],
-    )
-    diamond = 0  # Initialize pooled effect center point
-
-    if edge and len(edge) == 1:
-        slctd_edgs = set(e["source"] + e["target"] for e in edge)
-        net_data = pd.read_json(get_net_data_json(net_data), orient="split")
-
-        df = net_data[(net_data.treat1 + net_data.treat2).isin(slctd_edgs)].copy()
-        df["Comparison"] = (df["treat1"] + " vs " + df["treat2"]).astype(str)
-
-        # remove comparisons with one study only
-        df = df[df["Comparison"].map(df["Comparison"].value_counts()) > 1]
-
-        if df.empty:
-            effect_size = ""
-            df = EMPTY_DF
-        else:
-            effect_size = df.iloc[0][f"effect_size{outcome_idx}"]
-            df = df.sort_values(by=f"seTE{outcome_idx}", ascending=False)
-
-            pw_data = pd.read_json(pw_data[outcome_idx - 1], orient="split")
-
-            # get the unique treat1-treat2 combination from df
-            t1, t2 = df.iloc[0][["treat1", "treat2"]]
-
-            # find matching TE_diamond from pw_data
-            diamond = pw_data.loc[
-                (pw_data["treat1"] == t1) & (pw_data["treat2"] == t2), "TE_diamond"
-            ].iloc[0]
-
-            diamond = np.log(diamond)
-
-    else:
-        effect_size = ""
-        df = EMPTY_DF
-
-    max_y = (
-        df[f"seTE{outcome_idx}"].max() + 0.2
-        if not np.isnan(df[f"seTE{outcome_idx}"].max())
-        else 0.2
-    )
-    range_x = (
-        [min(df[f"TE{outcome_idx}"]) - 3, max(df[f"TE{outcome_idx}"]) + 3]
-        if not np.isnan(df[f"TE{outcome_idx}"].max())
-        else None
-    )
-
-    fig = px.scatter(
-        df,
-        x=f"TE{outcome_idx}",
-        y=f"seTE{outcome_idx}",  # log_x=xlog,
-        range_x=range_x,
-        range_y=[0.01, max_y + 10],
-        symbol="Comparison",
-        color="Comparison",
-        color_discrete_sequence=px.colors.qualitative.Light24,
-    )
-
-    fig.update_traces(
-        marker=dict(
-            size=6,  # #symbol='circle',
-            line=dict(width=1, color="black"),
-        ),
-    )
-    fig.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)",  # transparent bg
-        plot_bgcolor="rgba(0,0,0,0)",
-    )
-
-    if edge and not df.empty:
-        fig.update_layout(
-            clickmode="event+select",
-            font_color="black",
-            coloraxis_showscale=False,
-            showlegend=True,
-            modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-            autosize=True,
-            margin=dict(l=10, r=5, t=20, b=60),
-            xaxis=dict(
-                showgrid=False,
-                autorange=False,
-                zeroline=False,
-                title="",
-                showline=True,
-                linewidth=1,
-                linecolor="black",
-            ),
-            yaxis=dict(
-                showgrid=False,
-                autorange=False,
-                title="Standard Error",
-                showline=True,
-                linewidth=1,
-                linecolor="black",
-                zeroline=False,
-            ),
-            annotations=[
-                dict(
-                    x=diamond,
-                    ax=0,
-                    y=-0.12,
-                    ay=-0.1,
-                    xref="x",
-                    axref="x",
-                    yref="paper",
-                    showarrow=False,
-                    text="Log"
-                    f"{effect_size} "
-                    " centered at comparison-specific pooled effect"
-                    if effect_size in ["OR", "RR"]
-                    else f"{effect_size} centered at comparison-specific pooled effect",
-                )
-            ],
-        )
-        fig.add_shape(
-            type="line",
-            yref="paper",
-            y0=0,
-            y1=1,
-            xref="x",
-            x0=diamond,
-            x1=diamond,
-            line=dict(color="black", width=1),
-            layer="below",
-        )
-
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=diamond - 1.96 * max_y,
-            y1=0,
-            x1=diamond,
-            line=dict(color="black", dash="dashdot", width=1.5),
-        )
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=diamond + 1.96 * max_y,
-            y1=0,
-            x1=diamond,
-            line=dict(color="black", dash="dashdot", width=1.5),
-        )
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=diamond - 2.58 * max_y,
-            y1=0,
-            x1=diamond,
-            line=dict(color="black", dash="dot", width=1.5),
-        )
-        fig.add_shape(
-            type="line",
-            y0=max_y,
-            x0=diamond + 2.58 * max_y,
-            y1=0,
-            x1=diamond,
-            line=dict(color="black", dash="dot", width=1.5),
-        )
-
-        fig.update_yaxes(autorange="reversed", range=[max_y, 0])
-
-    if not edge and df.empty:
-        fig.update_shapes(dict(xref="x", yref="y"))
-        fig.update_xaxes(zeroline=False, title="", visible=False)
-        fig.update_yaxes(tickvals=[], ticktext=[], visible=False)
-        fig.update_layout(
-            margin=dict(l=100, r=100, t=12, b=80),
-            coloraxis_showscale=False,
-            showlegend=False,
-            modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0)"),
-        )
-        fig.update_traces(hoverinfo="skip", hovertemplate=None)
-
-    return fig
+    """Standard funnel plot of the comparison (edge) clicked in the network graph, centred at its pooled effect."""
+    k = int(outcome_idx) + 1 if outcome_idx else 1
+    prompt = ("Click a comparison (edge) with at least two studies<br>in the network graph to see its "
+              "funnel plot")
+    if not edge or len(edge) != 1 or not net_data:
+        return empty_prompt_figure(prompt)
+    try:
+        nd = pd.read_json(get_net_data_json(net_data), orient="split")
+    except (ValueError, TypeError):
+        return empty_prompt_figure(prompt)
+    src, trg = edge[0]["source"], edge[0]["target"]
+    df = nd[((nd.treat1 == src) & (nd.treat2 == trg)) | ((nd.treat1 == trg) & (nd.treat2 == src))].copy()
+    te, se = f"TE{k}", f"seTE{k}"
+    if te not in df.columns or se not in df.columns:
+        return empty_prompt_figure(prompt)
+    df = df.dropna(subset=[te, se])
+    if len(df) < 2:
+        return empty_prompt_figure(f"{src} vs {trg} has fewer than two studies for this outcome<br>"
+                                   "Click another comparison (edge) in the network graph")
+    # every study in the same direction (treat1 vs treat2 of the first study)
+    t1, t2 = df.iloc[0]["treat1"], df.iloc[0]["treat2"]
+    flip = df["treat1"] != t1
+    df.loc[flip, te] = -df.loc[flip, te]
+    df["Comparison"] = f"{t1} vs {t2}"
+    df["studlab"] = _named(df["studlab"], nd)
+    effect_size = str(df.iloc[0].get(f"effect_size{k}", ""))
+    # centre: the pooled effect of the pairwise meta-analysis (on the analysis scale)
+    center = float(df[te].mean())
+    try:
+        pw = pd.read_json(pw_data[k - 1], orient="split")
+        row = pw[((pw["treat1"] == t1) & (pw["treat2"] == t2))]
+        sign = 1
+        if row.empty:
+            row, sign = pw[((pw["treat1"] == t2) & (pw["treat2"] == t1))], -1
+        if not row.empty:
+            d = float(row["TE_diamond"].iloc[0])
+            center = sign * (np.log(d) if effect_size in ("OR", "RR", "HR") else d)
+    except Exception:
+        pass
+    n = len(df)
+    note = (f"Each dot: a study of {t1} vs {t2} ({n} studies) · shaded: 95% region · dotted: 99% limits"
+            + (" · at least 10 studies are needed to judge asymmetry" if n < 10 else ""))
+    return _funnel_figure(df, te, se, center, f"{_log_name(effect_size)} ({t1} vs {t2})", note)

@@ -1,21 +1,11 @@
+from tools.ui_components import two_way  # two-option choices
 from assets.dropdowns_values import *
-from assets.Infos.leagueInfo import infoCinema, infoLeague1, infoRoB
 from dash import dcc, html
 import dash_bootstrap_components as dbc
 
 
 tab_league = html.Div(
     [
-        dbc.Row(
-            [
-                dbc.Col(
-                    [
-                        infoLeague1,
-                    ],
-                    style={"display": "inline-block", "padding-top": "10px"},
-                ),
-            ]
-        ),
         dbc.Row(
             [
                 html.Div(
@@ -42,18 +32,19 @@ tab_league = html.Div(
                 dbc.Col(
                     [
                         # Link to CINeMA page - always a link, not an upload
+                        # (hidden: the "Upload CINeMA report" button is next to Download, pages/results.py)
                         dcc.Link(
                             "Upload CINeMA report",
                             id="cinema-link-to-page",
                             href="/cinema",
                             style={
+                                "display": "none",
                                 "margin-left": "5px",
                                 "font-size": "15px",
                                 "font-weight": "bold",
                                 "color": "rgb(90, 135, 196)",
                                 "textDecoration": "underline",
                                 "paddingTop": "12px",
-                                "display": "inline-block",
                             },
                         ),
                         # Display loaded filename when CINeMA data exists
@@ -69,7 +60,6 @@ tab_league = html.Div(
                     ],
                     style={"display": "inline-block", "paddingTop": "12px"},
                 ),
-                infoCinema,
                 dbc.Col(
                     [
                         html.Ul(
@@ -87,39 +77,7 @@ tab_league = html.Div(
         ),
         html.Div(
             [
-                html.P(
-                    "Risk of Bias",
-                    id="cinemaswitchlabel1",
-                    style={
-                        "display": "inline-block",
-                        "font-size": "large",
-                        "padding-left": "10px",
-                    },
-                ),
-                daq.ToggleSwitch(
-                    id="rob_vs_cinema",
-                    value=False,
-                    color="",
-                    size=30,
-                    labelPosition="bottom",
-                    style={
-                        "display": "inline-block",
-                        "margin": "auto",
-                        "padding-left": "10px",
-                        "padding-right": "10px",
-                    },
-                ),
-                html.P(
-                    "CINeMA rating",
-                    id="cinemaswitchlabel2",
-                    style={
-                        "display": "inline-block",
-                        "margin": "auto",
-                        "font-size": "large",
-                        "padding-right": "0px",
-                    },
-                ),
-                infoRoB,
+                two_way("rob_vs_cinema", "Risk of Bias", "CINeMA rating", value=False, persistence=False),  # choice between two options
             ],
             style={
                 "float": "right",
@@ -144,7 +102,13 @@ tab_league = html.Div(
 
 
 tab_league_both = html.Div(
-    [
+    className="needs-two-outcomes",
+    children=[
+        html.Div(
+            [html.Span("i", className="ui-note-icon"),
+             html.Span("The league table for two outcomes needs at least two outcomes. Your analysis has only one outcome.")],
+            className="two-outcome-note",
+        ),
         dbc.Row(
             [
                 html.Div(
@@ -200,38 +164,7 @@ tab_league_both = html.Div(
         ),
         html.Div(
             [
-                html.P(
-                    "Risk of Bias",
-                    id="cinemaswitchlabel1-both",
-                    style={
-                        "display": "inline-block",
-                        "font-size": "large",
-                        "padding-left": "10px",
-                    },
-                ),
-                daq.ToggleSwitch(
-                    id="rob_vs_cinema-both",
-                    value=False,
-                    color="",
-                    size=30,
-                    labelPosition="bottom",
-                    style={
-                        "display": "inline-block",
-                        "margin": "auto",
-                        "padding-left": "10px",
-                        "padding-right": "10px",
-                    },
-                ),
-                html.P(
-                    "CINeMA rating",
-                    id="cinemaswitchlabel2-both",
-                    style={
-                        "display": "inline-block",
-                        "margin": "auto",
-                        "font-size": "large",
-                        "padding-right": "0px",
-                    },
-                ),
+                two_way("rob_vs_cinema-both", "Risk of Bias", "CINeMA rating", value=False, persistence=False),  # choice between two options
             ],
             style={
                 "float": "right",
@@ -239,6 +172,26 @@ tab_league_both = html.Div(
                 "display": "inline-block",
                 "margin-top": "-2px",
             },
+        ),
+        # the two outcomes of this table: the ones chosen in Setup at first; any other pair can be chosen
+        # (the table is then made again in R: choose_league_both_outcomes in pages/results.py)
+        html.Div(
+            [
+                # which outcome is shown in which triangle of the table
+                html.Div([
+                    html.Span("Lower triangle", className="league-both-label"),
+                    dcc.Dropdown(id="league_both_out1", options=[], clearable=False, searchable=False,
+                                 className="ui-dropdown league-both-dd"),
+                ], className="league-both-field"),
+                html.Div([
+                    html.Span("Upper triangle", className="league-both-label"),
+                    dcc.Dropdown(id="league_both_out2", options=[], clearable=False, searchable=False,
+                                 className="ui-dropdown league-both-dd"),
+                ], className="league-both-field"),
+                dcc.Loading(html.Span(id="league_both_status", className="league-both-status"),
+                            type="dot", color="#1f8a8a"),
+            ],
+            className="league-both-select",
         ),
         html.Div(
             id="league_table_legend_both",

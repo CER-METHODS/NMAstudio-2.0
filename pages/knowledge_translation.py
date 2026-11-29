@@ -2,8 +2,10 @@
 # Ported from NMAstudio-app-main/tools/layouts_KT.py
 
 import dash
-from dash import html, dcc, callback, Input, Output, State, ctx, no_update, clientside_callback
+from dash import html, dcc, callback, Input, Output, State, ctx, no_update, clientside_callback, ALL
 import dash_bootstrap_components as dbc
+from tools.ui_components import empty_state
+from tools.utils import fit_header_widths
 import dash_daq as daq
 from dash.exceptions import PreventUpdate
 import base64
@@ -28,6 +30,8 @@ from tools.skt_data_helpers import (
     Generate_advanced_data,
     Generate_kt_standad_data,
     Generate_kt_standad_columnDefs,
+    add_absolute_labels,
+    summary_effect_mode,
     Generate_advanced_columnDefs,
     Generate_advanced_detailColumnDefs,
     update_kt_plots_scale,
@@ -36,6 +40,7 @@ from tools.skt_data_helpers import (
 import pandas as pd
 import numpy as np
 from io import StringIO
+from tools.kt_info import kt_info_content
 
 # Register page with Dash
 dash.register_page(
@@ -52,43 +57,24 @@ layout = html.Div(
         # Note: Navbar is added globally in app.py, no need to add here
         html.Div(
             id="kt_not_ready_placeholder",
+            className="nma-modern ui-empty-page",
             style={"display": "none"},
-            children=[
-                html.Div(
-                    [
-                        html.H3(
-                            "No Results Available",
-                            style={
-                                "text-align": "center",
-                                "color": "#5c7780",
-                                "margin-top": "100px",
-                            },
-                        ),
-                        html.P(
-                            "Please upload and process your data in the Setup page first.",
-                            style={
-                                "text-align": "center",
-                                "color": "#5c7780",
-                                "font-size": "16px",
-                            },
-                        ),
-                        html.Div(
-                            dbc.Button(
-                                "Go to Setup",
-                                href="/setup",
-                                color="primary",
-                                style={"margin-top": "20px"},
-                            ),
-                            style={"text-align": "center"},
-                        ),
-                    ]
-                ),
-            ],
+            children=empty_state(
+                "NMA-KIT",
+                "The NMA-KIT needs analysis results",
+                "The NMA-KIT builds an interactive summary of your findings from the network meta-analysis results, so it becomes available once an analysis has been run.",
+                steps=[
+                    "Go to Setup and upload your dataset (or load the Psoriasis demo project).",
+                    "Complete the setup steps and click Run analysis.",
+                    "When the analysis has finished, come back to this page.",
+                ],
+            ),
         ),
         # Main KT content - uses Sktpage layout from skt_layout.py
         # Note: Navbar is added globally in app.py, no need to add here
         html.Div(
             id="kt_main_content",
+            className="nma-modern nma-kt",
             style={"display": "none"},
             children=[Sktpage()],
         ),
@@ -117,16 +103,25 @@ layout = html.Div(
 @callback(
     Output("skt_nonexpert_page", "style"),
     Output("sky_expert_page", "style"),
+    Output("kt_outcome_summary", "style"),
+    Output("kt_outcome_detailed", "style"),
     Input("kt_page_location", "pathname"),
     Input("toggle_grid_select", "value"),
     prevent_initial_call=True,
 )
 def toggle_skt_version(path, toggle_value):
-    """Switch between Standard (non-expert) and Advanced (expert) versions."""
+    """Switch between Standard (non-expert) and Advanced (expert) versions,
+    and show the outcome dropdown of the shown version."""
+    show, hide = {"display": "block"}, {"display": "none"}
+    # outcome of the detailed report: hidden but keeping its space, so the options card keeps the same
+    # size in both reports
+    # (shown: no display value, so assets/kt.css keeps the label next to the dropdown)
+    # (opacity too: the dropdown arrow sets its own visibility and stayed visible)
+    keep_space, shown = {"visibility": "hidden", "opacity": 0, "pointerEvents": "none"}, {}
     if toggle_value:
-        return {"display": "block"}, {"display": "none"}
+        return show, hide, show, keep_space
     else:
-        return {"display": "none"}, {"display": "block"}
+        return hide, show, hide, shown
 
 
 @callback(
@@ -147,7 +142,7 @@ def show_cinema_warning(pathname, cinema_data):
     if has_cinema_data:
         return {"display": "none"}
     else:
-        return {"display": "block", "textAlign": "center", "marginTop": "10px", "marginBottom": "10px"}
+        return {"display": "block"}
 
 
 from tools.functions_skt_abs_forest import __Change_Abs
@@ -160,11 +155,24 @@ clientside_callback(
         dash_ag_grid.getApiAsync(id).then((grid) => {
             grid.addEventListener('rowGroupOpened', (em) => {
                 if (em.node.detailNode && em.expanded) {
-                    gridDetail = em.node.detailNode.detailGridInfo
+                    const gridDetail = em.node.detailNode.detailGridInfo
                     gridDetail.api.addEventListener('cellClicked', 
                     (ed) => {
-                    const newChange = {...ed, node: {id:`${gridDetail.id} - ${ed.node.id}`}}
+                    // the clicked intervention travels with the row id ("::name"), so the right comparison
+                    // opens also after the rows were dragged into another order
+                    const name = ed.data && ed.data.Treatment != null ? '::' + encodeURIComponent(ed.data.Treatment) : ''
+                    const newChange = {...ed, node: {id:`${gridDetail.id} - ${ed.node.id}${name}`}}
                     em.api.getGridOption('onCellClicked')(newChange)
+                    })
+                    // rows dragged into another order: keep that order in the table's data, so it stays
+                    // when the table is redrawn (smallest worthwhile difference, scale, options...)
+                    gridDetail.api.addEventListener('rowDragEnd', () => {
+                        const list = em.node.data && em.node.data.Treatments
+                        if (!Array.isArray(list)) { return }
+                        const shown = []
+                        gridDetail.api.forEachNodeAfterFilterAndSort((n) => { if (n.data) { shown.push(n.data) } })
+                        const hidden = list.filter((r) => shown.indexOf(r) < 0)
+                        list.splice(0, list.length, ...hidden, ...shown)
                     })
                 }
             })
@@ -193,7 +201,8 @@ from tools.functions_show_forest_plot import __show_forest_plot
 
 @callback(
    [ Output('forest-fig-pairwise', 'figure'),
-    Output('forest-fig-pairwise', 'style')],
+    Output('forest-fig-pairwise', 'style'),
+    Output('kt_pairwise_het', 'children')],
     [Input("quickstart-grid", "cellClicked"),
     State('forest-fig-pairwise', 'style'),
     State('forest_data_prws_STORAGE', 'data'),
@@ -204,17 +213,32 @@ from tools.functions_show_forest_plot import __show_forest_plot
 )
 
 def show_forest_plot(cell, style_pair, forest_data_storage, rowData, net_data, out_idx):
+    """Pairwise forest plot of a comparison (click a "Direct effect" cell of a nested table): the same
+    plot as on the Results page (tools/functions_pairwise_plots.py)."""
+    if not cell or cell.get("colId") != "direct" or not cell.get("value") or not rowData:
+        raise PreventUpdate
     out_idx = int(out_idx or 0)
-    rowdata = pd.DataFrame(rowData)
-    forest_df = pd.read_json(
-        forest_data_storage[out_idx],
-        orient="split"
-    )
-    from tools.utils import get_net_data_json
-    net_df = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
-    effect_size = net_df[f"effect_size{out_idx+1}"].iloc[0]
-
-    return __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size)
+    # nested row id "detail_<comparator> - <position in the nested table>"; the position counts the
+    # hidden scale row, so it is used instead of the row index shown on screen
+    row_id = str(cell.get("rowId", ""))
+    try:
+        from urllib.parse import unquote
+        src = row_id.split("_", 1)[1].rsplit(" - ", 1)[0]
+        tail = row_id.rsplit(" - ", 1)[1]
+        if "::" in tail:
+            # the clicked intervention is in the row id (also right after the rows were reordered)
+            trgt = unquote(tail.split("::", 1)[1])
+        else:
+            pos = int(tail)
+            master = next(r for r in rowData if r.get("Reference") == src)
+            trgt = master["Treatments"][pos]["Treatment"]
+    except (IndexError, ValueError, StopIteration, KeyError, TypeError):
+        raise PreventUpdate
+    from tools.functions_pairwise_plots import __update_forest_pairwise, pairwise_heterogeneity
+    fig, style = __update_forest_pairwise([{"source": src, "target": trgt}], out_idx,
+                                          forest_data_storage, dict(style_pair or {}), net_data)
+    style.update({"width": "100%"})
+    return fig, style, pairwise_heterogeneity(src, trgt, out_idx, forest_data_storage)
 
 
 
@@ -236,33 +260,36 @@ def display_sktinfo3(cell, out_idx, net_data, effect_modifiers):
 
     treat = cell['value']
     refer = cell['rowId'].split('_')[1].split(' ')[0]
-    treat_comp = f'Treatment: {treat}, Comparator: {refer}'
+    # heading: the comparison (styles: .kt-detail-* and .kt-stat in assets/kt.css)
+    treat_comp = html.Div([html.Div(f"{treat} vs {refer}", className="kt-detail-title"),
+                           html.Div("Intervention vs comparator", className="kt-detail-sub")])
 
-    from tools.utils import get_net_data_json
+    from tools.utils import get_net_data_json, count_participants
     df_net = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
 
-    # Count number of RCTs for this comparison
-    n_rct = df_net[
-        ((df_net['treat1'] == treat) & (df_net['treat2'] == refer)) |
-        ((df_net['treat2'] == treat) & (df_net['treat1'] == refer))
-    ]
-    num_RCT = f'Randomized controlled trials: {len(n_rct)}'
-
-    # Extract participant numbers
+    # studies that compare the two interventions directly
     pair_set = {(treat, refer), (refer, treat)}
     dat_extract = df_net[df_net.apply(lambda row: (row['treat1'], row['treat2']) in pair_set, axis=1)]
-    
-    idx = out_idx + 1
-    n_total = dat_extract.get(f'n1{idx}', pd.Series([0])).sum() + dat_extract.get(f'n2{idx}', pd.Series([0])).sum()
-    num_sample = f'Total participants: {n_total}'
+    n_studies = dat_extract["studlab"].nunique() if "studlab" in dat_extract.columns else len(dat_extract)
+    num_RCT = kt_stat("Studies comparing them directly", n_studies)
 
-    # Median of effect modifiers
+    if n_studies == 0:
+        return (treat_comp, num_RCT,
+                html.Div("No study compares these two interventions directly: their comparison in the "
+                         "network comes from indirect evidence only.", className="kt-detail-note"), "")
+
+    # participants: same count as the rest of the app (each arm of each study once)
+    total = count_participants(dat_extract, out_idx)
+    num_sample = kt_stat("Participants in these studies", f"{total:,}" if total is not None else "–")
+
+    # mean of the effect modifiers (the study values are means) in these studies
+    rows = []
     for modif in effect_modifiers or []:
-        modif_op = modif + '1'
-        if modif or modif_op in dat_extract.columns:
-            modif = modif_op if modif_op in dat_extract.columns else modif
-            median_val = round(dat_extract[modif].median(), 2)
-            text_info += f'{modif}: {median_val}\n'
+        col = modif + '1' if modif + '1' in dat_extract.columns else modif
+        if col in dat_extract.columns:
+            mean_val = pd.to_numeric(dat_extract.drop_duplicates("studlab")[col], errors="coerce").mean()
+            rows.append(kt_stat(f"Mean {modif}", "–" if pd.isna(mean_val) else round(mean_val, 2)))
+    text_info = [html.Div("Potential effect modifiers", className="kt-detail-section")] + rows if rows else ""
 
     return treat_comp, num_RCT, num_sample, text_info
 
@@ -419,80 +446,183 @@ def load_picos_text(pathname, stored_text):
     
 
 
+# Transitivity window: same figure as the Results page; comparisons selected (clicked edges) in the
+# network graph of the shown report are highlighted
+from tools.functions_boxplots import __update_boxplot, __update_scatter
+
+
 @callback(Output('boxplot_skt', 'figure'),
               Input('box_kt_scatter', 'value'),
               Input('ddskt-trans', 'value'),
+              Input('modal_transitivity', 'is_open'),
+              State('toggle_grid_select', 'value'),
+              State('cytoscape_skt2', 'selectedEdgeData'),
+              State('cytoscape_skt', 'selectedEdgeData'),
               State('net_data_STORAGE', 'data'),
               )
-def update_boxplot_scatter(scatter, value, net_data):
+def update_boxplot_scatter(scatter, value, is_open, summary_shown, edges_summary, edges_detailed, net_data):
+    edges = edges_summary if summary_shown else edges_detailed
     if scatter:
-        return __show_scatter(value, net_data)
-    return __show_boxplot(value, net_data)
+        return __update_scatter(value, edges, net_data)
+    return __update_boxplot(value, edges, net_data)
+
+
+# "Download" in the transitivity window: the plot as PNG
+clientside_callback(
+    """
+    function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        var el = document.querySelector('#boxplot_skt .js-plotly-plot');
+        if (el && window.Plotly) {
+            window.Plotly.downloadImage(el, {format: 'png', filename: 'transitivity', scale: 3});
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output('kt-trans-download', 'title'),
+    Input('kt-trans-download', 'n_clicks'),
+    prevent_initial_call=True,
+)
 
 
 
-@callback(Output('cytoscape_skt2', 'stylesheet'),
-              [Input('cytoscape_skt2', 'tapNode'),
-               Input('cytoscape_skt2', 'selectedNodeData'),
-               Input('cytoscape_skt2', 'elements'),
-               Input('cytoscape_skt2', 'selectedEdgeData'),
-               Input('kt_nclr', 'children'),
-               Input('kt_eclr', 'children'),
-               Input('node_color_input_kt', 'value'),
-               Input('edge_color_input_kt', 'value'),
-               Input('kt_nds', 'children'),
-               Input('kt_egs', 'children'),
-               ]
-              )
-def generate_stylesheet1(node, slct_nodesdata, elements, slct_edgedata,
-                        dd_nclr, dd_eclr, custom_nd_clr, custom_edg_clr, dd_nds, dd_egs):
-    return __generate_skt_stylesheet(node, slct_nodesdata, elements, slct_edgedata,
-                        dd_nclr, dd_eclr, custom_nd_clr, custom_edg_clr, dd_nds, dd_egs)
+# ---------- the two network graphs: same look and options as the Results page ----------
+# prefix "kt" = KIT summary graph (cytoscape_skt2), "kt2" = Detailed report graph (cytoscape_skt)
+from tools.functions_generate_stylesheet import __generate_stylesheet
 
+KT_GRAPHS = {"kt": "cytoscape_skt2", "kt2": "cytoscape_skt"}
 
-@callback(Output('cytoscape_skt2', 'layout'),
-              [Input('kt-graph-layout-dropdown', 'children'),],
-              prevent_initial_call=False)
-def update_cytoscape_layout1(layout):
-    ctx = dash.callback_context
-    if layout:
-       return {'name': layout.lower(),'fit':True }
-    
-    return {'name': 'circle','fit':True }
+for prefix, graph_id in KT_GRAPHS.items():
+    @callback(
+        Output(graph_id, "stylesheet"),
+        Input(graph_id, "tapNode"),
+        Input(graph_id, "selectedNodeData"),
+        Input(graph_id, "elements"),
+        Input(graph_id, "selectedEdgeData"),
+        Input(f"{prefix}_nclr", "children"),
+        Input(f"{prefix}_eclr", "children"),
+        Input(f"node_color_input_{prefix}", "value"),
+        Input(f"edge_color_input_{prefix}", "value"),
+        Input(f"{prefix}_label_size_input", "value"),
+        Input(f"{prefix}_treat_name_input", "value"),
+        Input(f"{prefix}_nds", "children"),
+        Input(f"{prefix}_egs", "children"),
+        Input(f"{prefix}_size_scale", "value"),
+    )
+    def kt_graph_stylesheet(node, slct_nodesdata, elements, slct_edgedata, dd_nclr, dd_eclr,
+                            custom_nd_clr, custom_edg_clr, label_size, treat_name, dd_nds, dd_egs, size_scale):
+        stylesheet, _, _ = __generate_stylesheet(
+            node, slct_nodesdata, elements, slct_edgedata, dd_nclr, dd_eclr, custom_nd_clr,
+            custom_edg_clr, label_size, treat_name, dd_nds, dd_egs, None, None, False,
+            size_scale=size_scale,
+        )
+        return stylesheet
 
+    @callback(
+        Output(graph_id, "layout"),
+        Input(f"{prefix}-graph-layout-dropdown", "children"),
+        prevent_initial_call=False,
+    )
+    def kt_graph_layout(layout):
+        return {"name": (layout or "circle").lower(), "fit": True}
 
+    # "Reset graph": back to the default network graph
+    @callback(
+        Output(f"{prefix}-graph-layout-dropdown", "children", allow_duplicate=True),
+        Output(f"{prefix}_nds", "children", allow_duplicate=True),
+        Output(f"{prefix}_nclr", "children", allow_duplicate=True),
+        Output(f"{prefix}_egs", "children", allow_duplicate=True),
+        Output(f"{prefix}_eclr", "children", allow_duplicate=True),
+        Output(f"node_color_input_{prefix}", "value", allow_duplicate=True),
+        Output(f"edge_color_input_{prefix}", "value", allow_duplicate=True),
+        Output(f"{prefix}_label_size_input", "value"),
+        Output(f"{prefix}_treat_name_input", "value"),
+        Output(f"{prefix}_size_scale", "value"),
+        Input(f"{prefix}-network-reset", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def kt_reset_graph(n_clicks):
+        if not n_clicks:
+            raise PreventUpdate
+        from tools.layouts_KT import KT_DEFAULT_SIZE_SCALE
+        return "Circle", "Tot randomized", "", "Number of studies", "", None, None, "", "", KT_DEFAULT_SIZE_SCALE
 
-@callback(Output('cytoscape_skt', 'stylesheet'),
-              [Input('cytoscape_skt', 'tapNode'),
-               Input('cytoscape_skt', 'selectedNodeData'),
-               Input('cytoscape_skt', 'elements'),
-               Input('cytoscape_skt', 'selectedEdgeData'),
-               Input('kt2_nclr', 'children'),
-               Input('kt2_eclr', 'children'),
-               Input('node_color_input_kt2', 'value'),
-               Input('edge_color_input_kt2', 'value'),
-               Input('kt2_nds', 'children'),
-               Input('kt2_egs', 'children'),
-               ]
-              )
-def generate_stylesheet(node, slct_nodesdata, elements, slct_edgedata,
-                        dd_nclr, dd_eclr, custom_nd_clr, custom_edg_clr, dd_nds, dd_egs):
-    return __generate_skt_stylesheet(node, slct_nodesdata, elements, slct_edgedata,
-                        dd_nclr, dd_eclr, custom_nd_clr, custom_edg_clr, dd_nds, dd_egs)
+    # deselect everything and fit the graph in its frame again after a reset
+    clientside_callback(
+        """
+        function(n) {
+            if (!n) { return window.dash_clientside.no_update; }
+            var el = document.getElementById('%s');
+            var cy = el && el._cyreg && el._cyreg.cy;
+            if (cy) {
+                cy.elements().unselect();
+                setTimeout(function() {
+                    cy.layout({name: 'circle', fit: true, padding: 30, animate: false}).run();
+                }, 1500);
+            }
+            return window.dash_clientside.no_update;
+        }
+        """ % graph_id,
+        Output(f"{prefix}-network-reset", "title"),
+        Input(f"{prefix}-network-reset", "n_clicks"),
+        prevent_initial_call=True,
+    )
 
+    @callback(
+        Output(graph_id, "generateImage"),
+        Input(f"{prefix}-network-download", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def kt_graph_download(n_clicks):
+        if not n_clicks:
+            raise PreventUpdate
+        return {"type": "png", "action": "download", "options": {"scale": 3, "bg": "#ffffff"}, "filename": "network"}  # white background
 
+    # "Grouping by class" only when intervention classes were provided in setup
+    @callback(
+        Output(f"{prefix}_nclr_class", "disabled"),
+        Output(f"{prefix}_nclr_class", "children"),
+        Input("net_data_STORAGE", "data"),
+    )
+    def kt_toggle_group_by_class(data):
+        from tools.utils import get_net_data_json
+        has_classes = False
+        if data:
+            try:
+                nd = pd.read_json(get_net_data_json(data), orient="split")
+                has_classes = all(c in nd.columns and nd[c].notna().any()
+                                  for c in ("treat_class1", "treat_class2"))
+            except (ValueError, KeyError, TypeError):
+                has_classes = False
+        if has_classes:
+            return False, "Grouping by class"
+        return True, "Grouping by class (add intervention classes in Setup)"
 
-@callback(Output('cytoscape_skt', 'layout'),
-              [Input('kt2-graph-layout-dropdown', 'children'),],
-              prevent_initial_call=False)
-def update_cytoscape_layout(layout):
-    ctx = dash.callback_context
-    if layout:
-       return {'name': layout.lower(),'fit':True }
-    
-    return {'name': 'circle','fit':True }
-
-
+    # legend of the class colours while "Grouping by class" is selected
+    @callback(
+        Output(f"{prefix}-class-legend", "children"),
+        Output(f"{prefix}-class-legend", "style"),
+        Input(graph_id, "elements"),
+        Input(f"{prefix}_nclr", "children"),
+    )
+    def kt_class_legend(elements, node_colour):
+        hidden = {"display": "none"}
+        if node_colour != "By class" or not elements:
+            return None, hidden
+        colour_by_class = {}
+        for el in elements:
+            data = el.get("data", {})
+            if "source" in data or not el.get("classes") or data.get("class_name") is None:
+                continue
+            colour_by_class.setdefault(data["class_name"], el["classes"].replace(" ", ""))
+        if not colour_by_class:
+            return None, hidden
+        items = [
+            html.Span([html.Span(className="results-class-dot", style={"background": colour}), name],
+                      className="results-class-item")
+            for name, colour in sorted(colour_by_class.items(), key=lambda kv: kv[0].lower())
+        ]
+        return [html.Span("Classes", className="results-class-title")] + items, {"display": "flex"}
 
 
 from tools.functions_generate_text_info import __generate_text_info__
@@ -500,7 +630,7 @@ from tools.functions_generate_text_info import __generate_text_info__
     Output('trigger_info', 'children'),
     Input('cytoscape_skt', 'selectedNodeData'),
     Input('cytoscape_skt', 'selectedEdgeData'),
-    State("treat_instruction", "data"),
+    Input("treat_instruction", "data"),  # the "Select a node or edge" note appears once descriptions are uploaded
     State("sktdropdown-out", "value"),
     State("net_data_STORAGE", "data"),
     State("effect_modifiers_STORAGE", "data")
@@ -543,6 +673,34 @@ def display_upload_instructon(contents, filename):
     return data_records, filename_display, data_records, filename
 
 
+# "First, upload a CSV ..." note: only while no treatment descriptions are uploaded
+@callback(
+    Output("treat-instruct-span", "style"),
+    Output("treat-instruction-download", "style"),
+    Input("treat_instruction", "data"),
+)
+def toggle_treat_instruction_note(instruct_data):
+    uploaded = isinstance(instruct_data, list) and len(instruct_data) > 0
+    if uploaded:
+        return {"display": "none"}, {"display": "inline-flex"}
+    return {"display": "flex"}, {"display": "none"}
+
+
+# "Download" next to the uploaded description of the interventions: the uploaded table as CSV
+@callback(
+    Output("treat-instruction-download-file", "data"),
+    Input("treat-instruction-download", "n_clicks"),
+    State("treat_instruction", "data"),
+    State("treat_instruction_filename_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def download_treat_instruction(n_clicks, instruct_data, filename):
+    if not n_clicks or not instruct_data:
+        raise PreventUpdate
+    name = filename if isinstance(filename, str) and filename.lower().endswith(".csv") else "interventions_description.csv"
+    return dcc.send_data_frame(pd.DataFrame(instruct_data).to_csv, name, index=False)
+
+
 # Callback to load treat_instruction from STORAGE when project is imported
 @callback(
     Output('treat_instruction', 'data', allow_duplicate=True),
@@ -568,83 +726,153 @@ def load_treat_instruction_from_storage(pathname, stored_data, stored_filename):
     return no_update, no_update
 
 
-@callback(
-    Output('treat_fullname', 'data'),
-    Output('treat-fullname-filename', 'children'),
-    Output('treat_fullname_STORAGE', 'data'),
-    Output('treat_fullname_filename_STORAGE', 'data'),
-    Input("treat-fullname-upload", "contents"),
-    State("treat-fullname-upload", "filename"),
-    State('modal_fullname', 'rowData'),
-    prevent_initial_call=True
-)
-def display_upload_fullname(contents, filename, rowdata):
-    """
-    Handle upload of treatment fullname CSV file.
-    Saves data to both SKT storage (treat_fullname) and main STORAGE for export/import.
-    """
-    # nothing uploaded
-    if not contents or not filename:
-        raise PreventUpdate
+# ---------- full intervention names (CSV: abbreviation, fullname) ----------
+# Uploaded in both reports (prefix kt = KIT summary, kt2 = Detailed report); kept in treat_fullname (and in
+# STORAGE for Save/Load Project). Once available: full names in the tables (assets/dashAgGridComponentFunctions.js,
+# ktName) and a legend under each network graph.
+KT_NAME_PREFIXES = ("kt", "kt2")
+_ABBR_COLS = ("abbreviation", "abbr", "abbreviations", "short", "short name", "treatment", "treat", "intervention")
+_FULL_COLS = ("fullname", "full name", "full_name", "full names", "name", "full")
 
-    # only allow csv
-    if not filename.lower().endswith(".csv"):
-        return rowdata, None, no_update, no_update
 
+def _read_fullnames(contents):
+    """Records [{"abbreviation", "fullname"}] from an uploaded CSV, or None if it cannot be read.
+    Columns "abbreviation" and "fullname" (any case); otherwise the first two columns."""
     try:
-        _, content_string = contents.split(",")
-        decoded = base64.b64decode(content_string)
-        df = pd.read_csv(io.StringIO(decoded.decode("utf-8")))
-        filename_display = f"Uploaded file: {filename}"
+        _, content_string = contents.split(",", 1)
+        text = base64.b64decode(content_string).decode("utf-8-sig")
+        df = pd.read_csv(io.StringIO(text), sep=None, engine="python", dtype=str)
     except Exception:
-        return rowdata, None, no_update, no_update
+        return None
+    if df.shape[1] < 2:
+        return None
+    lower = {str(c).strip().lower(): c for c in df.columns}
+    abbr = next((lower[c] for c in _ABBR_COLS if c in lower), df.columns[0])
+    full = next((lower[c] for c in _FULL_COLS if c in lower and lower[c] != abbr),
+                next(c for c in df.columns if c != abbr))
+    out = pd.DataFrame({"abbreviation": df[abbr].astype(str).str.strip(),
+                        "fullname": df[full].astype(str).str.strip()})
+    out = out[(out.abbreviation != "") & (out.abbreviation.str.lower() != "nan")
+              & (out.fullname != "") & (out.fullname.str.lower() != "nan")]
+    return out.drop_duplicates("abbreviation").to_dict("records") or None
 
-    data_records = df.to_dict("records")
-    # Save to both SKT storage and main STORAGE (for export/import)
-    return data_records, filename_display, data_records, filename
 
-
-# Callback to load treat_fullname from STORAGE when project is imported
 @callback(
-    Output('treat_fullname', 'data', allow_duplicate=True),
-    Output('treat-fullname-filename', 'children', allow_duplicate=True),
-    Input("kt_page_location", "pathname"),
-    State("treat_fullname_STORAGE", "data"),
-    State("treat_fullname_filename_STORAGE", "data"),
+    Output("treat_fullname", "data"),
+    Output("treat_fullname_STORAGE", "data"),
+    Output("treat_fullname_filename_STORAGE", "data"),
+    Output("kt_fullname_error", "data"),
+    [Input(f"{p}-fullname-upload", "contents") for p in KT_NAME_PREFIXES],
+    [State(f"{p}-fullname-upload", "filename") for p in KT_NAME_PREFIXES],
     prevent_initial_call=True,
 )
-def load_treat_fullname_from_storage(pathname, stored_data, stored_filename):
-    """
-    Load treatment fullname data from STORAGE when navigating to KT page.
-    This restores the data when a project is imported.
-    """
+def kt_upload_fullnames(*args):
+    n = len(KT_NAME_PREFIXES)
+    trig = ctx.triggered_id
+    if trig not in [f"{p}-fullname-upload" for p in KT_NAME_PREFIXES]:
+        raise PreventUpdate
+    i = [f"{p}-fullname-upload" for p in KT_NAME_PREFIXES].index(trig)
+    contents, filename = args[i], args[n + i]
+    if not contents or not filename:
+        raise PreventUpdate
+    records = _read_fullnames(contents) if str(filename).lower().endswith(".csv") else None
+    if not records:
+        return no_update, no_update, no_update, (
+            f"Could not read {filename}: upload a CSV file with the columns \"abbreviation\" and \"fullname\".")
+    return records, records, filename, None
+
+
+# Uploaded file name (green) + Download button, or an error, in both reports
+@callback(
+    [Output(f"{p}-fullname-filename", "children") for p in KT_NAME_PREFIXES]
+    + [Output(f"{p}-fullname-filename", "className") for p in KT_NAME_PREFIXES]
+    + [Output(f"{p}-fullname-download", "style") for p in KT_NAME_PREFIXES],
+    Input("treat_fullname", "data"),
+    Input("treat_fullname_filename_STORAGE", "data"),
+    Input("kt_fullname_error", "data"),
+)
+def kt_show_fullname_file(names, filename, error):
+    n = len(KT_NAME_PREFIXES)
+    if error:
+        return [error] * n + ["kt-upload-error"] * n + [{"display": "none"}] * n
+    if isinstance(names, list) and names:
+        text = f"Uploaded file: {filename or 'full names'}"
+        return [text] * n + ["ui-filename kt-upload-filename"] * n + [{"display": "inline-flex"}] * n
+    return [None] * n + ["ui-filename kt-upload-filename"] * n + [{"display": "none"}] * n
+
+
+def _download_fullnames(n_clicks, names, filename):
+    if not n_clicks or not names:
+        raise PreventUpdate
+    name = filename if isinstance(filename, str) and filename.lower().endswith(".csv") else "intervention_full_names.csv"
+    return dcc.send_data_frame(pd.DataFrame(names).to_csv, name, index=False)
+
+
+for _p in KT_NAME_PREFIXES:
+    callback(
+        Output(f"{_p}-fullname-download-file", "data"),
+        Input(f"{_p}-fullname-download", "n_clicks"),
+        State("treat_fullname", "data"),
+        State("treat_fullname_filename_STORAGE", "data"),
+        prevent_initial_call=True,
+    )(_download_fullnames)
+
+
+# a saved / imported project: take the full names from STORAGE
+@callback(
+    Output("treat_fullname", "data", allow_duplicate=True),
+    Input("kt_page_location", "pathname"),
+    State("treat_fullname_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def load_treat_fullname_from_storage(pathname, stored_data):
     if pathname != "/knowledge-translation":
         raise PreventUpdate
-    
-    # Only update if there's stored data
-    if stored_data and isinstance(stored_data, list) and len(stored_data) > 0:
-        filename_display = f"Uploaded file: {stored_filename}" if stored_filename else None
-        return stored_data, filename_display
-    
-    return no_update, no_update
+    if isinstance(stored_data, list) and stored_data:
+        return stored_data
+    return no_update
 
 
-
-
+# legend under both network graphs: abbreviation - full name
 @callback(
-    Output('modal_fullname', 'rowData'),
-    Input('treat_fullname', 'data'),
-    prevent_initial_call=True
+    [Output(f"{p}-names-legend", "children") for p in KT_NAME_PREFIXES]
+    + [Output(f"{p}-names-legend", "style") for p in KT_NAME_PREFIXES],
+    Input("treat_fullname", "data"),
 )
-def display_fullname_data(rowdata):
+def kt_names_legend_content(names):
+    n = len(KT_NAME_PREFIXES)
+    if not (isinstance(names, list) and names):
+        return [None] * n + [{"display": "none"}] * n
+    rows = sorted((str(r.get("abbreviation", "")), str(r.get("fullname", ""))) for r in names if isinstance(r, dict))
+    children = [
+        html.Div("Intervention names", className="kt-names-legend-title"),
+        html.Div([html.Div([html.Span(a, className="kt-names-abbr"), html.Span(f, className="kt-names-full")],
+                           className="kt-names-item") for a, f in rows], className="kt-names-list"),
+    ]
+    return [children] * n + [{"display": "block"}] * n
 
 
-    if isinstance(rowdata, list) and len(rowdata) > 0:
-        rowdata = pd.DataFrame(rowdata)
-        return rowdata.to_dict('records')
-       
-    raise PreventUpdate
-
+# full names in the tables: the abbreviation -> full name map for ktName (valueFormatter), then redraw
+clientside_callback(
+    """function(names) {
+        const map = {};
+        (Array.isArray(names) ? names : []).forEach(r => {
+            if (r && r.abbreviation != null && r.fullname) { map[String(r.abbreviation).trim()] = String(r.fullname).trim(); }
+        });
+        window.ktFullNames = map;
+        ['quickstart-grid', 'grid_treat_compare'].forEach(id => {
+            if (!window.dash_ag_grid) { return; }
+            dash_ag_grid.getApiAsync(id).then(api => {
+                api.refreshCells({force: true});
+                if (api.forEachDetailGridInfo) { api.forEachDetailGridInfo(d => d.api && d.api.refreshCells({force: true})); }
+                if (api.resetRowHeights) { api.resetRowHeights(); }
+            }).catch(() => {});
+        });
+        return Object.keys(map).length;
+    }""",
+    Output("kt_fullnames_applied", "data"),
+    Input("treat_fullname", "data"),
+)
 
 
 @callback(
@@ -679,7 +907,13 @@ def filter_data(node_data, edge_data, rowdata, kt_data):
     if node_data or edge_data:
         slctd_nods = {n['id'] for n in node_data} if node_data else set()
         slctd_edgs = [e['source'] + e['target'] for e in edge_data] if edge_data else []
-        rowdata = rowdata[(rowdata.Treatment.isin(slctd_nods) & rowdata.Reference.isin(slctd_nods))
+        if len(slctd_nods) == 1:
+            # one intervention clicked: every comparison with it
+            by_nodes = rowdata.Treatment.isin(slctd_nods) | rowdata.Reference.isin(slctd_nods)
+        else:
+            # several interventions: the comparisons between them
+            by_nodes = rowdata.Treatment.isin(slctd_nods) & rowdata.Reference.isin(slctd_nods)
+        rowdata = rowdata[by_nodes
                     | ((rowdata.Treatment + rowdata.Reference).isin(slctd_edgs) | (rowdata.Reference + rowdata.Treatment).isin(slctd_edgs))]
 
     return rowdata.to_dict('records')
@@ -700,24 +934,11 @@ def display_sktinfo2(cell, _):
     else:
         if (
             'colId' in cell
-            and re.fullmatch(r"(RR|OR|MD|SMD)_out\d+(?:_label)?", str(cell['colId']))
+            and re.fullmatch(r"(RR|OR|HR|MD|SMD)_out\d+(?:_label)?", str(cell['colId']))
             and cell.get('value') is not None
+            and str(cell.get('value')).strip() != ""   # empty cell (no estimate): nothing to open
         ):
             return True
-    return no_update
-
-
-@callback(
-    Output("skt_modal_fullname_simple", "is_open"), 
-    Input("fullname_button", "n_clicks"),
-    Input("close_fullname_simple", "n_clicks"),
-)
-
-def display_forestplot1(cell, _):
-    if ctx.triggered_id == "close_fullname_simple":
-        return False
-    if ctx.triggered_id == "fullname_button":
-        return True
     return no_update
 
 
@@ -735,15 +956,82 @@ def display_ranking(cell, _):
     return no_update
 
 
-from tools.functions_ranking_plots import __ranking_plot_skt
+from tools.functions_ranking_plots import __ranking_plot_skt, __ranking_plot
+# "Click to see the ranking for the selected outcome": P-scores of the outcome chosen in the network graph box
 @callback(Output('tab-rank1', 'figure'),
+              Output('kt_rank_title', 'children'),
               Input("ranking_button", "n_clicks"),
+              State("stand-sktdropdown-out", "value"),
               State('ranking_data_STORAGE', 'data'),
               State('net_data_STORAGE', 'data'),
               State('outcome_names_STORAGE', 'data'),
               )
-def update_boxplot(cell, ranking_data, net_data, outcome_names):
-    return __ranking_plot_skt(ranking_data, net_data, outcome_names)
+def update_boxplot(cell, out_idx, ranking_data, net_data, outcome_names):
+    if not ranking_data or not net_data:
+        raise PreventUpdate
+    k = int(out_idx or 0)
+    names = outcome_names if isinstance(outcome_names, list) else []
+    name = names[k] if k < len(names) and names[k] else f"Outcome {k + 1}"
+    return __ranking_plot_skt(ranking_data, net_data, outcome_names, indices=[k]), f"Ranking (P-scores): {name}"
+
+
+# "Click to see the ranking for two outcomes": the window, its outcomes and the plot (as on the Results page)
+@callback(
+    Output("modal_ranking2", "is_open"),
+    Input("ranking_button2", "n_clicks"),
+    Input("close_rank2", "n_clicks"),
+    prevent_initial_call=True,
+)
+def toggle_ranking2(_open, _close):
+    return ctx.triggered_id == "ranking_button2"
+
+
+@callback(
+    Output("kt_rank2_out1", "options"),
+    Output("kt_rank2_out2", "options"),
+    Output("kt_rank2_out1", "value"),
+    Output("kt_rank2_out2", "value"),
+    Input("modal_ranking2", "is_open"),
+    State("outcome_names_STORAGE", "data"),
+    State("stand-sktdropdown-out", "value"),
+    State("kt_rank2_out1", "value"),
+    State("kt_rank2_out2", "value"),
+    prevent_initial_call=True,
+)
+def ranking2_outcomes(is_open, outcome_names, selected, a, b):
+    if not is_open:
+        raise PreventUpdate
+    names = outcome_names if isinstance(outcome_names, list) else []
+    options = [{"label": n or f"Outcome {i + 1}", "value": i} for i, n in enumerate(names)]
+    n = len(options)
+    if a is None or b is None or a >= n or b >= n:
+        a = int(selected or 0) if n else 0
+        b = (a + 1) % n if n > 1 else a
+    return options, options, a, b
+
+
+@callback(
+    Output("tab-rank2", "figure"),
+    Input("kt_rank2_out1", "value"),
+    Input("kt_rank2_out2", "value"),
+    State("modal_ranking2", "is_open"),
+    State("ranking_data_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def ranking2_figure(a, b, is_open, ranking_data, net_data, outcome_names):
+    from tools.plot_prompt import empty_prompt_figure
+    if a is None or b is None or not ranking_data or not net_data:
+        raise PreventUpdate
+    if len(ranking_data) < 2:
+        return empty_prompt_figure("The ranking for two outcomes needs at least two outcomes")
+    if a == b:
+        return empty_prompt_figure("Choose two different outcomes")
+    names = outcome_names if isinstance(outcome_names, list) else []
+    options = [{"label": n or f"Outcome {i + 1}"} for i, n in enumerate(names)]
+    _heat, scatter = __ranking_plot(ranking_data, len(ranking_data), int(a), options, int(b), net_data)
+    return scatter
 
 
 # --- Helper to pick the latest clicked button ---
@@ -754,106 +1042,78 @@ def pick_latest(values, timestamps):
 
 # ---------------------- MAIN CALLBACKS ----------------------
 
-# 1. kt_nds and kt2_nds
+# Graph Options of the two NMA-KIT graphs: same menu, internal values and behaviour as the
+# Results page (pages/results.py). "kt" = KIT summary graph, "kt2" = Detailed report graph.
+KT_LAYOUT_OPTIONS = ["Circle", "Cose", "Cola", "Spread"]
+
 for prefix in ["kt", "kt2"]:
     @callback(
         Output(f"{prefix}_nds", "children"),
-        [Input(f"{prefix}_nds_default", "n_clicks_timestamp"),
-         Input(f"{prefix}_nds_default", "children"),
-         Input(f"{prefix}_nds_tot_rnd", "n_clicks_timestamp"),
-         Input(f"{prefix}_nds_tot_rnd", "children")],
-        prevent_initial_call=True
+        Input(f"{prefix}_nds_default", "n_clicks_timestamp"),
+        Input(f"{prefix}_nds_tot_rnd", "n_clicks_timestamp"),
+        prevent_initial_call=True,
     )
-    def update_nds(default_t, default_v, tot_rnd_t, tot_rnd_v):
-        return pick_latest([default_v, tot_rnd_v], [default_t, tot_rnd_t])
+    def update_nds(default_t, tot_rnd_t):
+        return pick_latest(["Default", "Tot randomized"], [default_t, tot_rnd_t])
 
-
-# 2. kt_egs and kt2_egs
-for prefix in ["kt", "kt2"]:
     @callback(
         Output(f"{prefix}_egs", "children"),
-        [Input(f"{prefix}_egs_default", "n_clicks_timestamp"),
-         Input(f"{prefix}_egs_default", "children"),
-         Input(f"{prefix}_egs_tot_rnd", "n_clicks_timestamp"),
-         Input(f"{prefix}_egs_tot_rnd", "children")],
-        prevent_initial_call=True
+        Input(f"{prefix}_egs_default", "n_clicks_timestamp"),
+        Input(f"{prefix}_egs_tot_rnd", "n_clicks_timestamp"),
+        prevent_initial_call=True,
     )
-    def update_egs(default_t, default_v, tot_rnd_t, tot_rnd_v):
-        return pick_latest([default_v, tot_rnd_v], [default_t, tot_rnd_t])
+    def update_egs(default_t, tot_rnd_t):
+        return pick_latest(["No size", "Number of studies"], [default_t, tot_rnd_t])
 
-
-# 3. kt_nclr and kt2_nclr
-for prefix in ["kt", "kt2"]:
     @callback(
-        [Output(f"{prefix}_nclr", "children"),
-         Output(f"close_modal_{prefix}_nclr_input", "n_clicks"),
-         Output(f"open_modal_{prefix}_nclr_input", "n_clicks")],
-        [Input(f"{prefix}_nclr_default", "n_clicks_timestamp"),
-         Input(f"{prefix}_nclr_default", "children"),
-         Input(f"{prefix}_nclr_rob", "n_clicks_timestamp"),
-         Input(f"{prefix}_nclr_rob", "children"),
-         Input(f"{prefix}_nclr_class", "n_clicks_timestamp"),
-         Input(f"{prefix}_nclr_class", "children"),
-         Input(f"close_modal_{prefix}_nclr_input", "n_clicks")],
-        prevent_initial_call=True
+        Output(f"{prefix}_nclr", "children"),
+        Output(f"close_modal_{prefix}_nclr_input", "n_clicks"),
+        Output(f"open_modal_{prefix}_nclr_input", "n_clicks"),
+        Input(f"{prefix}_nclr_default", "n_clicks_timestamp"),
+        Input(f"{prefix}_nclr_rob", "n_clicks_timestamp"),
+        Input(f"{prefix}_nclr_class", "n_clicks_timestamp"),
+        Input(f"close_modal_{prefix}_nclr_input", "n_clicks"),
+        prevent_initial_call=True,
     )
-    def update_nclr(default_t, default_v, rob_t, rob_v, class_t, class_v, closing_modal):
+    def update_nclr(default_t, rob_t, class_t, closing_modal):
         if closing_modal:
             return None, None, None
-        return pick_latest([default_v, rob_v, class_v], [default_t, rob_t, class_t]), None, None
+        return pick_latest(["Default", "Risk of Bias", "By class"], [default_t, rob_t, class_t]), None, None
 
-
-# 4. kt_eclr and kt2_eclr
-for prefix in ["kt", "kt2"]:
     @callback(
-        [Output(f"{prefix}_eclr", "children"),
-         Output(f"close_modal_{prefix}_eclr_input", "n_clicks"),
-         Output(f"open_modal_{prefix}_eclr_input", "n_clicks")],
-        [Input(f"{prefix}_edge_default", "n_clicks_timestamp"),
-         Input(f"{prefix}_edge_default", "children"),
-         Input(f"{prefix}_edge_label", "n_clicks_timestamp"),
-         Input(f"{prefix}_edge_label", "children"),
-         Input(f"close_modal_{prefix}_eclr_input", "n_clicks")],
-        prevent_initial_call=True
+        Output(f"{prefix}_eclr", "children"),
+        Output(f"close_modal_{prefix}_eclr_input", "n_clicks"),
+        Output(f"open_modal_{prefix}_eclr_input", "n_clicks"),
+        Input(f"{prefix}_edge_default", "n_clicks_timestamp"),
+        Input(f"{prefix}_edge_label", "n_clicks_timestamp"),
+        Input(f"close_modal_{prefix}_eclr_input", "n_clicks"),
+        prevent_initial_call=True,
     )
-    def update_eclr(default_t, default_v, label_t, label_v, closing_modal):
+    def update_eclr(default_t, label_t, closing_modal):
         if closing_modal:
             return None, None, None
-        return pick_latest([default_v, label_v], [default_t, label_t]), None, None
+        return pick_latest(["Default", "Add label"], [default_t, label_t]), None, None
 
+    @callback(
+        Output(f"{prefix}-graph-layout-dropdown", "children"),
+        [Input(f"{prefix}_ngl_{name.lower()}", "n_clicks_timestamp") for name in KT_LAYOUT_OPTIONS],
+        prevent_initial_call=True,
+    )
+    def update_layout_choice(*times):
+        return pick_latest(KT_LAYOUT_OPTIONS, list(times))
 
-flatten = lambda t: [item for sublist in t for item in sublist]
+    # custom colour windows: clicking a swatch fills in the colour field
+    for what in ["node", "edge"]:
+        @callback(
+            Output(f"{what}_color_input_{prefix}", "value"),
+            Input({"type": "color-swatch", "target": f"{what}_{prefix}", "index": ALL}, "n_clicks"),
+            prevent_initial_call=True,
+        )
+        def pick_swatch(_clicks):
+            if not ctx.triggered or not ctx.triggered[0]["value"]:
+                raise PreventUpdate
+            return ctx.triggered_id["index"]
 
-@callback([Output('kt-graph-layout-dropdown', 'children')],
-              flatten([[Input(f'kt_ngl_{item.lower()}', 'n_clicks_timestamp'),
-                        Input(f'kt_ngl_{item.lower()}', 'children')]
-                       for item in ['Circle', 'Breadthfirst', 'Grid', 'Spread', 'Cose', 'Cola',
-                                    'Dagre', 'Klay']
-                       ]), prevent_initial_call=True)
-def which_dd_nds(circle_t, circle_v, breadthfirst_t, breadthfirst_v,
-                 grid_t, grid_v, spread_t, spread_v, cose_t, cose_v,
-                 cola_t, cola_v, dagre_t, dagre_v, klay_t, klay_v):
-    values =  [circle_v, breadthfirst_v, grid_v, spread_v, cose_v, cola_v, dagre_v, klay_v]
-    times  =  [circle_t, breadthfirst_t, grid_t, spread_t, cose_t, cola_t, dagre_t, klay_t]
-    dd_ngl =  [t or 0 for t in times]
-    which  =  dd_ngl.index(max(dd_ngl))
-    return [values[which]]
-
-
-@callback([Output('kt2-graph-layout-dropdown', 'children')],
-              flatten([[Input(f'kt2_ngl_{item.lower()}', 'n_clicks_timestamp'),
-                        Input(f'kt2_ngl_{item.lower()}', 'children')]
-                       for item in ['Circle', 'Breadthfirst', 'Grid', 'Spread', 'Cose', 'Cola',
-                                    'Dagre', 'Klay']
-                       ]), prevent_initial_call=True)
-def which_dd_nds2(circle_t, circle_v, breadthfirst_t, breadthfirst_v,
-                 grid_t, grid_v, spread_t, spread_v, cose_t, cose_v,
-                 cola_t, cola_v, dagre_t, dagre_v, klay_t, klay_v):
-    values =  [circle_v, breadthfirst_v, grid_v, spread_v, cose_v, cola_v, dagre_v, klay_v]
-    times  =  [circle_t, breadthfirst_t, grid_t, spread_t, cose_t, cola_t, dagre_t, klay_t]
-    dd_ngl =  [t or 0 for t in times]
-    which  =  dd_ngl.index(max(dd_ngl))
-    return [values[which]]
 
 #################################################################
 ############### Bootstrap MODALS callbacks for KT ###############
@@ -896,13 +1156,14 @@ from tools.functions_modal_info import display_modal_barplot
     Output("risk_input_row", "style"),
     Input("grid_treat_compare", "cellClicked"), 
     Input("simple_abvalue", "value"),
+    Input("kt_modal_chart_style", "value"),
     State('grid_treat_compare','rowData'),
     prevent_initial_call=True
 )
 
-def display_sktinfo(cell,value,rowdata):
-    
-    return display_modal_barplot(cell,value,rowdata)
+def display_sktinfo(cell, value, dots, rowdata):
+    # the risks as bars, or as dots (one dot = one person in 1000)
+    return display_modal_barplot(cell, value, rowdata, dots=bool(dots))
 
 
 
@@ -929,14 +1190,14 @@ from tools.functions_modal_info import display_modal_data, display_modal_column
     Output("modal_treat_compare", "rowData"),
     Output("modal_treat_compare", "columnDefs"),
     Input("grid_treat_compare", "cellClicked"), 
-    # Input("simple_abvalue", "value"),
     State('grid_treat_compare','rowData'),
     State("net_data_STORAGE", "data"),
     State("effect_modifiers_STORAGE", "data"),
     prevent_initial_call=True
 )
 
-def display_modaldata(cell,rowdata, net_data, effect_modifiers):
+def display_modaldata(cell, rowdata, net_data, effect_modifiers):
+    """Study information table of the window: the studies of the clicked comparison."""
     if not cell or len(cell) == 0:
         raise PreventUpdate
     
@@ -946,15 +1207,113 @@ def display_modaldata(cell,rowdata, net_data, effect_modifiers):
 
     # Accept outcome-specific metric columns, e.g. 'RR_out1_label', 'OR_out2_label', 'MD_out1_label', 'SMD_out1_label'
     colid = str(cell.get("colId"))
-    m = re.fullmatch(r"(RR|OR|MD|SMD)_out(\d+)(?:_label)?", colid)
+    m = re.fullmatch(r"(RR|OR|HR|MD|SMD)_out(\d+)(?:_label)?", colid)
     if not m:
         # not an outcome metric column we handle
         raise PreventUpdate
     
     data = display_modal_data(cell, rowdata, df_modal, m)
-    colunmdef = display_modal_column( m, effect_modifiers, df_modal)
+    colunmdef = display_modal_column(m, effect_modifiers, df_modal)
+    return data, fit_header_widths(colunmdef)
 
-    return data, colunmdef
+
+# "See all studies" (PICOS box of both reports): every study of the network for one outcome
+@callback(
+    Output("modal_all_studies", "is_open"),
+    Input("kt_all_studies_button", "n_clicks"),
+    Input("kt_all_studies_button_adv", "n_clicks"),
+    Input("close_all_studies", "n_clicks"),
+    prevent_initial_call=True,
+)
+def toggle_all_studies(_a, _b, _close):
+    if ctx.triggered_id == "close_all_studies" or not (_a or _b):
+        return False
+    return True
+
+
+@callback(
+    Output("kt_all_studies_grid", "rowData"),
+    Output("kt_all_studies_grid", "columnDefs"),
+    Input("modal_all_studies", "is_open"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    State("effect_modifiers_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def fill_all_studies(is_open, net_data, outcome_names, effect_modifiers):
+    """Every study and comparison, with the effect and risk of bias of every outcome."""
+    if not is_open or not net_data:
+        raise PreventUpdate
+    from tools.utils import get_net_data_json
+    from tools.functions_modal_info import all_studies_table
+    df = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
+    rows, columns = all_studies_table(df, outcome_names, effect_modifiers)
+    return rows, fit_header_widths(columns)
+
+
+# "Download" of the study tables (effect window, "See all studies"): Excel file with the risk of bias
+# coloured, as the league tables (tools/functions_export.py study_table_xlsx)
+@callback(
+    Output("kt_study_table_file", "data"),
+    Input("kt_study_table_download", "n_clicks"),
+    State("modal_treat_compare", "rowData"),
+    State("modal_treat_compare", "columnDefs"),
+    State("grid_treat_compare", "cellClicked"),
+    State("grid_treat_compare", "rowData"),
+    prevent_initial_call=True,
+)
+def download_study_table(n, rows, columns, cell, summary_rows):
+    if not n:
+        raise PreventUpdate
+    from tools.functions_export import study_table_xlsx
+    name = "study_information"
+    try:
+        row = pd.DataFrame(summary_rows).loc[cell["rowIndex"]]
+        name = f"studies_{row['Treatment']}_vs_{row['Reference']}"
+    except (KeyError, TypeError, IndexError):
+        pass
+    return study_table_xlsx(rows, columns, f"{name}.xlsx")
+
+
+@callback(
+    Output("kt_all_studies_file", "data"),
+    Input("kt_all_studies_download", "n_clicks"),
+    State("kt_all_studies_grid", "rowData"),
+    State("kt_all_studies_grid", "columnDefs"),
+    prevent_initial_call=True,
+)
+def download_all_studies(n, rows, columns):
+    if not n:
+        raise PreventUpdate
+    from tools.functions_export import study_table_xlsx
+    return study_table_xlsx(rows, columns, "all_studies.xlsx", sheet="All studies")
+
+
+# effect window: the risk of the comparator starts at its mean risk in the dataset (it can be changed)
+@callback(
+    Output("simple_abvalue", "value"),
+    Input("grid_treat_compare", "cellClicked"),
+    State("grid_treat_compare", "rowData"),
+    State("net_data_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def default_comparator_risk(cell, rowdata, net_data):
+    if not cell or not rowdata or not net_data:
+        raise PreventUpdate
+    m = re.fullmatch(r"(RR|OR|HR)_out(\d+)(?:_label)?", str(cell.get("colId")))
+    if not m:
+        raise PreventUpdate
+    try:
+        compare = pd.DataFrame(rowdata).loc[cell["rowIndex"], "Reference"]
+    except (KeyError, IndexError):
+        raise PreventUpdate
+    from tools.utils import get_net_data_json
+    from tools.skt_data_helpers import comparator_mean_risk
+    nd = pd.read_json(get_net_data_json(net_data), orient="split")
+    mean = comparator_mean_risk(nd, int(m.group(2)) - 1, compare)
+    if mean is None:
+        raise PreventUpdate
+    return str(int(round(mean)))
 
 # @callback(
 #     Output("quickstart-grid", "dashGridOptions"),
@@ -996,7 +1355,9 @@ def make_sub_callback(i):
         return is_open
 
 
-for i in range(1, 8):
+from tools.layouts_KT import FAQ_N_SECTIONS, FAQ_N_QUESTIONS
+
+for i in range(1, FAQ_N_SECTIONS + 1):
     make_sub_callback(i)
 
 
@@ -1012,7 +1373,7 @@ def make_ques_callback(i):
         return is_open
 
 
-for i in range(1, 13):
+for i in range(1, FAQ_N_QUESTIONS + 1):
     make_ques_callback(i)
 
 
@@ -1049,131 +1410,72 @@ clientside_callback(
 import time
 
 
-@callback(
-    Output("popover-container-master", "children"),
-    Input("KT_advanced_data_STORAGE", "data"),
-    prevent_initial_call=True
+# The graph of the report that was hidden was drawn at zero size (zoomed in, partly outside its
+# frame): when a report is shown, resize its graph and fit it in the frame.
+clientside_callback(
+    """
+    function(summaryShown) {
+        var id = summaryShown ? 'cytoscape_skt2' : 'cytoscape_skt';
+        // once the report is shown (and again a moment later, when its layout has settled)
+        [400, 1200, 2500].forEach(function(delay) {
+            setTimeout(function() {
+                var el = document.getElementById(id);
+                var cy = el && el._cyreg && el._cyreg.cy;
+                if (cy && el.offsetParent) { cy.resize(); cy.fit(undefined, 30); }
+            }, delay);
+        });
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("toggle_grid_select", "className"),
+    Input("toggle_grid_select", "value"),
 )
-def show_popover_master(data):
-    if data:
-        children = [
-            dbc.Popover(
-                        "Clicking a cell will open a nested table, where the corresponding treatment will be a reference treatment.",
-                        target="info-icon-Reference",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id="popover-advance-ref",
-                        className= 'popover-grid'
-                    ),
-                dbc.Popover(
-                        "This is the range of risk per 1000 in your original dataset. This can be a reference when you enter the number in 'Risk per 1000' column.",
-                        target="info-icon-risk_range",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id="popover-advance-range",
-                        className= 'popover-grid'
-                    ),
-                
-                dbc.Popover(
-                        "You can enter a risk for the reference treatment, then the corresponding nested table will include effects in absolute scale.",
-                        target="info-icon-risk",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id="popover-advance-risk",
-                        className= 'popover-grid'
-                    ),
-                dbc.Popover(
-                        "Please explain why you specified this particular risk for the reference treatment.",
-                        target="info-icon-rationality",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id="popover-advance-rationality",
-                        className= 'popover-grid'
-                    ),
-                dbc.Popover(
-                        "Here you can specify the lower limit of the x-axis range for the forest plot in the nested table.",
-                        target="info-icon-Scale_lower",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id="popover-advance-Scale_lower",
-                        className= 'popover-grid'
-                    ),
-                dbc.Popover(
-                        "Here you can specify the upper limit of the x-axis range for the forest plot in the nested table.",
-                        target="info-icon-Scale_upper",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id="popover-advance-Scale_upper",
-                        className= 'popover-grid'
-                    )
-        ]
-        # Still uses the same target, so may not work if multiple icons exist
-        return children
-    return None
 
 
-
-@callback(
-    Output("popover-container", "children"),
-    Input("detail-status", "data"),
-    prevent_initial_call=True
+# "Size of points and lines" of the forest plots in the nested tables: applied in the browser, the open
+# nested tables are redrawn (no rebuild of the table on the server)
+clientside_callback(
+    """
+    function(scale) {
+        window.ktForestScale = scale || 1;
+        if (window.dash_ag_grid && dash_ag_grid.getApiAsync) {
+            dash_ag_grid.getApiAsync('quickstart-grid').then(function(api) {
+                api.forEachDetailGridInfo(function(info) {
+                    if (info.api) { info.api.refreshCells({force: true, columns: ['Graph']}); }
+                });
+            }).catch(function() {});
+        }
+        return scale;
+    }
+    """,
+    Output("kt_forest_scale_applied", "data"),
+    Input("kt_forest_scale", "value"),
 )
-def show_popover(data):
-    if data:
-        children = [
-            dbc.Popover(
-            "Click a cell to see details of the Treatment column.",
-            target="info-icon-Treatment",
-            trigger="click",
-            placement="top",
-            className="popover-grid",
-            id=f"popover-advance-Treatment-{int(time.time()*1000)}"
-        ),
-            dbc.Popover(
-                        "Specify a value for the reference treatment in \'Risk per 1000\'.",
-                        target="info-icon-ab_difference",  # this must match the icon's ID
-                        trigger="click",
-                        placement="top",
-                        id=f"popover-advance-ab_difference-{int(time.time()*1000)}",
-                        className= 'popover-grid'
-                    ),
-            dbc.Popover(
-                    "By default, the forest plots include mixed effect, direct effect and indirect effect. There are several options in the 'Options' box for you to customize the forestplots.",
-                    target="info-icon-Graph",  # this must match the icon's ID
-                    trigger="click",
-                    placement="top",
-                    id=f"popover-advance-Graph-{int(time.time()*1000)}",
-                    className= 'popover-grid'
-                ),
-            dbc.Popover(
-                    "Click a cell with values to open the pairwise forest plot",
-                    target="info-icon-direct",  # this must match the icon's ID
-                    trigger="click",
-                    placement="top",
-                    id=f"popover-advance-direct-{int(time.time()*1000)}",
-                    className= 'popover-grid'
-                ),
-            dbc.Popover(
-                    "Hover the mouse on each cell to see the details in each field",
-                    target="info-icon-Certainty",  # this must match the icon's ID
-                    trigger="click",
-                    placement="top",
-                    id=f"popover-advance-Certainty-{int(time.time()*1000)}",
-                    className= 'popover-grid'
-                ),
-            dbc.Popover(
-                    "The whole column is editable for adding comments",
-                    target="info-icon-Comments",  # this must match the icon's ID
-                    trigger="click",
-                    placement="top",
-                    id=f"popover-advance-Comments-{int(time.time()*1000)}",
-                    className= 'popover-grid'
-                )
 
-        ]
-        # Still uses the same target, so may not work if multiple icons exist
-        return children
-    return None
+
+# ---------- info window ("i" buttons, same window as on the Results page) ----------
+@callback(
+    Output("kt-info-modal", "is_open"),
+    Output("kt-info-title", "children"),
+    Output("kt-info-body", "children"),
+    Input({"type": "kt-info-button", "index": ALL}, "n_clicks"),
+    Input("kt-info-close", "n_clicks"),
+    Input("kt_header_info", "data"),  # "i" in a table column title (assets/dashAgGridComponentFunctions.js)
+    prevent_initial_call=True,
+)
+def open_kt_info(_buttons, _close, header_info):
+    trig = ctx.triggered_id
+    if trig == "kt-info-close":
+        return False, no_update, no_update
+    if trig == "kt_header_info":
+        if not isinstance(header_info, dict) or not header_info.get("key"):
+            raise PreventUpdate
+        title, body = kt_info_content(str(header_info["key"]))
+        return True, title, body
+    if not isinstance(trig, dict) or not ctx.triggered or not ctx.triggered[0]["value"]:
+        raise PreventUpdate
+    title, body = kt_info_content(trig["index"])
+    return True, title, body
 
 
 #####################chatbot#######################################################
@@ -1216,8 +1518,17 @@ def run_chatbot(n_clicks, n_submit, user_input, chat_history):
     chat_history += f"Human: {user_input}<split>ChatBot: "
     # result_ai = conversation.predict(input=user_input)
     # model_output = result_ai.strip()
-    result_ai = chain.invoke({"text": f"base on {chat_history},{user_input}. Please generate less than 100 words (20-50 wloud be good) and be concise and clear. avoiding the use of bullet points, asterisks (*), or any special formatting."})
-    model_output = result_ai.content
+    # an error or an empty answer: say so in the chat (it used to show nothing), the reason in the server log
+    try:
+        result_ai = chain.invoke({"text": f"base on {chat_history},{user_input}. Please generate less than 100 words (20-50 wloud be good) and be concise and clear. avoiding the use of bullet points, asterisks (*), or any special formatting."})
+        model_output = (getattr(result_ai, "content", "") or "").strip()
+        if not model_output:
+            print(f"[Dr.Bot] empty answer: {getattr(result_ai, 'response_metadata', '')}")
+            model_output = "Sorry, I could not produce an answer this time. Please try again or rephrase the question."
+    except Exception as e:  # network, key, quota or model errors of the AI service
+        print(f"[Dr.Bot] error: {type(e).__name__}: {e}")
+        model_output = ("Sorry, Dr.Bot is not available right now (the AI service did not respond). "
+                        "Please try again later.")
     chat_history += f"{model_output}<split>"
     return chat_history, None
 
@@ -1253,35 +1564,8 @@ def toggle_kt_page_visibility(results_ready):
         return {"display": "block"}, {"display": "none"}
 
 
-@callback(
-    Output("kt_page_location", "pathname"),
-    [
-        Input("kt_page_location", "pathname"),  # Only trigger on page navigation
-    ],
-    [
-        State("results_ready_STORAGE", "data"),  # Check state, don't trigger on change
-    ],
-    prevent_initial_call=False,  # IMPORTANT: Must run on initial page load
-)
-def redirect_kt_on_reset(current_path, results_ready):
-    """
-    Redirect to setup page when trying to access KT but results are not available.
-    This ensures users can't access KT page by directly navigating to /knowledge-translation
-    before processing data.
-
-    Triggers ONLY when:
-    1. Initial page load (prevent_initial_call=False)
-    2. When pathname changes (navigation to KT page)
-
-    Does NOT trigger when results_ready_STORAGE changes (it's a State, not Input)
-    """
-    # If results are not ready and we're trying to access the KT page, redirect to setup
-    if not results_ready and current_path == "/knowledge-translation":
-        print(
-            f"[DEBUG] Redirecting from /knowledge-translation to /setup (results_ready={results_ready})"
-        )
-        return "/setup"
-    return no_update
+# (Removed: redirect_kt_on_reset used to redirect to /setup when no results were available.
+#  The page now shows an explanatory message instead - see the not-ready placeholder.)
 
 
 # ================================
@@ -1330,11 +1614,54 @@ def redirect_kt_on_reset(current_path, results_ready):
 #         ColumnDefs_treat_compare
 #     )
 
+def kt_stat(label, value):
+    """One line of the Overall Info / effect modifiers cards: label on the left, value in bold on the right."""
+    return html.Span([html.Span(str(label), className="kt-stat-label"), html.Span(str(value), className="kt-stat-value")],
+                     className="kt-stat")
+
+
+def _kt_fingerprint(*parts):
+    """Short fingerprint of the analysis results a NMA-KIT table is built from (tools: hashlib)."""
+    import hashlib
+    import json as _json
+    h = hashlib.md5()
+    # version of the way the tables are built: changing it makes saved tables be built again once
+    # (2: forest plots in the cells drawn from unrounded values)
+    h.update(b"kt-table-v7|")  # 7: absolute differences (risk at most 1000 per 1000), CINeMA domains
+    for part in parts:
+        h.update(_json.dumps(part, sort_keys=True, default=str).encode("utf-8"))
+        h.update(b"|")
+    return h.hexdigest()
+
+
+def _kt_summary_widths(column_defs):
+    """Starting column widths of the KIT summary table: the names fit, the effect estimates (e.g. "2.26
+    (1.31, 3.88)") are never cut, and the spare width is shared evenly by the outcome columns (instead of
+    all going to the last one). Users can still drag every column narrower or wider."""
+    fixed = {"Treatment": 170, "Reference": 170, "switch": 64}
+    defs = fit_header_widths(column_defs)
+    for col in defs:
+        if col.get("field") in fixed:
+            col["width"] = fixed[col["field"]]
+            col["flex"] = 0
+        for child in col.get("children") or []:
+            if child.get("hide"):
+                continue  # CINeMA domain columns keep their own width
+            is_conf = str(child.get("field", "")).startswith("Certainty")
+            start = max(int(child.get("width") or 0), 135 if is_conf else 125)
+            child["width"] = start
+            child["minWidth"] = start  # starting width (dragging narrower: see resizable)
+            child["flex"] = 1
+    return defs
+
+
 @callback(
     Output("KT_standard_data_STORAGE", "data"),
+    Output("KT_standard_key_SKT", "data"),
     Output("grid_treat_compare", "rowData"),
     Output("grid_treat_compare", "columnDefs"),
     Input("kt_page_location", "pathname"),
+    Input("kt_summary_effect_mode", "value"),
     State("results_ready_STORAGE", "data"),
     State("net_data_STORAGE", "data"),
     State("forest_data_STORAGE", "data"),
@@ -1342,10 +1669,12 @@ def redirect_kt_on_reset(current_path, results_ready):
     State("outcome_names_STORAGE", "data"),
     State("KT_standard_data_STORAGE", "data"),
     State("cinema_net_data_STORAGE", "data"),
+    State("KT_standard_key_SKT", "data"),
     prevent_initial_call="initial_duplicate",
 )
 def generate_kt_standad_data(
     curr_path,
+    absolute,
     results_ready,
     net_data,
     forest_data_STORAGE,
@@ -1353,9 +1682,14 @@ def generate_kt_standad_data(
     outcome_names,
     kt_standard_data,
     cinema_data,
+    stored_key,
 ):
     if not results_ready or not net_data or not forest_data_STORAGE:
         raise PreventUpdate
+
+    # results unchanged since the table was built: reuse the saved table (no rebuild)
+    key = _kt_fingerprint("standard", forest_data_STORAGE, cinema_data, num_outcomes, outcome_names)
+    reuse = key == stored_key and isinstance(kt_standard_data, list) and len(kt_standard_data) > 0
 
     from tools.utils import get_net_data_json
 
@@ -1372,107 +1706,30 @@ def generate_kt_standad_data(
         if f"effect_size{i+1}" in net_df.columns
     ]
 
+    ColumnDefs_treat_compare = summary_effect_mode(
+        Generate_kt_standad_columnDefs(num_outcomes, outcome_names, effect_sizes), bool(absolute))
+    # "Relative effects" / "Absolute differences": only the columns change (rows, order and filters are kept)
+    if ctx.triggered_id == "kt_summary_effect_mode" and reuse:
+        return no_update, no_update, no_update, _kt_summary_widths(ColumnDefs_treat_compare)
+    if reuse:
+        return no_update, no_update, kt_standard_data, _kt_summary_widths(ColumnDefs_treat_compare)
+
     data = Generate_kt_standad_data(
         forest_data_STORAGE,
         num_outcomes,
         effect_sizes,
         cinema_data,
     )
+    data = add_absolute_labels(data, net_df, num_outcomes, effect_sizes)
 
     data["index"] = data.index
 
-    ColumnDefs_treat_compare = Generate_kt_standad_columnDefs(
-        num_outcomes,
-        outcome_names,
-        effect_sizes,
-    )
-
     return (
         data.to_dict("records"),
+        key,
         data.to_dict("records"),
-        ColumnDefs_treat_compare,
+        _kt_summary_widths(ColumnDefs_treat_compare),
     )
-
-
-@callback(
-    Output("popover-container-standard", "children"),
-    Input("KT_standard_data_STORAGE", "data"),
-    Input("toggle_grid_select", "value"),
-    Input("kt_page_location", "pathname"),
-    prevent_initial_call="initial_duplicate",
-)
-def generate_kt_standad_popover(data, toggle_value, pathname):
-    if pathname != "/knowledge-translation":
-        return None
-
-    # Show and regenerate Standard popovers only when KIT summary is active.
-    # In current toggle semantics, True => KIT summary, False => Detailed report.
-    if not toggle_value:
-        return None
-
-    if data:
-        label_field_by_outcome = {}
-        certainty_outcomes = set()
-        for row in data:
-            if not isinstance(row, dict):
-                continue
-            for key in row.keys():
-                key_str = str(key)
-
-                label_match = re.fullmatch(r"(.+)_out(\d+)_label", key_str)
-                if label_match:
-                    out_idx = int(label_match.group(2))
-                    label_field_by_outcome[out_idx] = key_str
-
-                cert_match = re.fullmatch(r"Certainty_out(\d+)", key_str)
-                if cert_match:
-                    certainty_outcomes.add(int(cert_match.group(1)))
-
-        detected_outcomes = sorted(set(label_field_by_outcome.keys()) | certainty_outcomes)
-
-        children = [
-            dbc.Popover(
-                "Click switch button to switch treatment and comparator.",
-                target="info-icon-switch",
-                trigger="click",
-                placement="top",
-                id="popover-switch",
-                className="popover-grid",
-            )
-        ]
-
-        for out_idx in detected_outcomes:
-            label_field = label_field_by_outcome.get(out_idx)
-
-            if label_field:
-                children.append(
-                    dbc.Popover(
-                        "Click a cell to open a popup for detailed and study-level information for the corresponding comparison.",
-                        target=f"info-icon-{label_field}",
-                        trigger="click",
-                        placement="top",
-                        id=f"popover-{label_field}",
-                        className="popover-grid",
-                    )
-                )
-
-            children.append(
-                dbc.Popover(
-                    "Hover your mouse over a cell to view detailed information for each field.",
-                    target=f"info-icon-Certainty_out{out_idx}",
-                    trigger="click",
-                    placement="top",
-                    id=f"popover-certainty{out_idx}",
-                    className="popover-grid",
-                )
-            )
-
-        return children
-
-    return None
-
-    
-
 
 
 @callback(
@@ -1499,6 +1756,7 @@ def generate_kt_diagram_data(curr_path, out_idx,results_ready, net_data):
 
 @callback(
     Output("KT_advanced_data_STORAGE", "data"),
+    Output("KT_advanced_key_SKT", "data"),
     Output("quickstart-grid", "rowData", allow_duplicate=True),
     Output("quickstart-grid", "columnDefs"),
     Output("quickstart-grid", "detailCellRendererParams"),
@@ -1512,6 +1770,8 @@ def generate_kt_diagram_data(curr_path, out_idx,results_ready, net_data):
     State("ranking_data_STORAGE", "data"),
     State("forest_data_STORAGE", "data"),
     State("cinema_net_data_STORAGE", "data"),
+    State("KT_advanced_data_STORAGE", "data"),
+    State("KT_advanced_key_SKT", "data"),
     prevent_initial_call=True,
 )
 def generate_kt_advanced_data(
@@ -1525,6 +1785,8 @@ def generate_kt_advanced_data(
     ranking_data,
     forest_data_storage,
     cinema_data,
+    stored_rows,
+    stored_key,
 ):
     if not results_ready or not net_data or not forest_data_storage:
         raise PreventUpdate
@@ -1534,12 +1796,24 @@ def generate_kt_advanced_data(
     out_idx = int(out_idx or 0)
     lower = float(lower or 0)
 
+    # results of this outcome unchanged since the table was built: reuse the saved table, with the
+    # user's edits and options (no rebuild when coming back to the page)
+    def _part(lst):
+        return lst[out_idx] if isinstance(lst, list) and len(lst) > out_idx else None
+    key = _kt_fingerprint("advanced", out_idx, _part(forest_data_storage), _part(ranking_data),
+                          _part(consistency_data), _part(net_split_data), _part(cinema_data))
+    reuse = key == stored_key and isinstance(stored_rows, list) and len(stored_rows) > 0
+
     net_df = pd.read_json(
         get_net_data_json(net_data),
         orient="split"
     ).round(3)
 
     effect_size = net_df[f"effect_size{out_idx+1}"].iloc[0]
+    if reuse:
+        columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size)
+        return no_update, no_update, stored_rows, columnDefs, detailCellRendererParams
+
     consistency_data = pd.read_json(
         consistency_data[out_idx],
         orient="split"
@@ -1570,14 +1844,20 @@ def generate_kt_advanced_data(
     data["index"] = data.index
 
     records = data.to_dict("records")
+    columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size)
+    return records, key, records, columnDefs, detailCellRendererParams
 
-    columnDefs = Generate_advanced_columnDefs(effect_size)
-    detailColumnDefs = Generate_advanced_detailColumnDefs(effect_size)
+
+def _kt_advanced_grid_defs(effect_size):
+    """Columns and nested-table settings of the Detailed report table."""
+    # columns start at least as wide as their names (tools/utils.py)
+    columnDefs = fit_header_widths(Generate_advanced_columnDefs(effect_size))
+    detailColumnDefs = fit_header_widths(Generate_advanced_detailColumnDefs(effect_size))
     getRowStyle = {
         "styleConditions": [
             {
                 "condition": "params.data.RR === 'RR'",
-                "style": {"backgroundColor": "#faead7",'font-weight': 'bold'},
+                "style": {"backgroundColor": "#eef6f6",'font-weight': 'bold'},
             },
         ]
     }
@@ -1585,19 +1865,36 @@ def generate_kt_advanced_data(
     detailCellRendererParams={
                 "detailGridOptions": {
                 "columnDefs": detailColumnDefs,
-                "rowHeight": 80,
+                "rowHeight": 96,  # room for each forest plot and its axis
                 "rowDragManaged": True,
                 "rowDragMultiRow": True,
                 "rowDragEntireRow": True,
                 "rowSelection": "multiple",
+                "singleClickEdit": True,  # one click on an editable cell starts typing
+                # the scale is drawn in every forest-plot cell: the separate axis row (no intervention)
+                # is not shown
+                "isExternalFilterPresent": {"function": "true"},
+                "doesExternalFilterPass": {"function": "params.data && params.data.Treatment != null"},
                 'getRowStyle': getRowStyle,
                 "detailCellClass": "ag-details-grid",
                 },
                 "detailColName": "Treatments",
                 "suppressCallback": True,
             }
+    return columnDefs, detailCellRendererParams
 
-    return records, records, columnDefs, detailCellRendererParams
+
+# keep the user's changes to the Detailed report table (risk, rationale, options) in the saved table
+@callback(
+    Output("KT_advanced_data_STORAGE", "data", allow_duplicate=True),
+    Input("quickstart-grid", "rowData"),
+    State("KT_advanced_key_SKT", "data"),
+    prevent_initial_call=True,
+)
+def save_kt_advanced_rows(rows, key):
+    if not key or not isinstance(rows, list) or not rows:
+        raise PreventUpdate
+    return rows
 
 
 
@@ -1634,12 +1931,14 @@ def change_abs(value_change, out_idx, rowData, net_data):
     Input("checklist_effects", "value"),
     Input("quickstart-grid", "cellValueChanged"),
     Input("range_lower", "value"),
+    Input("kt_scale_lower", "value"),
+    Input("kt_scale_upper", "value"),
     State("quickstart-grid", "rowData"),
     State("sktdropdown-out", "value"),
     State("net_data_STORAGE", "data"),
     prevent_initial_call=True,
 )
-def update_kt_plots(value_effect, value_change, lower, rowData, out_idx, net_data):
+def update_kt_plots(value_effect, value_change, lower, scale_lower, scale_upper, rowData, out_idx, net_data):
     triggered = ctx.triggered_id
     lower = float(lower or 0)
     if (
@@ -1660,7 +1959,9 @@ def update_kt_plots(value_effect, value_change, lower, rowData, out_idx, net_dat
         value_change,
         lower,
         rowData,
-        effect_size
+        effect_size,
+        scale_lower,
+        scale_upper,
     )
 
 
@@ -1676,113 +1977,218 @@ def update_kt_plots(value_effect, value_change, lower, rowData, out_idx, net_dat
         Output("kt_par2", "children"),
         Output("kt_com_direct", "children"),
         Output("kt_com_indirect", "children"),
+        Output("kt_global_incons", "children"),
+        Output("kt_global_incons2", "children"),
+        Output("kt_tau2", "children"),
+        Output("kt_tau2_2", "children"),
     ],
     Input("kt_page_location", "pathname"),
+    Input("stand-sktdropdown-out", "value"),
+    Input("sktdropdown-out", "value"),
     State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    State("consistency_data_STORAGE", "data"),
+    State("forest_data_STORAGE", "data"),
     prevent_initial_call= True,
 )
-def infor_overall(curr_path, net_data):
+def infor_overall(curr_path, out_summary, out_detailed, net_data, outcome_names, consistency_data,
+                  forest_data):
     if not net_data:
         raise PreventUpdate
     
     from tools.utils import get_net_data_json
     import itertools
     net_data = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
+    # each number as "label ........ value" (styles: .kt-stat in assets/kt.css)
     n_studies = len(net_data.studlab.unique())
-    num_study = f"Number of studies: {n_studies}"
+    num_study = kt_stat("Studies", n_studies)
 
     combined_treats = pd.concat([net_data["treat1"], net_data["treat2"]])
     n_treat = combined_treats.nunique()
-    num_treat = f"Number of interventions: {n_treat}"
-    
+    num_treat = kt_stat("Interventions", n_treat)
+
     unique_combinations = list(itertools.combinations(combined_treats.unique(), 2))
     num_unique_combinations = len(unique_combinations)
 
-    num_com = f"Number of comparisons: {num_unique_combinations}"
-    if "sample_size" in net_data.columns:
-        # Drop duplicate study labels so each study counts once
-        unique_studies =  net_data[["studlab", "sample_size"]].drop_duplicates("studlab")
-        # Sum sample sizes (ignore NaN)
-        total_sample_size = unique_studies["sample_size"].dropna().sum()
-        # Only show if > 0
-        num_par = f"Number of participants: {int(total_sample_size)}" if total_sample_size > 0 else ""
-    else:
-        num_par = ""
-    
-    net_data["treat_combine"] = list(zip(net_data["treat1"], net_data["treat2"]))
-    direct_combinations = set(net_data["treat_combine"])
+    # (shown with the direct comparisons below)
+    # participants for the chosen outcome: same count as the Results page (tools/utils.py)
+    from tools.utils import count_participants
+    names = outcome_names if isinstance(outcome_names, list) else []
+
+    def participants(out_idx):
+        total = count_participants(net_data, out_idx)
+        if total is None:
+            return ""
+        k = int(out_idx or 0)
+        label = names[k] if k < len(names) and names[k] else f"outcome {k + 1}"
+        return kt_stat(f"Participants ({label})", f"{total:,}")
+
+    num_par = participants(out_summary)
+    num_par2 = participants(out_detailed)
+
+    # direct comparisons: pairs compared in at least one study ("A vs B" and "B vs A" are the same pair)
+    direct_combinations = {frozenset(p) for p in zip(net_data["treat1"], net_data["treat2"])}
     n_com = len(direct_combinations)
 
-    num_com_direct = f"Number of comparisons with direct evidence: {n_com}"
+    # comparisons: all pairs of interventions (estimated by the network) and those with direct evidence,
+    # in both reports
+    total_line = kt_stat("Comparisons (total)", num_unique_combinations)
+    num_com = [total_line, kt_stat("Comparisons (direct)", n_com)]
+    num_com_direct = [total_line, kt_stat("Comparisons (direct)", n_com)]
 
     n_com_without = num_unique_combinations - n_com
-    num_com_without = f"Number of comparisons without direct evidence: {n_com_without}"
+    num_com_without = kt_stat("Comparisons without direct evidence", n_com_without)
 
-    return [num_study], [num_treat], [num_par],[num_com],[num_study],[num_treat], [num_par], [num_com_direct], [num_com_without]
+    # global inconsistency (design-by-treatment interaction model) for the chosen outcome; it used to
+    # be shown in the first (scale) row of the nested tables
+    def global_inconsistency(out_idx):
+        k = int(out_idx or 0)
+        try:
+            row = pd.read_json(consistency_data[k], orient="split").iloc[0]
+            p, q, dfq = float(row["p-value"]), float(row["Q"]), row.get("df(Q)")
+        except (TypeError, IndexError, KeyError, ValueError):
+            return ""
+        # no closed loop in the network (e.g. two interventions): nothing to assess (R gives df = 0 and a
+        # missing value, which arrived as -2147483648)
+        if pd.isna(p) or dfq is None or pd.isna(dfq) or float(dfq) <= 0 or q < -1e9:
+            return html.Span([kt_stat("Global inconsistency", "not applicable"),
+                              html.Span("No closed loops in the network: inconsistency cannot be assessed",
+                                        className="kt-stat-note")])
+        p_txt = "< 0.001" if p < 0.001 else f"{p:.3f}" if p < 0.01 else f"{p:.2f}"
+        detail = f"Q = {q:.2f}" + (f", df = {int(dfq)}" if dfq is not None and pd.notna(dfq) else "")
+        return html.Span([kt_stat("Global inconsistency, p-value", p_txt),
+                          html.Span(f"Design-by-treatment interaction model ({detail})", className="kt-stat-note")])
+
+    # heterogeneity of the network meta-analysis (random effects): tau-squared, common to all comparisons
+    # (tau2 column of the netmeta results, R_Codes/all_R_functions.R run_NetMeta_new)
+    def network_tau2(out_idx):
+        k = int(out_idx or 0)
+        try:
+            tau2 = float(pd.read_json(forest_data[k], orient="split")["tau2"].dropna().iloc[0])
+        except (TypeError, IndexError, KeyError, ValueError):
+            return ""
+        txt = "0" if tau2 == 0 else ("< 0.001" if 0 < tau2 < 0.001 else f"{tau2:.3f}")
+        return kt_stat("Heterogeneity, τ² (network)", txt)
+
+    return (num_study, num_treat, num_par, num_com, num_study, num_treat, num_par2, num_com_direct,
+            num_com_without, global_inconsistency(out_summary), global_inconsistency(out_detailed),
+            network_tau2(out_summary), network_tau2(out_detailed))
+
+
+def _modifier_rows(net_data, effect_modifiers, stat, names, report):
+    """Rows of the "Potential effect modifiers" card: the statistic (mean with SD or median with IQR of the
+    study values),
+    the name (editable: the user's own name, or the variable name) and the value."""
+    rows = []
+    names = names if isinstance(names, dict) else {}
+    word = "Median" if stat == "median" else "Mean"
+    for var in effect_modifiers or []:
+        if not var:
+            continue
+        col = var if var in net_data.columns else (var + "1" if var + "1" in net_data.columns else None)
+        if col is None:
+            continue
+        values = pd.to_numeric(net_data[["studlab", col]].drop_duplicates("studlab")[col], errors="coerce").dropna()
+        v = values.median() if stat == "median" else values.mean()
+        # spread next to the value: SD with the mean, interquartile range (25th to 75th percentile) with the median
+        if values.empty:
+            spread = ""
+        elif stat == "median":
+            spread = f" (IQR {values.quantile(0.25):.2f}\u2013{values.quantile(0.75):.2f})"
+        else:
+            sd = values.std()
+            spread = "" if pd.isna(sd) else f" (SD {sd:.2f})"
+        rows.append(html.Span([
+            html.Span([
+                html.Span(word, className="kt-mod-word"),
+                dcc.Input(id={"type": "kt-mod-name", "report": report, "var": var}, type="text", debounce=True,
+                          value=names.get(var, ""), placeholder=var, className="kt-mod-name"),
+            ], className="kt-stat-label kt-mod-label",
+               title=f"Name shown for the variable \"{var}\" (empty: the variable name)"),
+            html.Span(["–"] if pd.isna(v) else [f"{v:.2f}", html.Span(spread, className="kt-mod-spread")],
+                      className="kt-stat-value"),
+        ], className="kt-stat"))
+    return rows
 
 
 @callback(
     Output("kt_modifiers_info", "children"),
+    Output("kt_modifiers_info2", "children"),
     Output("ddskt-trans", "options"),
-    Output("stand-sktdropdown-out", "options"),
-    Output("sktdropdown-out", "options"),
     Input("kt_page_location", "pathname"),
+    Input("kt_mod_stat", "value"),
+    Input("kt_modifier_names", "data"),
     State("net_data_STORAGE", "data"),
     State("effect_modifiers_STORAGE", "data"),
-    State("outcome_names_STORAGE", "data"),
-    prevent_initial_call= True,
+    prevent_initial_call=True,
 )
-def infor_effectmodifier(curr_path, net_data, effect_modifiers, out_names):
-
+def infor_effectmodifier(curr_path, stat, names, net_data, effect_modifiers):
+    """Effect modifier cards of both reports (mean or median, own names) and the modifier list of the
+    transitivity window (own names as labels)."""
     if not net_data:
         raise PreventUpdate
     from tools.utils import get_net_data_json
-    net_data = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
-    n_effect_modifiers = len(effect_modifiers) if effect_modifiers else 0
-    children = []
-    for i in range(n_effect_modifiers):
-        modifier_name = effect_modifiers[i]
-        modifier_name_op = modifier_name + "1"
-        if modifier_name or modifier_name_op in net_data.columns:
-            modifier_name = modifier_name if modifier_name in net_data.columns else modifier_name_op
-            unique_studies =  net_data[["studlab", f"{modifier_name}"]].drop_duplicates("studlab")
-            # Sum sample sizes (ignore NaN)
-            median_modifier = unique_studies[f"{modifier_name}"].dropna().median()
-            children.append(html.Span(f"Median {modifier_name}: {median_modifier}",className='skt_span1'))
-    options = [{'label': '{}'.format(col), 'value': col} for col in effect_modifiers]
-    options_out = [{'label': '{}'.format(col), 'value': i} for i, col in enumerate(out_names)]
+    net_data = pd.read_json(get_net_data_json(net_data), orient="split")
+    names = names if isinstance(names, dict) else {}
+    options = [{"label": names.get(col) or col, "value": col} for col in (effect_modifiers or [])]
+    return (_modifier_rows(net_data, effect_modifiers, stat, names, "s"),
+            _modifier_rows(net_data, effect_modifiers, stat, names, "d"), options)
 
-    return children, options, options_out, options_out
 
+# the Mean / Median choice: the same in both reports
+@callback(
+    Output("kt_mod_stat", "value"),
+    Output("kt_mod_stat2", "value"),
+    Input("kt_mod_stat", "value"),
+    Input("kt_mod_stat2", "value"),
+    prevent_initial_call=True,
+)
+def sync_modifier_stat(a, b):
+    v = b if ctx.triggered_id == "kt_mod_stat2" else a
+    return v, v
+
+
+# own names of the effect modifiers (typed in either card): kept in the browser
+@callback(
+    Output("kt_modifier_names", "data"),
+    Input({"type": "kt-mod-name", "report": ALL, "var": ALL}, "value"),
+    State("kt_modifier_names", "data"),
+    prevent_initial_call=True,
+)
+def save_modifier_names(_values, current):
+    trig = ctx.triggered_id
+    if not isinstance(trig, dict):
+        raise PreventUpdate
+    value = (ctx.triggered[0].get("value") or "").strip()
+    current = dict(current) if isinstance(current, dict) else {}
+    if (current.get(trig["var"]) or "") == value:
+        raise PreventUpdate
+    if value:
+        current[trig["var"]] = value
+    else:
+        current.pop(trig["var"], None)
+    return current
 
 
 @callback(
-    Output("kt_modifiers_info2", "children"),
-    Input("kt_page_location", "pathname"),
-    State("net_data_STORAGE", "data"),
-    State("effect_modifiers_STORAGE", "data"),
-    prevent_initial_call= True,
+    Output("stand-sktdropdown-out", "options"),
+    Output("sktdropdown-out", "options"),
+    Output("stand-sktdropdown-out", "value"),
+    Output("sktdropdown-out", "value"),
+    Input("outcome_names_STORAGE", "data"),
+    State("stand-sktdropdown-out", "value"),
+    State("sktdropdown-out", "value"),
 )
-def infor_effectmodifier2(curr_path, net_data, effect_modifiers):
-
-    if not net_data:
-        raise PreventUpdate
-    from tools.utils import get_net_data_json
-    net_data = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
-    n_effect_modifiers = len(effect_modifiers) if effect_modifiers else 0
-    children = []
-    for i in range(n_effect_modifiers):
-        modifier_name = effect_modifiers[i]
-        modifier_name_op = modifier_name + "1"
-        if modifier_name or modifier_name_op in net_data.columns:
-            modifier_name = modifier_name if modifier_name in net_data.columns else modifier_name_op
-            unique_studies =  net_data[["studlab", f"{modifier_name}"]].drop_duplicates("studlab")
-            # Sum sample sizes (ignore NaN)
-            median_modifier = unique_studies[f"{modifier_name}"].dropna().median()
-            children.append(html.Span(f"Median {modifier_name}: {median_modifier}",className='skt_span1'))
-   
-    return children
-
+def kt_outcome_options(out_names, value_summary, value_detailed):
+    """Outcome choices of the controls card (both reports), also on first page load.
+    The dropdowns start without options, which clears their value: select the first
+    outcome again (or keep a still valid choice)."""
+    options_out = [{'label': '{}'.format(col), 'value': i} for i, col in enumerate(out_names or [])]
+    if not options_out:
+        return options_out, options_out, no_update, no_update
+    valid = {o["value"] for o in options_out}
+    keep = lambda v: v if v in valid else 0
+    return options_out, options_out, keep(value_summary), keep(value_detailed)
 
 
 
@@ -1894,18 +2300,142 @@ def update_skt_protocol_link(protocol_link):
         link = protocol_link.strip()
         display_text = link if len(link) <= 60 else link[:57] + "..."
         return link, display_text
-    return "#", "Not provided"
+    # no protocol: plain text, not a link
+    return None, "Not provided"
 
 @callback(
-    Output("title_skt", "children"),
-    Output("title_skt_advacned", "children"),
+    Output("kt_hero_title", "children"),
     Input("project_title_STORAGE", "data"),
     prevent_initial_call=False,
 )
 def update_skt_title_input(project_title):
     """
-    Update the editable project title input in SKT page from STORAGE.
+    Update the project title in the title card of the NMA-KIT page from STORAGE.
     """
     if project_title and isinstance(project_title, str) and project_title.strip():
-        return project_title.strip(), project_title.strip()
-    return "", ""
+        return project_title.strip()
+    return "Title not provided"
+
+
+
+# ---------- click a p-value (consistency) of a nested table: direct vs indirect forest plot ----------
+@callback(
+    Output("modal_incons", "is_open"),
+    Output("kt_incons_title", "children"),
+    Output("kt_incons_text", "children"),
+    Output("kt-incons-fig", "figure"),
+    Input("quickstart-grid", "cellClicked"),
+    Input("close_incons", "n_clicks"),
+    State("quickstart-grid", "rowData"),
+    State("sktdropdown-out", "value"),
+    State("net_split_ALL_data_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    State("range_lower", "value"),
+    prevent_initial_call=True,
+)
+def kt_incons_plot(cell, _close, rowData, out_idx, netsplit_all, net_data, lower):
+    if ctx.triggered_id == "close_incons":
+        return False, no_update, no_update, no_update
+    if not cell or cell.get("colId") != "p-value" or cell.get("value") in (None, ""):
+        raise PreventUpdate
+    if "Global" in str(cell.get("value")):
+        raise PreventUpdate
+    from urllib.parse import unquote
+    import numpy as np
+    from tools.utils import get_net_data_json
+    from tools.forest_plot_builder import forest_figure, fmt_interval
+    row_id = str(cell.get("rowId", ""))
+    try:
+        ref = row_id.split("_", 1)[1].rsplit(" - ", 1)[0]
+        tail = row_id.rsplit(" - ", 1)[1]
+        if "::" in tail:
+            treat = unquote(tail.split("::", 1)[1])
+        else:
+            master = next(r for r in rowData if r.get("Reference") == ref)
+            treat = master["Treatments"][int(tail)]["Treatment"]
+        k_out = int(out_idx or 0)
+        ns = pd.read_json(netsplit_all[k_out], orient="split")
+        nd = pd.read_json(get_net_data_json(net_data), orient="split")
+    except (IndexError, ValueError, StopIteration, KeyError, TypeError):
+        raise PreventUpdate
+    sm = str(nd[f"effect_size{k_out + 1}"].dropna().iloc[0]) if f"effect_size{k_out + 1}" in nd.columns else ""
+    log = sm in ("RR", "OR", "HR")
+
+    # the comparison as treatment vs comparator (R gives "t1:t2"; the other order is inverted)
+    row, flip = None, False
+    for _, r in ns.iterrows():
+        a, b = str(r["comparison"]).split(":", 1)
+        if (a, b) == (treat, ref):
+            row = r; break
+        if (a, b) == (ref, treat):
+            row, flip = r, True; break
+    if row is None:
+        raise PreventUpdate
+
+    def orient(est, lo, hi):
+        vals = [pd.to_numeric(v, errors="coerce") for v in (est, lo, hi)]
+        if not flip:
+            return vals
+        if log:
+            e, l_, h = vals
+            return [1 / e, 1 / h, 1 / l_]
+        e, l_, h = vals
+        return [-e, -h, -l_]
+
+    d = orient(row["direct"], row["direct_low"], row["direct_up"])
+    ind = orient(row["indirect"], row["indirect_low"], row["indirect_up"])
+    k = int(row["k"]) if pd.notna(row.get("k")) else 0
+    p = pd.to_numeric(row.get("p-value"), errors="coerce")
+    rows = [
+        {"label": f"Direct ({k} {'study' if k == 1 else 'studies'})", "est": d[0], "lo": d[1], "hi": d[2]},
+        {"label": "Indirect", "est": ind[0], "lo": ind[1], "hi": ind[2]},
+    ]
+    columns = [(sm or "Effect", [f"{r['est']:.2f}" if np.isfinite(r["est"]) else "–" for r in rows], ""),
+               ("95% CI", [fmt_interval(r["lo"], r["hi"]) for r in rows], "")]
+
+    # direction of the outcome: which side favours which intervention
+    beneficial = True
+    col = f"outcome{k_out + 1}_direction"
+    if col in nd.columns and len(nd) > 1:
+        beneficial = nd[col].iloc[1] == "beneficial"
+    left, right = (f"Favours {ref}", f"Favours {treat}") if beneficial else (f"Favours {treat}", f"Favours {ref}")
+
+    fig, height = forest_figure(rows, effect_label=sm, log=log, columns=columns, name_header="Evidence",
+                                left_label=left, right_label=right, title=f"{treat} vs {ref}")
+
+    # range of equivalence (smallest worthwhile difference in the Options box): blue band
+    try:
+        swd = float(lower or 0)
+    except (TypeError, ValueError):
+        swd = 0
+    if swd > 0:
+        lo_eq, hi_eq = ((1 - swd, 1 / (1 - swd)) if log and swd < 1 else (-swd, swd))
+        fig.add_vrect(x0=lo_eq, x1=hi_eq, fillcolor="#6fa8dc", opacity=0.22, line_width=0, layer="below")
+        # keep the band in view
+        xa = fig.layout.xaxis
+        if xa.range:
+            a, b = xa.range
+            ea, eb = (np.log10(lo_eq), np.log10(hi_eq)) if log else (lo_eq, hi_eq)
+            fig.update_xaxes(range=[min(a, ea - 0.05 * abs(b - a)), max(b, eb + 0.05 * abs(b - a))])
+    fig.update_layout(height=max(height, 260))
+
+    p_txt = "–" if not np.isfinite(p) else ("< 0.001" if p < 0.001 else f"{p:.3f}")
+    eq_txt = (f" · blue band: range of equivalence ({(1 - swd):.2f} to {1 / (1 - swd):.2f})" if log and 0 < swd < 1
+              else f" · blue band: range of equivalence ({-swd:g} to {swd:g})" if swd > 0 else "")
+    text = f"Consistency between direct and indirect evidence (side-splitting): p-value = {p_txt}{eq_txt}"
+    return True, f"Direct and indirect evidence: {treat} vs {ref}", text, fig
+
+
+
+# no potential effect modifiers given in Setup: the same highlighted warning as on the Results page
+@callback(
+    Output("kt_em_warning", "children"),
+    Input("kt_page_location", "pathname"),
+    Input("effect_modifiers_STORAGE", "data"),
+    State("results_ready_STORAGE", "data"),
+)
+def kt_effect_modifier_warning(_path, effect_modifiers, results_ready):
+    if not results_ready:
+        return None
+    from pages.results import effect_modifier_warning
+    return effect_modifier_warning(effect_modifiers)

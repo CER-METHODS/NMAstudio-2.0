@@ -3,7 +3,6 @@ import pandas as pd
 import datetime
 from assets.dropdowns_values import *
 from tools.utils import set_slider_marks
-from assets.Infos.dataInfo import infoYear
 
 YEARS_DEFAULT = np.array(
     [
@@ -41,32 +40,32 @@ def tab_data(years=YEARS_DEFAULT):
         [
             html.Div(
                 [
+                    # Publication year slider with its info button on the same line
                     html.Div(
                         [
-                            dcc.Slider(
-                                min=y_min,
-                                max=y_max,
-                                step=50,
-                                marks=set_slider_marks(y_min, y_max, years),
-                                value=initial_value,
-                                updatemode="drag",
-                                id="slider-year",
-                                tooltip=dict(placement="top"),
+                            html.Span(["Studies published up to ",
+                                       html.B(str(initial_value), id="slider-year-value")],
+                                      className="results-slider-label"),
+                            html.Div(
+                                [
+                                    # studies published up to the chosen year; the handle snaps to the years
+                                    # with studies (dots); the chosen year is shown in the label (an always
+                                    # visible tooltip was re-positioned at every layout change: slow page)
+                                    dcc.Slider(
+                                        min=y_min,
+                                        max=y_max,
+                                        step=None,
+                                        marks=set_slider_marks(y_min, y_max, years),
+                                        value=initial_value,
+                                        updatemode="drag",
+                                        id="slider-year",
+                                    ),
+                                ],
+                                className="results-slider",
                             ),
                         ],
-                        style={
-                            "display": "inline-block",
-                            "width": "50%",
-                            "float": "right",
-                            "padding-top": "25px",
-                            "margin-right": "10px",
-                            "margin-left": "15px",
-                        },
+                        className="results-slider-row",
                     ),
-                    infoYear,
-                    html.Br(),
-                    html.Br(),
-                    html.Br(),
                 ],
                 # Initially hidden - callback will show it if year data exists
                 style={"display": "none"},
@@ -75,8 +74,12 @@ def tab_data(years=YEARS_DEFAULT):
             dash_table.DataTable(
                 id="datatable-upload-container",
                 editable=False,
-                # export_format="csv",
+                export_format="csv",  # used by the box "Download" button (its own button is hidden)
                 fixed_rows={"headers": True, "data": 0},
+                # only the rows in view are drawn (all of them made the Results page slow: every layout
+                # change went through ~10,000 cells); the CSV download still has every row
+                virtualization=True,
+                page_action="none",
                 style_cell={
                     "backgroundColor": "white",
                     "color": "black",
@@ -138,6 +141,7 @@ def raw_data():
             html.Br(),
             dash_table.DataTable(
                 id="datatable-raw-container",
+                export_format="csv",  # used by the box "Download" button (its own button is hidden)
                 editable=False,
                 fixed_rows={"headers": True, "data": 0},
                 style_cell={

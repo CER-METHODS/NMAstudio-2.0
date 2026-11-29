@@ -1,9 +1,9 @@
+from tools.ui_components import graph_config  # one toolbar for every figure
 from dash import html
 from dash import dcc
 import dash_bootstrap_components as dbc
 import dash_daq as daq
 from assets.COLORS import *
-from assets.Infos.forestInfo import infoForest, infoForest2
 
 
 tab_forests = dcc.Tabs(
@@ -116,7 +116,7 @@ tab_forests = dcc.Tabs(
                                         daq.ToggleSwitch(
                                             id="add_pi",
                                             value=False,
-                                            color="",
+                                            color="#1f8a8a",
                                             size=30,
                                             labelPosition="bottom",
                                             style={
@@ -146,7 +146,7 @@ tab_forests = dcc.Tabs(
                                         daq.ToggleSwitch(
                                             id="add_tau2",
                                             value=False,
-                                            color="",
+                                            color="#1f8a8a",
                                             size=30,
                                             labelPosition="bottom",
                                             style={
@@ -165,7 +165,6 @@ tab_forests = dcc.Tabs(
                                                 "padding-right": "0px",
                                             },
                                         ),
-                                        infoForest,
                                     ],
                                     style={
                                         "padding": "5px 5px 5px 5px",
@@ -189,41 +188,7 @@ tab_forests = dcc.Tabs(
                                                 "margin-top": "1%",
                                                 # 'max-width': 'calc(52vw)',
                                             },
-                                            config={
-                                                "editable": True,
-                                                "responsive": True,
-                                                #  'showEditInChartStudio': True,
-                                                #  'plotlyServerURL': "https://chart-studio.plotly.com",
-                                                "edits": dict(
-                                                    annotationPosition=True,
-                                                    annotationTail=True,
-                                                    annotationText=True,
-                                                    axisTitleText=False,
-                                                    colorbarPosition=False,
-                                                    colorbarTitleText=False,
-                                                    titleText=False,
-                                                    legendPosition=True,
-                                                    legendText=True,
-                                                    shapePosition=True,
-                                                ),
-                                                "modeBarButtonsToRemove": [
-                                                    "toggleSpikelines",
-                                                    "resetScale2d",
-                                                    "pan2d",
-                                                    "select2d",
-                                                    "lasso2d",
-                                                    "autoScale2d",
-                                                    "hoverCompareCartesian",
-                                                ],
-                                                "toImageButtonOptions": {
-                                                    "format": "png",
-                                                    # one of png, svg,
-                                                    "filename": "custom_image",
-                                                    "scale": 3.5,
-                                                    # Multiply title/legend/axis/canvas sizes by this factor
-                                                },
-                                                "displaylogo": False,
-                                            },
+                                            config=graph_config("network_forest_plot", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': False, 'colorbarTitleText': False, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}),
                                         )
                                     ),
                                     style={
@@ -290,7 +255,6 @@ tab_forests = dcc.Tabs(
             label="Two outcomes",
             id="black",
             value="Tab3",
-            className="control-tab",
             style={
                 "height": "30%",
                 "display": "flex",
@@ -309,7 +273,13 @@ tab_forests = dcc.Tabs(
                 "font-size": "medium",
                 "padding": "0",
             },
-            children=[
+            className="control-tab",
+            children=html.Div(className="needs-two-outcomes", children=[
+                html.Div(
+            [html.Span("i", className="ui-note-icon"),
+             html.Span("The forest plot for two outcomes needs at least two outcomes. Your analysis has only one outcome.")],
+            className="two-outcome-note",
+        ),
                 dbc.Row(
                     [
                         dbc.Col(
@@ -325,7 +295,6 @@ tab_forests = dcc.Tabs(
                                             "padding": "2px 2px 2px 2px",
                                         },
                                     ),
-                                    infoForest2,
                                     html.Br(),
                                 ]
                             ),
@@ -398,45 +367,12 @@ tab_forests = dcc.Tabs(
                                     "width": "99%",
                                     "max-width": "calc(52vw)",
                                 },
-                                config={
-                                    "editable": True,
-                                    #  'showEditInChartStudio': True,
-                                    #  'plotlyServerURL': "https://chart-studio.plotly.com",
-                                    "showTips": True,
-                                    "edits": dict(
-                                        annotationPosition=True,
-                                        annotationTail=True,
-                                        annotationText=True,
-                                        axisTitleText=True,
-                                        colorbarPosition=True,
-                                        colorbarTitleText=True,
-                                        titleText=False,
-                                        legendPosition=True,
-                                        legendText=True,
-                                        shapePosition=True,
-                                    ),
-                                    "modeBarButtonsToRemove": [
-                                        "toggleSpikelines",
-                                        "pan2d",
-                                        "select2d",
-                                        "lasso2d",
-                                        "autoScale2d",
-                                        "hoverCompareCartesian",
-                                    ],
-                                    "toImageButtonOptions": {
-                                        "format": "png",
-                                        # one of png, svg,
-                                        "filename": "custom_image",
-                                        "scale": 2.5,
-                                        # Multiply title/legend/axis/canvas sizes by this factor
-                                    },
-                                    "displaylogo": False,
-                                },
+                                config=graph_config("forest_plot_two_outcomes", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': True, 'colorbarTitleText': True, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}),
                             )
                         ]
                     )
                 ),
-            ],
+            ]),
         ),
     ],
     colors={"border": "grey", "primary": "grey", "background": "white"},

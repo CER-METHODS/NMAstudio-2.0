@@ -89,6 +89,9 @@ STORAGE_SCHEMA = {
     "treat_fullname_filename_STORAGE": "strng",  # Uploaded filename for treatment full names
     "treat_instruction_STORAGE": "list",  # Treatment instructions data (list of records)
     "treat_instruction_filename_STORAGE": "strng",  # Uploaded filename for treatment instructions
+    # the choices of the last import (Setup, "Submit and setup analysis"): format, columns, outcomes, effect
+    # modifiers... used by "Import new data" (Results) to reopen Setup with them filled in
+    "import_settings_STORAGE": "dict",
 }
 
 EMPTY_STORAGE = {
@@ -121,6 +124,7 @@ EMPTY_STORAGE = {
     "treat_fullname_filename_STORAGE": "",  # Uploaded filename for treatment full names
     "treat_instruction_STORAGE": [],  # Treatment instructions data
     "treat_instruction_filename_STORAGE": "",  # Uploaded filename for treatment instructions
+    "import_settings_STORAGE": {},  # choices of the last import (see STORAGE_SCHEMA)
 }
 
 
@@ -194,6 +198,7 @@ def __empty_project():
         dcc.Store(id="treat_fullname_filename_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="treat_instruction_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="treat_instruction_filename_STORAGE", data=None, storage_type=SESSION_TYPE),
+        dcc.Store(id="import_settings_STORAGE", data=None, storage_type=SESSION_TYPE),
     ]
 
 

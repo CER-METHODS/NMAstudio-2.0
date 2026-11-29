@@ -15,57 +15,55 @@ from tools.functions_project_setup import __upload_cinema
 dash.register_page(__name__, path="/cinema", name="CINeMA")
 
 
-layout = html.Div(id="cinema-page", children=[
+layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children=[
                     dcc.Location(id="cinema_location", refresh=True),
-                    # CINeMA info header
+                    # CINeMA info header (same compact header as the setup page)
                     html.Div(
-                        dbc.Row(
-                            [
-                                dbc.Col(
-                                    html.Div([
-                                        html.Span(
-                                            "Some features in the NMAstudio require users to upload CINeMA reports for each outcome. Please go to the ",
-                                            style={"fontSize": "larger", 'color':'red'}
-                                        ),
-                                        html.A(
-                                            'CINeMA',
-                                            # html.Img(
-                                            #     src="/assets/logos/cinema_logo.png",
-                                            #     style={"height": "50px", "verticalAlign": "middle", "margin": "0 5px"}
-                                            # ),
-                                            href="https://cinema.ispm.unibe.ch/",
-                                            target="_blank",
-                                            title="Go to CINeMA application",
-                                            style={"color": "#3498db"},
-                                        ),
-                                        html.Span(
-                                            " application to evaluate the confidence in the results and obtain the reports",
-                                            style={"fontSize": "larger", 'color':'red'}
-                                        ),
-                                    ], style={"display": "flex", "alignItems": "center", "justifyContent": "center", "flexWrap": "wrap"}),
-                                    width=12
-                                ),
-                            ],
-                            style={"marginBottom": "20px", "padding": "15px", "backgroundColor": "#f8f9fa", "borderRadius": "8px"}
-                        ),
-                        style={"padding": "10px 20px", 'display': 'grid', 'justifyContent': 'center'}
-                    ),
-                    html.Div(dbc.Row(
                         [
-                            dbc.Col(id="cinema_file"),
-                            dbc.Col(
-                                html.Div(
-                                    html.Span(
-                                        "* If you want to include CINeMA certainty in evidence in the league tables and the knowledge translation tool for multiple outcomes, you must upload the CINeMA reporting files for the corresponding outcomes here.",
-                                        className="upload_instuspan",
-                                    )
+                            html.Div(
+                                [
+                                    html.Span("Confidence in evidence", className="ui-eyebrow"),
+                                    html.H2("CINeMA reports", className="ui-heading"),
+                                    html.P(
+                                        "Some features need a CINeMA report for each outcome. "
+                                        "Create the reports in CINeMA and upload them below.",
+                                        className="ui-intro",
+                                    ),
+                                ],
+                                className="ui-hero-text",
+                            ),
+                            html.Div(
+                                html.A(
+                                    "Open CINeMA ↗",
+                                    href="https://cinema.ispm.unibe.ch/",
+                                    target="_blank",
+                                    title="Go to CINeMA application",
+                                    className="ui-button",
                                 ),
-                                className="upload_instrucol",
+                                className="ui-hero-actions",
                             ),
                         ],
-                        className="upload_row",
-                    ),style={"display": "none", "justifyContent": "center"},
-                    id="cinema-file-upload")])
+                        className="ui-hero ui-hero-compact",
+                    ),
+                    html.Div(
+                        [
+                            html.Div(id="cinema_file", className="cinema-upload-list"),
+                            html.Div(
+                                [
+                                    html.Span("i", className="cinema-note-icon"),
+                                    html.Span(
+                                        "To include CINeMA confidence ratings in the league tables and the "
+                                        "knowledge translation tool for multiple outcomes, upload the CINeMA "
+                                        "report for each corresponding outcome here.",
+                                    ),
+                                ],
+                                className="cinema-note",
+                            ),
+                        ],
+                        style={"display": "none"},
+                        id="cinema-file-upload",
+                        className="cinema-upload-section",
+                    )])
 
 
 

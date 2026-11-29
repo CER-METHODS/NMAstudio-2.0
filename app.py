@@ -115,6 +115,14 @@ def get_new_layout():
                     dcc.Store(id="para-pairwise-data"),
                     dcc.Store(id="para-LT-data"),
                     dcc.Store(id="para-FA-data"),
+                    # "step finished" signals of the analysis chain (NMA -> pairwise -> league table -> funnel),
+                    # app-wide since the analysis runs from the Set up analysis page (pages/setup_analysis.py)
+                    dcc.Store(id="nma_done_RUN", storage_type="memory"),
+                    dcc.Store(id="pairwise_done_RUN", storage_type="memory"),
+                    dcc.Store(id="league_done_RUN", storage_type="memory"),
+                    # the outcomes of the two-outcome league table chosen in Setup (box 7), kept for the
+                    # analysis run on the next page
+                    dcc.Store(id="league_outcomes_RUN", storage_type="local"),
                 ],
                 style={"display": "none"},
             ),

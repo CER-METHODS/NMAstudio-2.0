@@ -77,25 +77,37 @@ def print_console_error():
 
 
 def _process_rob_column(df):
-    """Process rob column if it exists, otherwise create it with NaN values."""
+    """Risk of bias as numbers (l/m/h, low/medium/high or 1/2/3 -> 1/2/3): the general "rob" column and the
+    risk of bias of each outcome (rob_o1, rob_o2, ...). "rob" is created (empty) if missing."""
+    import re as _re
     if "rob" not in df.columns:
         df["rob"] = np.nan
-
-    # Convert to string for text processing
-    df["rob"] = df["rob"].astype("string")
-    df["rob"] = (
-        df["rob"]
-        .str.lower()
-        .str.strip()
-        .replace({"low": "l", "medium": "m", "high": "h"})
-        .replace({"l": 1, "m": 2, "h": 3})
-    )
-
-    # Convert to nullable integer type to avoid encoding issues with rpy2
-    # This ensures the column is consistently numeric after the string-to-int replacement
-    df["rob"] = pd.to_numeric(df["rob"], errors="coerce")
-
+    for col in [c for c in df.columns if c == "rob" or _re.fullmatch(r"rob_o\d+", str(c))]:
+        values = (
+            df[col].astype("string").str.lower().str.strip()
+            .replace({"low": "l", "medium": "m", "some concerns": "m", "high": "h"})
+            .replace({"l": 1, "m": 2, "h": 3})
+        )
+        # numeric type avoids encoding issues with rpy2
+        df[col] = pd.to_numeric(values, errors="coerce")
     return df
+
+
+def rob_column(df, outcome_idx):
+    """Name of the risk-of-bias column of an outcome (0-based): its own (rob_o<k>) when given in Setup,
+    otherwise the general "rob" column (older projects)."""
+    name = f"rob_o{int(outcome_idx or 0) + 1}"
+    if name in df.columns and df[name].notna().any():
+        return name
+    return "rob"
+
+
+def study_names(df):
+    """Study ID -> study name, when a study name column was chosen in Setup (empty dict otherwise)."""
+    if "study_name" not in df.columns or "studlab" not in df.columns:
+        return {}
+    sub = df[["studlab", "study_name"]].dropna().drop_duplicates("studlab")
+    return {str(a): str(b) for a, b in zip(sub["studlab"], sub["study_name"]) if str(b).strip()}
 
 
 def apply_r_func(func, df):
@@ -267,26 +279,32 @@ def id_generator(chars=string.ascii_uppercase + string.digits):
 
 ## --------------------------------MISC-------------------------------------------- ##
 def set_slider_marks(y_min, y_max, years):
+    """Marks of the publication year slider (Results, Data): a dot for every year with studies (the
+    handle snaps to these years); labels for the first and last year and for each decade in between
+    (only when not too close to the ends). Styles: .results-slider in assets/results.css."""
     if years is None:
         return None
-    return {
-        int(x): {
-            "label": str(x),
-            "style": {
-                "color": "black",
-                "font-size": "10px",
-                "opacity": 1 if x in (y_min, y_max) else 0,
-            },
-        }
-        for x in np.unique(years).astype("int")
-    }
+    ys = sorted({int(x) for x in np.unique(years) if pd.notna(x)})
+    if not ys:
+        return None
+    lo, hi = int(y_min), int(y_max)
+    span = max(hi - lo, 1)
+    step = 10 if span > 25 else 5 if span > 10 else 1
+    marks = {y: {"label": "", "style": {}} for y in ys}
+    for y in (lo, hi):
+        marks[y] = {"label": str(y), "style": {}}
+    for d in range((lo // step + 1) * step, hi, step):
+        # a labelled tick for each decade, kept away from the end labels
+        if abs(d - lo) >= span * 0.07 and abs(hi - d) >= span * 0.07:
+            marks.setdefault(d, {"label": "", "style": {}})["label"] = str(d)
+    return marks
 
 
 ## ----------------------------  NETWORK FUNCTION --------------------------------- ##
 CMAP = [
     "bisque",
     "gold",
-    "light blue",
+    "lightblue",  # one word: valid as a CSS colour and as a cytoscape class name
     "tomato",
     "orange",
     "olivedrab",
@@ -448,7 +466,8 @@ def get_network(df):
 
 def get_network_new(df, i):
     num_classes = None
-    df = df.dropna(subset=[f"TE{i + 1}", f"seTE{i + 1}"])
+    df = df.dropna(subset=[f"TE{i + 1}", f"seTE{i + 1}"]).copy()
+    df["rob"] = df[rob_column(df, i)]  # the risk of bias of this outcome
     # print(df.columns)
     treat1_class = "treat_class1"
     treat2_class = "treat_class2"
@@ -618,6 +637,12 @@ def get_network_new(df, i):
                 }
                 for target, size, cls, n2 in all_nodes_sized.values
             ]
+        # class name per node (same row order as the colours above), used for the class legend
+        name_col = "class_names" if "class_names" in all_nodes_class.columns else "class"
+        class_names = list(all_nodes_class[name_col])
+        for idx, node in enumerate(cy_nodes):
+            if idx < len(class_names):
+                node["data"]["class_name"] = str(class_names[idx])
     else:
         if has_rob_data:
             cy_nodes = [
@@ -1109,3 +1134,70 @@ def get_league_table_both(league_table_storage):
         # Legacy format - "both" is at index -1
         return league_table_storage[-1]
     return None
+
+
+def count_participants(net_data, outcome_idx):
+    """Number of participants for one outcome, used by the Results and NMA-KIT pages so they agree.
+
+    = sum of the sample size variable chosen in setup for this outcome: n1{k} / n2{k} are the arm 1 /
+    arm 2 sizes of outcome k (k = outcome_idx + 1). Each arm of each study is counted once (multi-arm
+    studies appear in several comparison rows). All studies with a sample size are included, also
+    those without an effect estimate for this outcome. Returns None when there are no sample sizes.
+    """
+    import pandas as pd
+
+    k = int(outcome_idx or 0) + 1
+    n1_col, n2_col = f"n1{k}", f"n2{k}"
+    if n1_col not in net_data.columns or n2_col not in net_data.columns:
+        return None
+    arms = pd.concat(
+        [
+            net_data[["studlab", "treat1", n1_col]].set_axis(["studlab", "treat", "n"], axis=1),
+            net_data[["studlab", "treat2", n2_col]].set_axis(["studlab", "treat", "n"], axis=1),
+        ]
+    )
+    arms["n"] = pd.to_numeric(arms["n"], errors="coerce")
+    arm_sizes = arms.dropna(subset=["n"]).groupby(["studlab", "treat"])["n"].max()
+    if not len(arm_sizes):
+        return None
+    return int(round(arm_sizes.sum()))
+
+
+def fit_header_widths(column_defs, char_px=8.8, extra_px=66, _top=True):
+    """NMA-KIT tables: every column starts at least as wide as its column name (names are not cut),
+    and users can still drag columns narrower or wider (small minimum width, all columns resizable).
+    The last column fills the remaining width of the table. Editable columns are also marked, so their
+    cells look editable. Works on nested column groups ("children"); multi-line names ("...\\n...") use
+    their longest line. extra_px covers the cell padding and the header icons."""
+    out = []
+    for col in column_defs or []:
+        col = dict(col)
+        if col.get("children"):
+            col["children"] = fit_header_widths(col["children"], char_px, extra_px, _top=False)
+        name = str(col.get("headerName") or col.get("field") or "")
+        longest = max((len(line) for line in name.split("\n")), default=0)
+        needed = int(round(longest * char_px + extra_px))
+        if col.get("editable") is True:
+            # editable cells look like fields (pencil, frame): .kt-editable-* in assets/kt.css
+            col["cellClass"] = (str(col.get("cellClass") or "") + " kt-editable-cell").strip()
+            col["headerClass"] = (str(col.get("headerClass") or "") + " kt-editable-header").strip()
+            needed += 18  # room for the pencil in the header
+        if not col.get("children"):
+            # starting width: the name fits (and any width / minimum width set for the column)
+            col["width"] = max(int(col.get("width") or 0), int(col.get("minWidth") or 0), needed)
+            col["minWidth"] = 60          # can be dragged narrower
+            col["flex"] = 0               # fixed starting width (no automatic stretching)
+            col["resizable"] = True
+        out.append(col)
+    if _top:
+        # the last column fills the rest of the table width
+        def last_leaf(cols):
+            if not cols:
+                return None
+            c = cols[-1]
+            return last_leaf(c["children"]) if c.get("children") else c
+        leaf = last_leaf(out)
+        if leaf is not None:
+            leaf["flex"] = 1
+            leaf["minWidth"] = leaf.get("width", 60)
+    return out

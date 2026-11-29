@@ -3,42 +3,48 @@ from dash import Input, Output, State, html, dcc
 
 
 def __info_modal(infoid, infotitle, infotxt, direction="right"):
+    """Info button ("i", same look as the notes on the setup page) that opens an explanation window.
+    Styles: .nma-help-button and .nma-help-modal in assets/theme.css.
+    Component ids (open-body-*, close-body-*, modal-body-*) are used by callbacks."""
     infomodal = html.Div(
         [
-            dbc.Button(
-                html.Img(
-                    src="/assets/icons/query.png",
-                    style={
-                        "display": "inline-block",
-                        "width": "16px",
-                        "margin-top": "0px",
-                        "border-radius": "0px",
-                    },
-                ),
+            html.Button(
+                "i",
                 id=f"open-body-{infoid}",
                 n_clicks=0,
-                className="icon-info-sign",
-                style={"display": "inline-block", "float": f"{direction}"},
+                className="nma-help-button",
+                title="More information",
             ),
             dbc.Modal(
                 [
-                    dbc.ModalHeader(infotitle),
+                    dbc.ModalHeader(
+                        html.Div(
+                            [
+                                html.Span("Help", className="ui-eyebrow"),
+                                html.H2(infotitle, className="nma-modal-title"),
+                            ]
+                        )
+                    ),
                     dbc.ModalBody(infotxt),
                     dbc.ModalFooter(
-                        dbc.Button(
+                        html.Button(
                             "Close",
                             id=f"close-body-{infoid}",
-                            className="ms-auto",
+                            className="ui-button",
                             n_clicks=0,
                         )
                     ),
                 ],
                 id=f"modal-body-{infoid}",
                 scrollable=True,
+                centered=True,
                 is_open=False,
+                modal_class_name="nma-modal nma-help-modal",
             ),
         ],
-        style={"display": "inline-flex"},
+        # no float: the button stays next to the item it explains (direction kept for compatibility)
+        className="nma-help",
+        style={"display": "inline-flex", "alignItems": "center", "verticalAlign": "middle"},
     )
     return infomodal
 

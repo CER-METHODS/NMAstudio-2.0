@@ -3,12 +3,12 @@ import dash_bootstrap_components as dbc
 from assets.Infos.info import __info_modal
 
 incons_info = html.P(
-    "Select interventions or comparisons in the network diagram "
-    "to filter the table of the side-splitting results accordingly. Comparisons in "
+    "Network graph: click comparisons (edges, hold Shift for several) to show only those comparisons in "
+    "the side-splitting table; click the white space of the graph to see all again. Comparisons in "
     "red are those with statistically significant inconsistency (p-value≤0.05) and "
-    "those in blue are those with 0.05≤p-value≤0.10",
+    "those in yellow are those with 0.05<p-value≤0.10 (the whole row is coloured).",
     className="infoModal",
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
 
-infoIncons = __info_modal("incons", "Information", incons_info)
+infoIncons = __info_modal("incons", "Consistency evaluation", incons_info)

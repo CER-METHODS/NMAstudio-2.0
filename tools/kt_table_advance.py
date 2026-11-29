@@ -221,7 +221,7 @@ getRowStyle = {
     "styleConditions": [
         {
             "condition": "params.data.RR === 'RR'",
-            "style": {"backgroundColor": "#faead7",'font-weight': 'bold'},
+            "style": {"backgroundColor": "#eef6f6",'font-weight': 'bold'},
         },
     ]
 }
@@ -239,11 +239,16 @@ grid = dag.AgGrid(
     detailCellRendererParams={
                 "detailGridOptions": {
                 # "columnDefs": detailColumnDefs,
-                "rowHeight": 80,
+                "rowHeight": 96,  # room for each forest plot and its axis
                 "rowDragManaged": True,
                 "rowDragMultiRow": True,
                 "rowDragEntireRow": True,
                 "rowSelection": "multiple",
+                "singleClickEdit": True,
+                # the scale is drawn in every forest-plot cell: the separate axis row (no intervention)
+                # is not shown
+                "isExternalFilterPresent": {"function": "true"},
+                "doesExternalFilterPass": {"function": "params.data && params.data.Treatment != null"},
                 'getRowStyle': getRowStyle,
                 "detailCellClass": "ag-details-grid",
                 },
@@ -271,7 +276,13 @@ grid = dag.AgGrid(
                     # "tooltipComponent": "CustomTooltip"
                     },
     columnSize="sizeToFit", 
-    dashGridOptions = {'suppressRowTransform': True,
+    dashGridOptions = {
+                       # clear loading message (styles: .kt-table-loading in assets/kt.css)
+                       "overlayLoadingTemplate": '<div class="kt-table-loading"><span class="kt-table-spinner"></span>'
+                                                 '<span><b>Preparing the NMA-KIT table…</b><br>'
+                                                 'This can take a few seconds.</span></div>',
+                       'suppressRowTransform': True,
+                       "singleClickEdit": True,  # one click on an editable cell starts typing
                        "rowHeight": 60,
                        "domLayout": "autoHeight",
                     #    "domLayout":'print',

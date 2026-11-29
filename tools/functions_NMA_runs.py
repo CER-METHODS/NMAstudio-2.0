@@ -153,7 +153,7 @@ def __modal_submit_checks_LT(
             LEAGUETABLE_OUTS = (
                 generate_league_table(data, outcome2=False)
                 if "TE2" not in data.columns
-                or dataselectors[1] not in ["MD", "SMD", "OR", "RR"]
+                or dataselectors[1] not in ["MD", "SMD", "OR", "RR", "HR"]
                 else generate_league_table(data, outcome2=True)
             )
 
@@ -162,6 +162,7 @@ def __modal_submit_checks_LT(
                 "SMD",
                 "OR",
                 "RR",
+                "HR",
             ]:
                 (
                     LEAGUETABLE_data,
@@ -270,8 +271,9 @@ def __modal_submit_checks_LT_new(
             outcome_idx1 = outcome_idx[0][0]
             outcome_idx2 = outcome_idx[0][1]
         else:
+            # "Skip" (or not two outcomes chosen): the first two outcomes (one outcome: no combined table)
             outcome_idx1 = 0
-            outcome_idx2 = 0
+            outcome_idx2 = 1 if int(num_outcome or 0) >= 2 else 0
 
         # Ensure outcome indices are plain integers (not numpy/pandas types)
         outcome_idx1 = int(outcome_idx1) if outcome_idx1 is not None else 0

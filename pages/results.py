@@ -1,7 +1,9 @@
 import dash_bootstrap_components as dbc
+from tools.ui_components import zoom_buttons, graph_config, empty_state, panel_action
 from dash import dcc
 from dash import html
 from dash import Input, Output, State, ALL, callback, ctx, exceptions
+from dash import clientside_callback
 from dash.exceptions import PreventUpdate
 from dash import ctx, no_update
 from assets.dropdowns_values import *
@@ -23,13 +25,11 @@ import os
 import numpy as np
 import pandas as pd
 
-# Define export_selection default
-export_selection = "as png"
 
 from assets.Tabs.tabtransitivity import tab_trstvty
 
 from assets.Tabs.tabforests import tab_forests
-from assets.Infos.graphInfo import infoGraph
+from assets.Infos.panelInfo import panel_info_button, panel_info_content, panel_info_modal
 
 from assets.Tabs.tableaguetable import tab_league, tab_league_both
 from assets.Tabs.tabfunnel import tab_funnel
@@ -51,6 +51,7 @@ from assets.storage import STORAGE, STORAGE_SCHEMA
 # from dash_extensions import Download
 from assets.Tabs.saveload_modal_button import saveload_modal
 import dash
+from tools.r_code import r_code_modal  # "See R code" window
 import time
 import itertools
 import json
@@ -116,9 +117,13 @@ OPTIONS_results = [
     {"label": "Consistency & Reporting bias", "value": 4},
 ]
 
+
+# labelled action button, shared with the NMA-KIT page
+__panel_action = panel_action
+
 layout = html.Div(
     id="result_page",
-    className="app__container",
+    className="app__container nma-modern nma-results",
     children=[
         # STORAGE moved to app.py global layout for proper localStorage persistence
         # Hidden location component for redirects when results are reset
@@ -126,38 +131,18 @@ layout = html.Div(
         # Placeholder shown when results are not ready
         html.Div(
             id="results_not_ready_placeholder",
+            className="nma-modern ui-empty-page",
             style={"display": "none"},
-            children=[
-                html.Div(
-                    [
-                        html.H3(
-                            "No Results Available",
-                            style={
-                                "text-align": "center",
-                                "color": "#5c7780",
-                                "margin-top": "100px",
-                            },
-                        ),
-                        html.P(
-                            "Please upload and process your data in the Setup page first.",
-                            style={
-                                "text-align": "center",
-                                "color": "#5c7780",
-                                "font-size": "16px",
-                            },
-                        ),
-                        html.Div(
-                            dbc.Button(
-                                "Go to Setup",
-                                href="/setup",
-                                color="primary",
-                                style={"margin-top": "20px"},
-                            ),
-                            style={"text-align": "center"},
-                        ),
-                    ]
-                )
-            ],
+            children=empty_state(
+                "Results",
+                "No results to show yet",
+                "This page shows the network meta-analysis results: network graph, forest plots, league tables, ranking, consistency and funnel plots. They appear once an analysis has been run.",
+                steps=[
+                    "Go to Setup and upload your dataset (or load the Psoriasis demo project).",
+                    "Complete the setup steps and click Run analysis.",
+                    "When the analysis has finished, come back to this page.",
+                ],
+            ),
         ),
         # Error alerts
         html.Div(dataupload_error, style={"vertical-align": "top"}),
@@ -166,377 +151,296 @@ layout = html.Div(
         html.Div(R_errors_pair, style={"vertical-align": "top"}),
         html.Div(R_errors_league, style={"vertical-align": "top"}),
         html.Div(R_errors_funnel, style={"vertical-align": "top"}),
-        # Project title row
-        dbc.Row(
-            [
-                html.Span(
-                    "",
-                    style={
-                        "justify-self": "center",
-                        "align-self": "center",
-                        "white-space": "pre",
-                        "font-size": "x-large",
-                        "color": "chocolate",
-                    },
-                ),
-                html.Span(
-                    "Title not provided",
-                    style={
-                        "justify-self": "center",
-                        "align-self": "center",
-                        "font-size": "x-large",
-                        "color": "#333",
-                    },
-                    id="link_title",
-                ),
-            ]
-        ),
-        # Protocol link row
-        dbc.Row(
-            [
-                html.Span(
-                    "Protocol link:   ",
-                    style={
-                        "justify-self": "center",
-                        "align-self": "center",
-                        "white-space": "pre",
-                        "font-size": "x-large",
-                        "color": "chocolate",
-                    },
-                ),
-                dcc.Link(
-                    children="Not provided",
-                    href="#",
-                    target="_blank",
-                    style={
-                        "justify-self": "center",
-                        "align-self": "center",
-                        "color": "#0FA0CE",
-                        "font-size": "x-large",
-                        "padding": "unset",
-                    },
-                    id="show_protocol_link",
-                ),
-            ]
-        ),
-        dbc.Row(id="warning_message"),
-        html.Br(),
-        # Results selector row
-        dbc.Row(
-            [
-                html.Span(
-                    "Select results to display:",
-                    style={
-                        "justify-self": "center",
-                        "align-self": "center",
-                        "font-size": "large",
-                        "font-weight": "bold",
-                    },
-                ),
-                dcc.Dropdown(
-                    placeholder="",
-                    options=OPTIONS_results,
-                    value=0,
-                    style={
-                        "display": "grid",
-                        "justify-items": "center",
-                        "place-self": "center",
-                        "font-size": "large",
-                        "width": "250px",
-                    },
-                    id="result_selected",
-                ),
+        # Project title, protocol link, warnings and results selector:
+        # shown only when results are available (toggled with main_page)
+        html.Div(
+            id="results_header_block",
+            style={"display": "none"},
+            children=[
                 html.Div(
-                        [
-                            html.Button(
-                                "Download settings of statistical analysis",
-                                id="statsettings",
-                                style={
-                                    "display": "inline-block", 
-                                    "padding": "1px",
-                                    'background-color': '#00ac9c',
-                                    'color': 'black',
-                                    'width': '120%'
-                                    },
-                            ),
-                            Download(id="download-statistic"),
-                        ], style={"display": "grid", "justify-content": "center"}
-                    )
+                    [
+                        html.Div(
+                            [
+                                html.Span("Results", className="ui-eyebrow"),
+                                html.H2("Title not provided", id="link_title", className="ui-heading"),
+                                html.P(
+                                    [
+                                        html.Span("Protocol: ", className="results-protocol-label"),
+                                        # html.A so the link can be switched off (no href) when no protocol is given
+                                        html.A(
+                                            children="Not provided",
+                                            target="_blank",
+                                            id="show_protocol_link",
+                                            className="results-protocol-link",
+                                        ),
+                                    ],
+                                    className="ui-intro",
+                                ),
+                            ],
+                            className="ui-hero-text",
+                        ),
+                        # Save / Load project (assets/Tabs/saveload_modal_button.py), as on the Setup page; and the
+                        # analysis page, to run a new analysis of the imported dataset (pages/setup_analysis.py)
+                        html.Div([
+                            # a full page load (as the header links): after an in-page switch from Results, Dash did
+                            # not start the analysis steps when the analysis window opened
+                            # back to the import with the dataset and choices filled in (pages/setup.py restore_import)
+                            html.A("Import new data", href="/setup?edit=1",
+                                   className="ui-button-secondary results-analysis-link",
+                                   title="Add outcomes, optional variables or effect modifiers to the imported "
+                                         "data, without starting from the beginning"),
+                            html.A("Setup new analysis", href="/setup-analysis",
+                                     className="ui-button-secondary results-analysis-link",
+                                     title="Run a new analysis of the imported dataset (no need to import it again)"),
+                            saveload_modal,
+                        ], className="ui-hero-actions"),
+                    ],
+                    className="ui-hero ui-hero-compact results-hero",
+                ),
+                # ---------- choose results + download options (own card) ----------
+                html.Div(
+                    [
+                        html.Div(
+                            [
+                                html.Div(
+                                    [
+                                        html.Div(
+                                            [
+                                                html.Label(
+                                                    "Choose which results to see",
+                                                    htmlFor="result_selected",
+                                                    className="results-choose-title",
+                                                ),
+                                                html.Span(
+                                                    "The boxes below show the section you pick here.",
+                                                    className="results-choose-hint",
+                                                ),
+                                            ]
+                                        ),
+                                    ],
+                                    className="results-choose-heading",
+                                ),
+                                dcc.Dropdown(
+                                    placeholder="Select results...",
+                                    options=OPTIONS_results,
+                                    value=0,
+                                    clearable=False,
+                                    searchable=False,
+                                    id="result_selected",
+                                    className="ui-dropdown results-select",
+                                ),
+                            ],
+                            className="results-choose",
+                        ),
+                        html.Div(
+                            [
+                                html.Span("Downloads", className="results-downloads-title"),
+                                        html.Div(
+                                            [
+                                                html.Span("File types", className="results-select-label"),
+                                                html.Label(
+                                                    [
+                                                        html.Span("Figures", className="results-format-label"),
+                                                        dcc.Dropdown(
+                                                            id="download-figure-format",
+                                                            options=[
+                                                                {"label": "PNG", "value": "png"},
+                                                                {"label": "SVG", "value": "svg"},
+                                                                {"label": "JPEG", "value": "jpeg"},
+                                                            ],
+                                                            value="png",
+                                                            clearable=False,
+                                                            searchable=False,
+                                                            persistence=True,
+                                                            persistence_type="local",
+                                                            className="ui-dropdown results-format-select",
+                                                        ),
+                                                    ],
+                                                    className="results-format-field",
+                                                ),
+                                                html.Label(
+                                                    [
+                                                        html.Span("Tables", className="results-format-label"),
+                                                        dcc.Dropdown(
+                                                            id="download-table-format",
+                                                            options=[
+                                                                {"label": "CSV", "value": "csv"},
+                                                                {"label": "Excel", "value": "xlsx"},
+                                                            ],
+                                                            value="csv",
+                                                            clearable=False,
+                                                            searchable=False,
+                                                            persistence=True,
+                                                            persistence_type="local",
+                                                            className="ui-dropdown results-format-select",
+                                                        ),
+                                                    ],
+                                                    className="results-format-field",
+                                                ),
+                                            ],
+                                            className="results-format-row",
+                                            title="File types used by all Download buttons on this page",
+                                        ),
+                                        html.Button(
+                                            "See R code",
+                                            id="statsettings",
+                                            className="ui-button-secondary",
+                                            title="See the exact R code that was run for this analysis",
+                                        ),
+                                        r_code_modal(),  # tools/r_code.py
+                            ],
+                            className="results-downloads",
+                        ),
+                    ],
+                    className="ui-card results-controls",
+                ),
+                dbc.Row(id="warning_message", className="results-warning"),
+                # no potential effect modifiers chosen in Setup: transitivity cannot be evaluated
+                html.Div(id="results_em_warning"),
             ],
-            style={
-                "display": "grid",
-                "width": "1050px",
-                "justify-self": "center",
-                "grid-template-columns": "0.3fr 0.2fr 0.5fr",
-            },
         ),
-        html.Br(),
-        # Statistics settings download button
-        # html.Div(
-        #     [
-        #         html.Button(
-        #             "Download settings of statistical analysis",
-        #             id="statsettings",
-        #             style={"display": "inline-block", "padding": "1px"},
-        #         ),
-        #         Download(id="download-statistic"),
-        #     ]
-        # ),
-        html.Br(),
-        html.Br(),
-        # Horizontal divider
-        html.Hr(
-            style={
-                "size": "50",
-                "borderColor": "orange",
-                "borderHeight": "10vh",
-                "width": "100%",
-                "border-top": "3px solid #E1E1E1",
-            }
-        ),
-        html.Br(),
-        html.Br(),
+        # output target for the clientside network refit callback (see below)
+        dcc.Store(id="network_refit_RUN", storage_type="memory"),
+        # one info window shared by the three boxes (see open_panel_info below)
+        panel_info_modal,
         html.Div(
             id="main_page",
             ### LEFT HALF OF THE PAGE
             children=[
                 html.Div(  # NMA Graph
                     [
+                        panel_info_button("network"),
+                        # ---- network toolbar ----
+                        # pop-up windows opened from this panel (not visible in the toolbar itself)
+                        html.Div(
+                            [modal, modal_edges, modal_data_table,
+                             html.Div(modal_league_table, id="modal_league_div"), modal_network],
+                            className="network-toolbar-modals",
+                        ),
                         html.Div(
                             [
-                                dbc.Row(
+                                html.Div(
                                     [
-                                        html.Div(
-                                            Dropdown_graphlayout,
-                                            style={
-                                                "font-size": "15px",
-                                            },
-                                        ),
-                                        html.Div(
-                                            modal,
-                                            style={
-                                                "display": "inline-block",
-                                                "font-size": "15px",
-                                            },
-                                        ),
-                                        html.Div(
-                                            modal_edges,
-                                            style={
-                                                "display": "inline-block",
-                                                "font-size": "15px",
-                                            },
-                                        ),
-                                        #     html.Div(modal_data, style={'display': 'inline-block', 'font-size': '11px'}),
-                                        # modal_checks removed - only needed on setup page for data analysis progress
-                                        html.Div(
-                                            modal_data_table,
-                                            style={
-                                                "display": "inline-block",
-                                                "font-size": "15px",
-                                            },
-                                        ),
-                                        html.Div(
-                                            modal_league_table,
-                                            id="modal_league_div",
-                                            style={
-                                                "display": "inline-block",
-                                                "font-size": "15px",
-                                            },
-                                        ),
-                                        html.Div(
-                                            modal_network,
-                                            style={
-                                                "display": "inline-block",
-                                                "font-size": "15px",
-                                            },
-                                        ),
-                                        html.A(
-                                            html.Img(
-                                                src="/assets/icons/NETD.png",
-                                                style={"width": "50px"},
-                                            ),
-                                            id="btn-get-png",
-                                            style={"display": "inline-block"},
-                                        ),
-                                        dbc.Tooltip(
-                                            "save graph",
-                                            style={
-                                                "color": "black",
-                                                "font-size": 9,
-                                                "margin-left": "10px",
-                                                "letter-spacing": "0.3rem",
-                                            },
-                                            placement="top",
-                                            target="btn-get-png",
-                                        ),
-                                        html.A(
-                                            html.Img(
-                                                src="/assets/icons/expand.png",
-                                                style={
-                                                    "width": "40px",
-                                                    "margin-top": "4px",
-                                                    "padding-left": "-5px",
-                                                    "padding-right": "15px",
-                                                    "margin-bottom": "2px",
-                                                    "border-radius": "1px",
-                                                },
-                                            ),
-                                            id="network-expand",
-                                            style={"margin-left": "10px"},
-                                        ),
-                                        dbc.Tooltip(
-                                            "expand plot",
-                                            style={
-                                                "color": "black",
-                                                "font-size": 9,
-                                                "margin-left": "10px",
-                                                "letter-spacing": "0.3rem",
-                                            },
-                                            placement="top",
-                                            target="network-expand",
-                                        ),
-                                        html.A(
-                                            html.Img(
-                                                src="/assets/icons/zoomout.png",
-                                                style={
-                                                    "width": "40px",
-                                                    "margin-top": "4px",
-                                                    "padding-left": "-5px",
-                                                    "padding-right": "15px",
-                                                    "margin-bottom": "2px",
-                                                    "border-radius": "1px",
-                                                },
-                                            ),
-                                            id="network-zoomout",
-                                            style={"margin-left": "10px"},
-                                        ),
-                                        dbc.Tooltip(
-                                            "zoomout plot",
-                                            style={
-                                                "color": "black",
-                                                "font-size": 9,
-                                                "margin-left": "10px",
-                                                "letter-spacing": "0.3rem",
-                                            },
-                                            placement="top",
-                                            target="network-zoomout",
-                                        ),
-                                        dbc.Col(
+                                        Dropdown_graphlayout,
+                                        html.Button(
                                             [
-                                                html.H4(
-                                                    "Font size:",
-                                                    style={
-                                                        "font-size": "15px",
-                                                        #     'margin-left':'60px',
-                                                        "font-family": "system-ui",
-                                                        "width": "90px",
-                                                    },
+                                                html.Span(
+                                                    [html.I(), html.I(), html.I()],
+                                                    className="results-summary-icon",
                                                 ),
-                                                dcc.Input(
-                                                    id="label_size_input",
-                                                    type="text",
-                                                    name="Font size",
-                                                    style={
-                                                        "background-color": "white",
-                                                        #      'margin-left':'60px',
-                                                        "font-size": "10.5px",
-                                                        "color": "gray",
-                                                        "margin-top": "-6px",
-                                                        "width": "70px",
-                                                    },
-                                                    placeholder="e.g. 30px",
-                                                ),
-                                            ],
-                                            style={
-                                                "padding-bottom": "7px",
-                                            },
-                                        ),
-                                        dbc.Col(
-                                            [
-                                                html.H4(
-                                                    "Search an Intervention:",
-                                                    style={
-                                                        "font-size": "15px",
-                                                        #      'margin-left':'150px',
-                                                        "font-family": "system-ui",
-                                                        "width": "90px",
-                                                        #      'margin-top':'-62px'
-                                                    },
-                                                ),
-                                                dcc.Input(
-                                                    id="treat_name_input",
-                                                    type="text",
-                                                    name="Font size",
-                                                    style={
-                                                        "background-color": "white",
-                                                        #      'margin-left':'150px',
-                                                        "font-size": "10.5px",
-                                                        "color": "gray",
-                                                        "margin-top": "-6px",
-                                                        "width": "70px",
-                                                    },
-                                                    placeholder="e.g. PBO",
-                                                ),
-                                            ],
-                                            style={
-                                                "padding-bottom": "7px",
-                                            },
-                                        ),
-                                        html.Div(
-                                            [
-                                                html.A(
-                                                    html.Img(
-                                                        src="/assets/icons/list.png",
-                                                        style={
-                                                            "width": "30px",
-                                                            "float": "right",
-                                                            "margin-top": "-2px",
-                                                        },
-                                                    ),
-                                                    id="img_icon",
-                                                ),
-                                                # dbc.Toast([html.P("This is the content of the toast", className="mb-0")],
-                                                #           id="simple-toast",header="This is the header",
-                                                #           icon="primary",
-                                                #           dismissable=True,
-                                                #           is_open=True,style={"position": "fixed", "top": 66, "right": 10, "width": 350},),
+                                                "Network summary",
                                             ],
                                             id="info_icon",
+                                            n_clicks=0,
+                                            className="ui-button results-summary-button",
+                                            title="Numbers of participants, studies, interventions and comparisons",
                                         ),
-                                        html.Div(
-                                            modal_info,
-                                            style={
-                                                "display": "inline-block",
-                                                "font-size": "11px",
-                                            },
+                                        modal_info,
+                                    ],
+                                    className="network-toolbar-group",
+                                ),
+                                html.Div(
+                                    [
+                                        __panel_action("/assets/icons/expand.png", "Expand window", "network-expand"),
+                                        dbc.Tooltip(
+                                                "Show the network graph across the full width", placement="top", target="network-expand"),
+                                        __panel_action("/assets/icons/zoomout.png", "Reduce window", "network-zoomout"),
+                                        dbc.Tooltip(
+                                                "Back to the normal size of the network graph", placement="top", target="network-zoomout"),
+                                        __panel_action("/assets/icons/download.png", "Download", "btn-get-png"),
+                                        dbc.Tooltip(
+                                                "Download the network graph (file type: Download as → Figures)", placement="top", target="btn-get-png"),
+                                        zoom_buttons("#cytoscape"),
+                                        html.Button(
+                                            [html.Span("↺", className="network-reset-icon"), "Reset graph"],
+                                            id="network-reset",
+                                            n_clicks=0,
+                                            className="ui-button-secondary network-reset-button",
+                                            title="Back to the default network graph",
                                         ),
-                                        infoGraph,
-                                    ]
+                                    ],
+                                    className="network-toolbar-icons",
                                 ),
                             ],
-                            style={"margin-left": "-20px"},
+                            className="network-toolbar",
+                        ),
+                        html.Div(
+                            [
+                                html.Label(
+                                    [
+                                        html.Span("Font size", className="network-field-label"),
+                                        dcc.Input(
+                                            id="label_size_input",
+                                            type="text",
+                                            name="Font size",
+                                            placeholder="e.g. 30px",
+                                            className="network-field-input",
+                                        ),
+                                    ],
+                                    className="network-field",
+                                ),
+                                html.Label(
+                                    [
+                                        html.Span("Node & edge size", className="network-field-label"),
+                                        # overall scale of nodes and edges (applied in the stylesheet)
+                                        dcc.Dropdown(
+                                            id="size_scale_input",
+                                            options=[{"label": f"{p}%", "value": p / 100} for p in (50, 60, 70, 80, 90, 100, 125, 150, 200)],
+                                            value=1,
+                                            clearable=False,
+                                            searchable=False,
+                                            className="ui-dropdown network-scale-select",
+                                        ),
+                                    ],
+                                    className="network-field",
+                                ),
+                                html.Label(
+                                    [
+                                        html.Span("Search an intervention", className="network-field-label"),
+                                        dcc.Input(
+                                            id="treat_name_input",
+                                            type="text",
+                                            name="Search an intervention",
+                                            placeholder="e.g. PBO",
+                                            className="network-field-input",
+                                        ),
+                                    ],
+                                    className="network-field",
+                                ),
+                            ],
+                            className="network-toolbar-fields",
+                        ),
+                        html.P(
+                            [
+                                html.Span("Tip", className="results-network-hint-tag"),
+                                "Hold ",
+                                html.Kbd("Shift"),
+                                " and click to select multiple network nodes/edges, and click anywhere in the white space of the graph frame to deselect all nodes/edges",
+                            ],
+                            className="results-network-hint",
                         ),
                         cyto.Cytoscape(
                             id="cytoscape",
                             responsive=False,
                             autoRefreshLayout=True,
-                            minZoom=0.6,
-                            maxZoom=1.2,
+                            minZoom=0.2, maxZoom=3,  # room to zoom both ways (wheel step: assets/results_network.js)
+
                             elements=[],
                             style={
                                 "height": "70vh",
                                 "width": "100%",
                                 "margin-top": "10px",
-                                "margin-left": "-10px",
-                                "margin-right": "-10px",
                                 "z-index": "999",
-                                "padding-left": "-10px",
-                                "border-right": "3px solid rgb(165 74 97)",
                                 # 'max-width': 'calc(52vw)',
                             },
                             layout={"name": "grid", "animate": False, "fit": True},
                             stylesheet=get_stylesheet(),
                         ),
+                        # info on the clicked edge/node (e.g. "GUSEL vs SECU: 1 study")
+                        html.Div(id="cytoscape-mouseTapEdgeData-output", className="results-network-selection"),
+                        # legend for "Grouping by class" (filled by update_class_legend)
+                        html.Div(id="network-class-legend", className="results-class-legend",
+                                 style={"display": "none"}),
                     ],
                     className="one-half column",
                     id="one-half-1",
@@ -546,28 +450,15 @@ layout = html.Div(
                     id="one-half-2",
                     className="one-half-2 column",
                     children=[
+                        panel_info_button("upper"),
                         html.Div(  # Information box
                             [
                                 html.Div(
                                     dbc.Col(
                                         [
-                                            html.A(
-                                                html.Img(
-                                                    src="/assets/icons/expand.png",
-                                                    style={
-                                                        "width": "34px",
-                                                        "margin-top": "15px",
-                                                        "border-radius": "1px",
-                                                    },
-                                                ),
-                                                id="data-expand",
-                                                style={
-                                                    "display": "inline-block",
-                                                    "margin-left": "10px",
-                                                },
-                                            ),
+                                            __panel_action("/assets/icons/expand.png", "Expand window", "data-expand", style={"display": "inline-block"}),
                                             dbc.Tooltip(
-                                                "expand window",
+                                                "Show this box across the full width",
                                                 style={
                                                     "color": "black",
                                                     "font-size": 9,
@@ -577,23 +468,21 @@ layout = html.Div(
                                                 placement="right",
                                                 target="data-expand",
                                             ),
-                                            html.A(
-                                                html.Img(
-                                                    src="/assets/icons/zoomout.png",
-                                                    style={
-                                                        "width": "34px",
-                                                        "margin-top": "15px",
-                                                        "border-radius": "1px",
-                                                    },
-                                                ),
-                                                id="data-zoomout",
-                                                style={
-                                                    "display": "none",
-                                                    "margin-left": "10px",
-                                                },
+                                            __panel_action("/assets/icons/zoomout.png", "Reduce window", "data-zoomout", style={"display": "none"}),
+                                            __panel_action("/assets/icons/download.png", "Download", "upper-download"),
+                                            zoom_buttons("box"),  # shown when the box shows a graph
+                                            # league tables: upload the CINeMA report (CINeMA page), next to Download
+                                            dcc.Link(
+                                                html.Span([html.Span("↑", className="panel-action-glyph"),
+                                                           html.Span("Upload CINeMA report")], className="panel-action-inner"),
+                                                href="/cinema", id="league-cinema-upload", className="panel-action panel-action-upload",
+                                                style={"display": "none"},  # shown for the league tables (show_league_cinema_upload)
                                             ),
                                             dbc.Tooltip(
-                                                "Zoom out window",
+                                                "Download what this box shows: graphs as images, tables as files",
+                                                placement="top", target="upper-download"),
+                                            dbc.Tooltip(
+                                                "Back to the normal size of this box",
                                                 style={
                                                     "color": "black",
                                                     "font-size": 9,
@@ -606,27 +495,6 @@ layout = html.Div(
                                         ],
                                         style={"display": "inline-block"},
                                     ),
-                                ),
-                                html.Div(
-                                    [
-                                        dbc.Row(
-                                            [
-                                                html.H6(
-                                                    "CLICK + SHIFT to select multiple network items",
-                                                    className="box__title2",
-                                                ),
-                                            ]
-                                        ),
-                                    ]
-                                ),
-                                html.Div(
-                                    [
-                                        html.P(
-                                            id="cytoscape-mouseTapEdgeData-output",
-                                            style={"margin-top": "-20px"},
-                                            className="info_box",
-                                        )
-                                    ],
                                 ),
                             ],
                             className="info__container",
@@ -791,7 +659,7 @@ layout = html.Div(
                                                 "background-color": "#f5c198",
                                                 "align-items": "center",
                                             },
-                                            label="Forest plots",
+                                            label="Forest plots of network estimates",
                                             children=html.Div(
                                                 className="control-tab",
                                                 children=[tab_forests],
@@ -818,7 +686,7 @@ layout = html.Div(
                                                 "background-color": "#f5c198",
                                                 "align-items": "center",
                                             },
-                                            label="League Tables",
+                                            label="League Table with network and direct estimates (one outcome)",
                                             children=html.Div(
                                                 className="control-tab",
                                                 children=[tab_league],
@@ -849,7 +717,7 @@ layout = html.Div(
                                                 "background-color": "#f5c198",
                                                 "align-items": "center",
                                             },
-                                            label="Consistency checks",
+                                            label="Consistency evaluation",
                                             children=html.Div(
                                                 className="control-tab",
                                                 children=[tab_consistency()],
@@ -899,26 +767,16 @@ layout = html.Div(
                     id="one-half-3",
                     className="one-half-3 column",
                     children=[
+                        panel_info_button("lower"),
                         html.Div(
                             id="all-control-tabs2",
                             style={"background-color": "white"},
                             children=[
                                 dbc.Col(
                                     [
-                                        html.A(
-                                            html.Img(
-                                                src="/assets/icons/expand.png",
-                                                style={
-                                                    "width": "34px",
-                                                    "margin-top": "15px",
-                                                    "border-radius": "1px",
-                                                },
-                                            ),
-                                            id="data-expand1",
-                                            style={"display": "none"},
-                                        ),
+                                        __panel_action("/assets/icons/expand.png", "Expand window", "data-expand1", style={"display": "none"}),
                                         dbc.Tooltip(
-                                            "expand window",
+                                                "Show this box across the full width",
                                             style={
                                                 "color": "black",
                                                 "font-size": 9,
@@ -928,20 +786,21 @@ layout = html.Div(
                                             placement="right",
                                             target="data-expand1",
                                         ),
-                                        html.A(
-                                            html.Img(
-                                                src="/assets/icons/zoomout.png",
-                                                style={
-                                                    "width": "34px",
-                                                    "margin-top": "15px",
-                                                    "border-radius": "1px",
-                                                },
+                                        __panel_action("/assets/icons/zoomout.png", "Reduce window", "data-zoomout1", style={"display": "inline-block"}),
+                                        __panel_action("/assets/icons/download.png", "Download", "lower-download"),
+                                        zoom_buttons("box"),  # shown when the box shows a graph
+                                        # league table of two outcomes: upload the CINeMA reports (CINeMA page)
+                                        dcc.Link(
+                                                html.Span([html.Span("↑", className="panel-action-glyph"),
+                                                           html.Span("Upload CINeMA report")], className="panel-action-inner"),
+                                                href="/cinema", id="league-cinema-upload-both", className="panel-action panel-action-upload",
+                                                style={"display": "none"},  # shown for the league tables (show_league_cinema_upload)
                                             ),
-                                            id="data-zoomout1",
-                                            style={"display": "inline-block"},
-                                        ),
                                         dbc.Tooltip(
-                                            "Zoom out window",
+                                            "Download what this box shows: graphs as images, tables as files",
+                                            placement="top", target="lower-download"),
+                                        dbc.Tooltip(
+                                                "Make this box smaller, next to the network graph",
                                             style={
                                                 "color": "black",
                                                 "font-size": 9,
@@ -1019,39 +878,7 @@ layout = html.Div(
                                                                     # 'margin-top': '-2.5%',
                                                                     # 'max-width': 'calc(52vw)'
                                                                 },
-                                                                config={
-                                                                    "editable": True,
-                                                                    #  'showEditInChartStudio': True,
-                                                                    #  'plotlyServerURL': "https://chart-studio.plotly.com",
-                                                                    "edits": dict(
-                                                                        annotationPosition=True,
-                                                                        annotationTail=True,
-                                                                        annotationText=True,
-                                                                        axisTitleText=False,
-                                                                        colorbarPosition=False,
-                                                                        colorbarTitleText=False,
-                                                                        titleText=False,
-                                                                        legendPosition=True,
-                                                                        legendText=True,
-                                                                        shapePosition=True,
-                                                                    ),
-                                                                    "modeBarButtonsToRemove": [
-                                                                        "toggleSpikelines",
-                                                                        "pan2d",
-                                                                        "select2d",
-                                                                        "lasso2d",
-                                                                        "autoScale2d",
-                                                                        "hoverCompareCartesian",
-                                                                    ],
-                                                                    "toImageButtonOptions": {
-                                                                        "format": "png",
-                                                                        # one of png, svg,
-                                                                        "filename": "custom_image",
-                                                                        "scale": 3.5,
-                                                                        # Multiply title/legend/axis/canvas sizes by this factor
-                                                                    },
-                                                                    "displaylogo": False,
-                                                                },
+                                                                config=graph_config("pairwise_forest_plot", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': False, 'colorbarTitleText': False, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}),
                                                             )
                                                         ],
                                                         style={
@@ -1079,7 +906,7 @@ layout = html.Div(
                                                 "background-color": "#f5c198",
                                                 "align-items": "center",
                                             },
-                                            label="League Tables for two outcomes",
+                                            label="League Tables for two outcomes (network estimates only)",
                                             children=html.Div(
                                                 className="control-tab",
                                                 children=[tab_league_both],
@@ -1106,7 +933,7 @@ layout = html.Div(
                                                 "background-color": "#f5c198",
                                                 "align-items": "center",
                                             },
-                                            label="Transitivity checks",
+                                            label="Transitivity assessment",
                                             children=html.Div(
                                                 className="control-tab",
                                                 children=[tab_trstvty],
@@ -1162,6 +989,7 @@ layout = html.Div(
     [
         Output("results_not_ready_placeholder", "style"),
         Output("main_page", "style"),
+        Output("results_header_block", "style"),
     ],
     Input("results_ready_STORAGE", "data"),
     prevent_initial_call=False,
@@ -1173,42 +1001,15 @@ def toggle_results_page_visibility(results_ready):
     When results are ready, show the actual results page content.
     """
     if results_ready:
-        # Results are ready - hide placeholder, show main page
-        return {"display": "none"}, {"display": "block"}
+        # Results are ready - hide placeholder, show main page and its header rows
+        return {"display": "none"}, {"display": "block"}, {"display": "block"}
     else:
-        # Results not ready - show placeholder, hide main page
-        return {"display": "block"}, {"display": "none"}
+        # Results not ready - show only the placeholder message
+        return {"display": "block"}, {"display": "none"}, {"display": "none"}
 
 
-@callback(
-    Output("results_page_location", "pathname"),
-    [
-        Input("results_page_location", "pathname"),  # Only trigger on page navigation
-    ],
-    [
-        State("results_ready_STORAGE", "data"),  # Check state, don't trigger on change
-    ],
-    prevent_initial_call=False,  # IMPORTANT: Must run on initial page load
-)
-def redirect_on_reset(current_path, results_ready):
-    """
-    Redirect to setup page when trying to access results but they're not available.
-    This ensures users can't access results page by directly navigating to /results
-    before processing data.
-
-    Triggers ONLY when:
-    1. Initial page load (prevent_initial_call=False)
-    2. When pathname changes (navigation to results page)
-
-    Does NOT trigger when results_ready_STORAGE changes (it's a State, not Input)
-    """
-    # If results are not ready and we're trying to access the results page, redirect to setup
-    if not results_ready and current_path == "/results":
-        print(
-            f"[DEBUG] Redirecting from /results to /setup (results_ready={results_ready})"
-        )
-        return "/setup"
-    return no_update
+# (Removed: redirect_on_reset used to redirect to /setup when no results were available.
+#  The page now shows an explanatory message instead - see the not-ready placeholder.)
 
 
 ### -------------------------- PROTOCOL LINK AND PROJECT TITLE  ------------------------------- ###
@@ -1232,7 +1033,8 @@ def update_protocol_link_display(protocol_link):
         # Truncate display text if too long
         display_text = link if len(link) <= 60 else link[:57] + "..."
         return link, display_text
-    return "#", "Not provided"
+    # no protocol: plain text, not a link
+    return None, "Not provided"
 
 
 @callback(
@@ -1247,7 +1049,7 @@ def update_project_title_display(project_title):
     """
     if project_title and isinstance(project_title, str) and project_title.strip():
         return project_title.strip()
-    return "Not provided"
+    return "Title not provided"
 
 
 ### -------------------------- ALL CYTOSCAPE CALLBACKS  ------------------------------- ###
@@ -1404,6 +1206,7 @@ def update_cytoscape_layout(layout):
         Input("treat_name_input", "value"),
         Input("dd_nds", "children"),
         Input("dd_egs", "children"),
+        Input("size_scale_input", "value"),
     ],
     prevent_initial_call=True,
     suppress_callback_exceptions=True,
@@ -1421,6 +1224,7 @@ def generate_stylesheet(
     treat_name,
     dd_nds,
     dd_egs,
+    size_scale,
 ):
     stylesheet, stylesheet_modal, _ = __generate_stylesheet(
         node,
@@ -1438,36 +1242,29 @@ def generate_stylesheet(
         None,  # dwld_button - not used anymore
         None,  # dwld_button2 - not used anymore
         False,  # net_download_activation - not used anymore
+        size_scale=size_scale,
     )
     return stylesheet, stylesheet_modal
 
 
-### ----- save network plot as png ------ ###
+### ----- save network plot (format: "Download as" > Figures) ------ ###
 @callback(
     [Output("cytoscape", "generateImage"), Output("modal-cytoscape", "generateImage")],
     [Input("btn-get-png", "n_clicks"), Input("btn-get-png-modal", "n_clicks")],
-    State("exp-options", "children"),
+    State("download-figure-format", "value"),
     prevent_initial_call=True,
 )
-def get_image(btn_clicks, btn_modal_clicks, export):
-    """Download network graph image only when button is clicked"""
-    # Only download if a button was actually clicked
-    if not btn_clicks and not btn_modal_clicks:
+def get_image(btn_clicks, btn_modal_clicks, figure_format):
+    """Download the network graph in the figure format chosen under "Download as"."""
+    trig = ctx.triggered_id
+    if not ctx.triggered or not ctx.triggered[0]["value"]:
         return no_update, no_update
-
-    return {
-        "type": "jpeg"
-        if export_selection == "as jpeg"
-        else ("png" if export_selection == "as png" else "svg"),
-        "action": "download",
-        "options": {"scale": 3},
-    }, {
-        "type": "jpeg"
-        if export_selection == "as jpeg"
-        else ("png" if export_selection == "as png" else "svg"),
-        "action": "download",
-        "options": {"scale": 3},
-    }
+    fmt = {"svg": "svg", "jpeg": "jpg"}.get(figure_format, "png")
+    image = {"type": fmt, "action": "download", "options": {"scale": 3, "bg": "#ffffff"}, "filename": "network"}  # white background
+    # only the visible graph (main page or expanded window) downloads
+    if trig == "btn-get-png-modal":
+        return no_update, image
+    return image, no_update
 
 
 # ## ----- Update layout with slider ------ ###
@@ -1571,8 +1368,8 @@ def update_layout_year_slider(net_data, slider_year, out_fun):
 def TapNodeData_info(data):
     if data:
         return "Reference treatment: ", data[0]["label"]
-    else:
-        return "Click on a node to choose reference"
+    # nothing selected: the forest plot itself shows what to do
+    return ""
 
 
 ### ----- update node info on bidim forest plot  ------ ###
@@ -1584,8 +1381,8 @@ def TapNodeData_info(data):
 def TapNodeData_info_bidim(data):
     if data:
         return "Reference treatment selected: ", data[0]["label"]
-    else:
-        return "Click on a node to choose reference"
+    # nothing selected: the forest plot itself shows what to do
+    return ""
 
 
 ### ----- update edge information on pairwise plot ------ ###
@@ -1602,7 +1399,7 @@ def TapNodeData_info_bidim(data):
 @callback(
     Output("cytoscape-mouseTapEdgeData-output", "children"),
     [Input("cytoscape", "selectedEdgeData")],
-    prevent_initial_call=True,
+    prevent_initial_call=False,  # show the hint from the start
 )
 def TapEdgeData(edge):
     if edge:
@@ -1612,7 +1409,10 @@ def TapEdgeData(edge):
             f"{edge[0]['source'].upper()} vs {edge[0]['target'].upper()}: {studies_str}"
         )
     else:
-        return "Click on an edge to get information."
+        return html.Span(
+            "Click on an edge to see the number of studies in this comparison",
+            className="results-network-selection-hint",
+        )
 
 
 ### ----- display forest plot on node click ------ ###
@@ -1829,7 +1629,8 @@ def update_league_table(
     Reads from league_table_data_STORAGE and renders the league table.
     Supports CINeMA coloring when toggle_cinema is True and CINeMA data is available.
     """
-    from tools.functions_build_league_data_table import build_league_table
+    from tools.functions_build_league_data_table import (
+        build_league_table, _lt_colors, _lt_legend_colour, _lt_legend, LT_CELL_BG, LT_INK, LT_HEAD_BG, LT_DIAG_BG, LT_DIAG_INK)
     from assets.COLORS import (
         CINEMA_g,
         CINEMA_y,
@@ -1877,7 +1678,12 @@ def update_league_table(
 
         # Add Treatment column by resetting index (matching main version behavior)
         leaguetable = leaguetable.reset_index().rename(columns={"index": "Treatment"})
+        # no dots for missing values: empty cells
+        leaguetable = leaguetable.replace(to_replace=r"^\s*\.\s*$", value="", regex=True)
 
+        # the risk of bias of this outcome (its own column when given in Setup)
+        from tools.utils import rob_column
+        net_data_df["rob"] = net_data_df[rob_column(net_data_df, outcome_idx)]
         # Get ROB data from net_data (only if ROB column exists and has non-NaN values)
         if "rob" in net_data_df.columns and not net_data_df["rob"].isna().all():
             net_data_df["rob"] = net_data_df["rob"].replace("__none__", "")
@@ -1991,38 +1797,7 @@ def update_league_table(
         ranges = ranges + 1 if not toggle_cinema else ranges
 
         # Create legend
-        legend_height = "4px"
-        legend = [
-            html.Div(
-                style={"display": "inline-block", "width": "100px"},
-                children=[
-                    html.Div(),
-                    html.Small(
-                        "Risk of bias: " if not toggle_cinema else "CINeMA rating: ",
-                        style={"color": "black"},
-                    ),
-                ],
-            )
-        ]
-        legend += [
-            html.Div(
-                style={"display": "inline-block", "width": "60px"},
-                children=[
-                    html.Div(
-                        style={"backgroundColor": cmap[n], "height": legend_height}
-                    ),
-                    html.Small(
-                        ("Very Low" if toggle_cinema else "Low")
-                        if n == 0
-                        else "High"
-                        if n == N_BINS - 1
-                        else None,
-                        style={"paddingLeft": "2px", "color": "black"},
-                    ),
-                ],
-            )
-            for n in range(N_BINS)
-        ]
+        legend = _lt_legend(toggle_cinema)  # labelled colour chips, one per category
 
         # Build league table columns and styling
         leaguetable_cols = [{"name": c, "id": c} for c in leaguetable.columns]
@@ -2055,70 +1830,59 @@ def update_league_table(
                                     "filter_query": f"{{Treatment}} = {{{treat_r}}}",
                                     "column_id": treat_c,
                                 },
-                                "backgroundColor": cmap[clr_indx]
+                                # same soft colours as the confidence ratings of NMA-KIT
+                                "backgroundColor": _lt_colors(cmap[clr_indx], toggle_cinema)[0]
                                 if not empty
-                                else CLR_BCKGRND2,
-                                "color": "white"
+                                else LT_CELL_BG,
+                                "color": _lt_colors(cmap[clr_indx], toggle_cinema)[1]
                                 if not empty
-                                else CX2
-                                if diag
-                                else "black",
+                                else LT_INK,
+                                "fontWeight": 600 if not empty else 400,
                             }
                         )
                     except (KeyError, IndexError):
                         pass
 
         league_table_styles.append(
-            {"if": {"column_id": "Treatment"}, "backgroundColor": CX1}
+            {"if": {"column_id": "Treatment"}, "backgroundColor": LT_HEAD_BG, "color": LT_INK, "fontWeight": 700}
         )
+        # the diagonal (intervention names): its own colour
+        league_table_styles += [
+            {"if": {"filter_query": f"{{Treatment}} = {{{t}}}", "column_id": t},
+             "backgroundColor": LT_DIAG_BG, "color": LT_DIAG_INK, "fontWeight": 700}
+            for t in treatments
+        ]
+        # cells without an estimate: no colour
+        league_table_styles += [
+            {"if": {"filter_query": f"{{{t}}} is blank", "column_id": t}, "backgroundColor": LT_CELL_BG}
+            for t in treatments
+        ]
 
-        # Build tooltip values (matching main version format)
-        tooltip_values = []
-        if toggle_cinema and not comprs_downgrade.empty:
-            for rn, (_, tip) in enumerate(comprs_downgrade.iterrows()):
-                row_tooltips = {}
-                for col in leaguetable_cols:
-                    if col["id"] == "Treatment":
-                        row_tooltips[col["id"]] = None
-                    else:
-                        try:
-                            reason = tip[col["id"]] if col["id"] in tip.index else ""
-                            row_tooltips[col["id"]] = {
-                                "value": f"**Reason for Downgrading:** {reason}",
-                                "type": "markdown",
-                            }
-                        except KeyError:
-                            row_tooltips[col["id"]] = {
-                                "value": "**Reason for Downgrading:**",
-                                "type": "markdown",
-                            }
-                tooltip_values.append(row_tooltips)
+        # pop-up of each cell, looked up by its own row and column intervention (the rows of robs / the CINeMA
+        # tables are not in the order of the league table): CINeMA rating and reasons for downgrading, or
+        # the average risk of bias
+        from tools.functions_build_league_data_table import _downgrading_tooltips
+        table_rows = leaguetable.to_dict("records")
+        if toggle_cinema:
+            tooltip_values = _downgrading_tooltips(table_rows, leaguetable_cols, comprs_downgrade, robs)
         else:
-            # ROB tooltips
-            for rn, (_, tip) in enumerate(robs.iterrows()):
-                row_tooltips = {}
+            tooltip_values = []
+            for row in table_rows:
+                r = row.get("Treatment")
+                tips_row = {}
                 for col in leaguetable_cols:
-                    if col["id"] == "Treatment":
-                        row_tooltips[col["id"]] = None
-                    else:
-                        try:
-                            rob_val = tip[col["id"]] if col["id"] in tip.index else None
-                            if rob_val is not None and pd.notna(rob_val):
-                                row_tooltips[col["id"]] = {
-                                    "value": f"**Average ROB:** {rob_val:.1f}",
-                                    "type": "markdown",
-                                }
-                            else:
-                                row_tooltips[col["id"]] = {
-                                    "value": "**Average ROB:** N/A",
-                                    "type": "markdown",
-                                }
-                        except KeyError:
-                            row_tooltips[col["id"]] = {
-                                "value": "**Average ROB:** N/A",
-                                "type": "markdown",
-                            }
-                tooltip_values.append(row_tooltips)
+                    c = col["id"]
+                    if c == "Treatment" or c == r:
+                        tips_row[c] = None
+                        continue
+                    try:
+                        v = robs.loc[r, c]
+                    except KeyError:
+                        v = None
+                    tips_row[c] = {"value": f"**{r} vs {c}**\n\nAverage risk of bias: **{v:.1f}**"
+                                   if v is not None and pd.notna(v) else f"**{r} vs {c}**\n\nAverage risk of bias: N/A",
+                                   "type": "markdown"}
+                tooltip_values.append(tips_row)
 
         # Build league table component
         league_table = build_league_table(
@@ -2175,6 +1939,9 @@ def update_league_table_both(
     net_storage,
 ):
     """Update the league table for both outcomes."""
+    # one outcome only: there is no league table for two outcomes (it looked for a second outcome)
+    if not isinstance(forest_data, list) or len(forest_data) < 2:
+        raise exceptions.PreventUpdate
     return __update_output_bothout(
         store_node,
         store_edge,
@@ -2208,13 +1975,8 @@ def update_cinema_display_both_outcomes(league_table_data, cinema_data, cinema_f
     Checks both compared outcome indices — if both have CINeMA data, hide the link and
     show a confirmation message; otherwise keep the link visible.
     """
-    link_visible_style = {
-        "margin-left": "5px",
-        "font-size": "15px",
-        "font-weight": "bold",
-        "color": "rgb(90, 135, 196)",
-        "textDecoration": "underline",
-    }
+    # (the link itself is now the "Upload CINeMA report" button next to Download: show_league_cinema_upload)
+    link_visible_style = {"display": "none"}
     link_hidden_style = {"display": "none"}
 
     # Get compared outcome indices
@@ -2412,10 +2174,11 @@ def netsplit(edges, outcome_idx, net_split_data, consistency_data):
         Input("cytoscape", "selectedNodeData"),
         Input("_outcome_select", "value"),
         Input("funnel_data_STORAGE", "data"),
+        State("net_data_STORAGE", "data"),  # study names
     ],
 )
-def Tap_funnelplot(node, outcome_idx, funnel_data):
-    return __Tap_funnelplot(node, outcome_idx, funnel_data)
+def Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
+    return __Tap_funnelplot(node, outcome_idx, funnel_data, net_data)
 
 
 # Edge-based funnel plot (click an edge/connection between treatments)
@@ -2525,27 +2288,9 @@ def toggle_ranking_subtabs(selected_tab):
     prevent_initial_call=True,
 )
 def which_dd_nds_size(default_t, default_v, tot_rnd_t, tot_rnd_v):
-    values = [default_v, tot_rnd_v]
+    # fixed internal values (the menu labels can change freely)
+    values = ["Default", "Tot randomized"]
     dd_nds = [default_t or 0, tot_rnd_t or 0]
-    which = dd_nds.index(max(dd_nds))
-    return [values[which]]
-
-
-@callback(
-    [Output("exp-options", "children")],
-    [
-        Input("jpeg-option", "n_clicks_timestamp"),
-        Input("jpeg-option", "children"),
-        Input("png-option", "n_clicks_timestamp"),
-        Input("png-option", "children"),
-        Input("svg-option", "n_clicks_timestamp"),
-        Input("svg-option", "children"),
-    ],
-    prevent_initial_call=True,
-)
-def which_dd_export(default_t, default_v, png_t, png_v, svg_t, svg_v):
-    values = [default_v, png_v, svg_v]
-    dd_nds = [default_t or 0, png_t or 0, svg_t or 0]
     which = dd_nds.index(max(dd_nds))
     return [values[which]]
 
@@ -2561,7 +2306,7 @@ def which_dd_export(default_t, default_v, png_t, png_v, svg_t, svg_v):
     prevent_initial_call=True,
 )
 def which_dd_egs(default_t, default_v, nstud_t, nstud_v):
-    values = [default_v, nstud_v]
+    values = ["No size", "Number of studies"]
     dd_egs = [default_t or 0, nstud_t or 0]
     which = dd_egs.index(max(dd_egs))
     return [values[which]]
@@ -2587,7 +2332,7 @@ def which_dd_egs(default_t, default_v, nstud_t, nstud_v):
 def which_dd_nds_color(
     default_t, default_v, rob_t, rob_v, class_t, class_v, closing_modal
 ):
-    values = [default_v, rob_v, class_v]
+    values = ["Default", "Risk of Bias", "By class"]
     dd_nclr = [default_t or 0, rob_t or 0, class_t or 0]
     which = dd_nclr.index(max(dd_nclr))
     return values[which] if not closing_modal else None, None, None
@@ -2609,7 +2354,7 @@ def which_dd_nds_color(
     prevent_initial_call=True,
 )
 def which_dd_edges(default_t, default_v, eclr_t, eclr_v, closing_modal):
-    values = [default_v, eclr_v]
+    values = ["Default", "Add label"]
     dd_eclr = [default_t or 0, eclr_t or 0]
     which = dd_eclr.index(max(dd_eclr))
     return values[which] if not closing_modal else None, None, None
@@ -2618,69 +2363,220 @@ def which_dd_edges(default_t, default_v, eclr_t, eclr_v, closing_modal):
 flatten = lambda t: [item for sublist in t for item in sublist]
 
 
+# Custom colour windows: clicking a swatch fills in the colour field
 @callback(
-    [Output("graph-layout-dropdown", "children")],
-    flatten(
-        [
-            [
-                Input(f"dd_ngl_{item.lower()}", "n_clicks_timestamp"),
-                Input(f"dd_ngl_{item.lower()}", "children"),
-            ]
-            for item in [
-                "Circle",
-                "Breadthfirst",
-                "Grid",
-                "Spread",
-                "Cose",
-                "Cola",
-                "Dagre",
-                "Klay",
-            ]
-        ]
-    ),
+    Output("node_color_input", "value"),
+    Input({"type": "color-swatch", "target": "node", "index": ALL}, "n_clicks"),
     prevent_initial_call=True,
 )
-def which_dd_nds_layout(
-    circle_t,
-    circle_v,
-    breadthfirst_t,
-    breadthfirst_v,
-    grid_t,
-    grid_v,
-    spread_t,
-    spread_v,
-    cose_t,
-    cose_v,
-    cola_t,
-    cola_v,
-    dagre_t,
-    dagre_v,
-    klay_t,
-    klay_v,
-):
-    values = [
-        circle_v,
-        breadthfirst_v,
-        grid_v,
-        spread_v,
-        cose_v,
-        cola_v,
-        dagre_v,
-        klay_v,
+def pick_node_swatch(_clicks):
+    if not ctx.triggered or not ctx.triggered[0]["value"]:
+        raise exceptions.PreventUpdate
+    return ctx.triggered_id["index"]
+
+
+@callback(
+    Output("edge_color_input", "value"),
+    Input({"type": "color-swatch", "target": "edge", "index": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def pick_edge_swatch(_clicks):
+    if not ctx.triggered or not ctx.triggered[0]["value"]:
+        raise exceptions.PreventUpdate
+    return ctx.triggered_id["index"]
+
+
+# "Reset graph": back to the default network graph
+@callback(
+    Output("graph-layout-dropdown", "children", allow_duplicate=True),
+    Output("dd_nds", "children", allow_duplicate=True),
+    Output("dd_nclr", "children", allow_duplicate=True),
+    Output("dd_egs", "children", allow_duplicate=True),
+    Output("dd_eclr", "children", allow_duplicate=True),
+    Output("node_color_input", "value", allow_duplicate=True),
+    Output("edge_color_input", "value", allow_duplicate=True),
+    Output("label_size_input", "value"),
+    Output("treat_name_input", "value"),
+    Output("size_scale_input", "value"),
+    Input("network-reset", "n_clicks"),
+    prevent_initial_call=True,
+)
+def reset_network_graph(n_clicks):
+    if not n_clicks:
+        raise exceptions.PreventUpdate
+    # layout, node size, node colour, edge size, edge colour, custom colours, font size, search
+    return "Circle", "Tot randomized", "", "Number of studies", "", None, None, "", "", 1
+
+
+# Deselect everything and re-fit the diagram after a reset
+clientside_callback(
+    """
+    function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        var el = document.getElementById('cytoscape');
+        var cy = el && el._cyreg && el._cyreg.cy;
+        if (cy) {
+            cy.elements().unselect();
+            // Once the default styles (smaller nodes, no labels) are applied, lay the circle out again
+            // so it is sized for them and fits the frame (cytoscape will not zoom out below minZoom).
+            setTimeout(function() {
+                cy.layout({name: 'circle', fit: true, padding: 30, animate: false}).run();
+            }, 1500);
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("network-reset", "title"),
+    Input("network-reset", "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
+# "Grouping by class" is only available when intervention classes were provided in setup
+@callback(
+    Output("dd_nclr_class", "disabled"),
+    Output("dd_nclr_class", "children"),
+    Input("net_data_STORAGE", "data"),
+)
+def toggle_group_by_class(data):
+    from tools.utils import get_net_data_json
+
+    has_classes = False
+    if data:
+        try:
+            nd = pd.read_json(get_net_data_json(data), orient="split")
+            has_classes = all(c in nd.columns and nd[c].notna().any() for c in ("treat_class1", "treat_class2"))
+        except Exception:
+            has_classes = False
+    if has_classes:
+        return False, "Grouping by class"
+    return True, "Grouping by class (add intervention classes in Setup)"
+
+
+# Legend: which class each node colour represents, shown while "Grouping by class" is selected
+@callback(
+    Output("network-class-legend", "children"),
+    Output("network-class-legend", "style"),
+    Input("cytoscape", "elements"),
+    Input("dd_nclr", "children"),
+)
+def update_class_legend(elements, node_colour):
+    hidden = {"display": "none"}
+    if node_colour != "By class" or not elements:
+        return None, hidden
+    colour_by_class = {}
+    for el in elements:
+        data = el.get("data", {})
+        if "source" in data or not el.get("classes") or data.get("class_name") is None:
+            continue
+        colour_by_class.setdefault(data["class_name"], el["classes"].replace(" ", ""))
+    if not colour_by_class:
+        return None, hidden
+    items = [
+        html.Span(
+            [html.Span(className="results-class-dot", style={"background": colour}), name],
+            className="results-class-item",
+        )
+        for name, colour in sorted(colour_by_class.items(), key=lambda kv: kv[0].lower())
     ]
-    times = [
-        circle_t,
-        breadthfirst_t,
-        grid_t,
-        spread_t,
-        cose_t,
-        cola_t,
-        dagre_t,
-        klay_t,
-    ]
-    dd_ngl = [t or 0 for t in times]
-    which = dd_ngl.index(max(dd_ngl))
-    return [values[which]]
+    return [html.Span("Classes", className="results-class-title")] + items, {"display": "flex"}
+
+
+# One "Download" button per results box: tables use the app's existing exports (their own
+# buttons are hidden), otherwise the visible graphs are saved as PNG images.
+clientside_callback(
+    """
+    function(nUpper, nLower, figureFormat, tableFormat) {
+        var trig = (window.dash_clientside.callback_context.triggered[0] || {}).prop_id || '';
+        var figFmt = figureFormat || 'png';
+        var tabFmt = tableFormat || 'csv';
+        var box = document.getElementById(trig.indexOf('lower-download') === 0 ? 'one-half-3' : 'one-half-2');
+        if (!box) { return window.dash_clientside.no_update; }
+        var visible = function(el) { return !!(el.offsetParent || (el.parentElement && el.parentElement.offsetParent)); };
+        // tables: existing export buttons (hidden) - league tables, side-splitting (all), data tables
+        var exports = Array.prototype.slice.call(box.querySelectorAll(
+            '#league-export, #league-export-both, #btn-netsplit-all, .dash-spreadsheet-menu button.export, button.export'
+        )).filter(function(b) { return b.parentElement && b.parentElement.offsetParent !== null; });
+        var seen = [];
+        exports = exports.filter(function(b) { if (seen.indexOf(b) >= 0) { return false; } seen.push(b); return true; });
+        // consistency box: the side-splitting file already contains the design-by-treatment result
+        if (exports.some(function(b) { return b.id === 'btn-netsplit-all'; })) {
+            exports = exports.filter(function(b) { return !b.closest('#consistency-table'); });
+        }
+        if (exports.length) {
+            // data tables (dash_table): switch their built-in export to the chosen table format first
+            // (only tables that already have a built-in export: data tables and the consistency table)
+            box.querySelectorAll('.dash-table-container').forEach(function(t) {
+                var holder = t.closest('[id]');
+                if (holder && holder.id && t.querySelector('button.export')) {
+                    window.dash_clientside.set_props(holder.id, {export_format: tabFmt});
+                }
+            });
+            exports.forEach(function(b, i) { setTimeout(function() { b.click(); }, 300 + i * 400); });
+            return window.dash_clientside.no_update;
+        }
+        // graphs: every visible plotly figure in the box
+        var graphs = Array.prototype.slice.call(box.querySelectorAll('.js-plotly-plot'))
+            .filter(function(g) { return g.offsetParent !== null; });
+        graphs.forEach(function(g, i) {
+            var name = (g.parentElement && g.parentElement.id) || g.id || ('nmastudio-graph-' + (i + 1));
+            setTimeout(function() {
+                // figures can ask for a title in the downloaded image only (e.g. the reference
+                // treatment of the network forest plot, shown above the plot on the page)
+                var extra = g.layout && g.layout.meta && g.layout.meta.nmaDownloadTitle;
+                if (extra) {
+                    var fl = g._fullLayout || {};
+                    var layout = Object.assign({}, g.layout, {
+                        paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff',  // white, never transparent
+                        title: {text: '<b>' + extra + '</b>', x: 0.01, xref: 'container', xanchor: 'left',
+                                y: 1, yref: 'container', yanchor: 'top', pad: {t: 8}, font: {size: 15}},
+                        margin: Object.assign({}, g.layout.margin, {t: ((g.layout.margin || {}).t || 30) + 34}),
+                        width: fl.width, height: (fl.height || 400) + 34,
+                    });
+                    window.Plotly.downloadImage({data: g.data, layout: layout},
+                        {format: figFmt, scale: 3, filename: name, width: fl.width, height: (fl.height || 400) + 34});
+                } else {
+                    window.Plotly.downloadImage(g, {format: figFmt, scale: 3, filename: name});
+                }
+            }, i * 400);
+        });
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("upper-download", "title"),
+    Input("upper-download", "n_clicks"),
+    Input("lower-download", "n_clicks"),
+    State("download-figure-format", "value"),
+    State("download-table-format", "value"),
+    prevent_initial_call=True,
+)
+
+
+# Graphs/tables that need two outcomes show an explanation instead when there is only one
+@callback(
+    Output("result_page", "className"),
+    Input("number_outcomes_STORAGE", "data"),
+)
+def flag_single_outcome(number_outcomes):
+    base = "app__container nma-modern nma-results"
+    try:
+        n = int(number_outcomes or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return base + (" single-outcome" if n == 1 else "")
+
+
+LAYOUT_OPTIONS = ["Circle", "Cose", "Cola", "Spread"]  # cytoscape layout names (see Graph Options menu)
+
+
+@callback(
+    [Output("graph-layout-dropdown", "children")],
+    [Input(f"dd_ngl_{name.lower()}", "n_clicks_timestamp") for name in LAYOUT_OPTIONS],
+    prevent_initial_call=True,
+)
+def which_dd_nds_layout(*times):
+    clicked = [t or 0 for t in times]
+    return [LAYOUT_OPTIONS[clicked.index(max(clicked))]]
 
 
 #################################################################
@@ -2847,6 +2743,31 @@ def update_dropdown_effect_mod(stored_modifiers, tab_value):
 # ----- data expand modal -----#
 
 
+# After any expand / zoom-out click the network panel changes size (e.g. it grows down
+# next to the zoomed-out lower panel). Cytoscape keeps the old node positions, so re-fit
+# the network to the new panel size once the layout has settled.
+clientside_callback(
+    """
+    function() {
+        setTimeout(function() {
+            var el = document.getElementById('cytoscape');
+            var cy = el && el._cyreg && el._cyreg.cy;
+            if (cy) { cy.resize(); cy.fit(undefined, 30); }
+        }, 400);
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("network_refit_RUN", "data"),
+    Input("data-expand", "n_clicks"),
+    Input("data-zoomout", "n_clicks"),
+    Input("data-expand1", "n_clicks"),
+    Input("data-zoomout1", "n_clicks"),
+    Input("network-expand", "n_clicks"),
+    Input("network-zoomout", "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
 @callback(
     Output("one-half-1", "style"),
     Output("one-half-2", "style"),
@@ -2864,8 +2785,12 @@ def update_dropdown_effect_mod(stored_modifiers, tab_value):
     Input("data-zoomout1", "n_clicks_timestamp"),
     Input("network-expand", "n_clicks_timestamp"),
     Input("network-zoomout", "n_clicks_timestamp"),
+    State("one-half-2", "style"),
+    State("one-half-3", "style"),
 )
-def toggle_expand_views(expand, zoomout, expand1, zoomout1, expand_plot, zoomout_plot):
+def toggle_expand_views(
+    expand, zoomout, expand1, zoomout1, expand_plot, zoomout_plot, results_style, lower_style
+):
     style_display = {"display": "block"}
     style_no_display = {"display": "none"}
     style_expand_width = {"width": "93.4%", "margin-left": "3.3%"}
@@ -2877,31 +2802,19 @@ def toggle_expand_views(expand, zoomout, expand1, zoomout1, expand_plot, zoomout
         "height": "75vh",
         "width": "100%",
         "margin-top": "10px",
-        "margin-left": "-10px",
-        "margin-right": "-10px",
         "z-index": "999",
-        "padding-left": "-10px",
-        "border-right": "3px solid rgb(165 74 97)",
     }
     style_neplot_expand = {
         "height": "75vh",
         "width": "100%",
         "margin-top": "10px",
-        "margin-left": "-10px",
-        "margin-right": "-10px",
         "z-index": "999",
-        "padding-left": "-10px",
-        "border-right": "3px solid rgb(165 74 97)",
     }
     style_neplot_down = {
         "height": "95%",
         "width": "100%",
         "margin-top": "10px",
-        "margin-left": "-10px",
-        "margin-right": "-10px",
         "z-index": "999",
-        "padding-left": "-10px",
-        "border-right": "3px solid rgb(165 74 97)",
     }
 
     if not ctx.triggered_id:
@@ -2918,18 +2831,29 @@ def toggle_expand_views(expand, zoomout, expand1, zoomout1, expand_plot, zoomout
             style_neplot,
         )
 
+    # Outputs: 0 one-half-1, 1 one-half-2, 2 data-expand, 3 data-zoomout,
+    #          4 data-expand1, 5 data-zoomout1, 6 network-expand, 7 network-zoomout,
+    #          8 one-half-3, 9 cytoscape.
+    # The top panels (network / results) and the lower panel are expanded independently:
+    # each button only changes its own panel, the other one keeps its current state.
+    keep = no_update
     triggered_button_id = ctx.triggered_id.split(".")[0]
+    # current state of the other panels
+    lower_is_small = (lower_style or {}).get("width") == "50.6%"
+    results_expanded = (results_style or {}).get("width") == "93.4%"
+
+    # ---- top panels ----
     if triggered_button_id == "network-expand":
         return (
-            style_expand_width,
-            style_no_display,
+            style_expand_width,   # network panel full width
+            style_no_display,     # results panel hidden
             style,
             style_no,
+            keep,
+            keep,
             style_no,
             style,
-            style_no,
-            style,
-            style_expand_width,
+            keep,                 # lower panel unchanged
             style_neplot_expand,
         )
 
@@ -2939,79 +2863,81 @@ def toggle_expand_views(expand, zoomout, expand1, zoomout1, expand_plot, zoomout
             style_width,
             style,
             style_no,
-            style_no,
+            keep,
+            keep,
             style,
-            style,
             style_no,
-            style_expand_width,
+            keep,
             style_neplot,
         )
 
     if triggered_button_id == "data-expand":
         return (
-            style_no_display,
-            style_expand_width,
+            # network panel: stays visible next to a zoomed-out lower panel, otherwise hidden
+            style_display if lower_is_small else style_no_display,
+            style_expand_width,   # results panel full width
             style_no,
             style,
-            style_no,
-            style_no,
+            keep,
+            keep,
             style,
             style_no,
-            style_expand_width,
+            keep,
             style_neplot,
         )
 
-    elif triggered_button_id == "data-zoomout":
+    if triggered_button_id == "data-zoomout":
         return (
             style_display,
             style_width,
             style,
             style_no,
-            style_no,
+            keep,
+            keep,
             style,
-            style,
             style_no,
-            style_expand_width,
+            keep,
             style_neplot,
         )
 
-    elif triggered_button_id == "data-zoomout1":
+    # ---- lower panel ----
+    if triggered_button_id == "data-zoomout1":
         return (
-            style_height,
-            style_width,
-            style,
-            style_no,
-            style,
-            style_no,
-            style,
-            style_no,
-            style_width,
-            style_neplot_down,
-        )
-    elif triggered_button_id == "data-expand1":
-        return (
-            style_display,
-            style_width,
-            style,
-            style_no,
-            style_no,
-            style,
-            style,
-            style_no,
-            style_expand_width,
-            style_neplot,
+            # results panel expanded: show the network panel next to the smaller lower panel
+            style_display if results_expanded else keep,
+            keep, keep, keep,
+            style,                # show "expand" icon
+            style_no,             # hide "zoom out" icon
+            keep, keep,
+            style_width,          # lower panel half width (next to the network panel)
+            keep,
         )
 
+    if triggered_button_id == "data-expand1":
+        return (
+            # results panel expanded: the network panel was only there next to the lower panel
+            style_no_display if results_expanded else keep,
+            keep, keep, keep,
+            style_no,
+            style,
+            keep, keep,
+            style_expand_width,   # lower panel full width
+            keep,
+        )
 
+    return tuple(keep for _ in range(10))
+
+
+# Network summary popover: opens/closes on the button (its own click trigger); the "×" closes it
 @callback(
     Output("modal_info", "is_open"),
-    [Input("info_icon", "n_clicks"), Input("close_modal_info", "n_clicks")],
-    [State("modal_info", "is_open")],
+    Input("close_modal_info", "n_clicks"),
+    prevent_initial_call=True,
 )
-def toggle_modal_info(open, close, is_open):
-    if open or close:
-        return not is_open
-    return is_open
+def close_network_summary(n_clicks):
+    if not n_clicks:
+        raise exceptions.PreventUpdate
+    return False
 
 
 ###############################################################################
@@ -3035,11 +2961,18 @@ def generate_csv(n_nlicks, data):
     [
         Input("btn-netsplit-all", "n_clicks"),
         State("net_split_ALL_data_STORAGE", "data"),
+        State("download-table-format", "value"),
+        State("_outcome_select", "value"),
+        State("consistency_data_STORAGE", "data"),
+        State("forest_data_STORAGE", "data"),
     ],
     prevent_initial_call=True,
 )
-def generate_csv_consistency(n_clicks, consistencydata_all):
-    return __generate_csv_consistency(n_clicks, 0, consistencydata_all)
+def generate_csv_consistency(n_clicks, consistencydata_all, table_format, outcome_idx, global_data, forest_data):
+    # the outcome selected on the page (it used to be always the first one); one file with the
+    # design-by-treatment result and the side-splitting table
+    return __generate_csv_consistency(n_clicks, int(outcome_idx or 0), consistencydata_all, table_format,
+                                      global_data, forest_data)
 
 
 # Export netsplit table (xlsx with colors)
@@ -3058,20 +2991,22 @@ def generate_xlsx_netsplit(n_clicks, consistencydata):
 #### xlsx colors league table
 @callback(
     Output("download_leaguetable", "data"),
-    [Input("league-export", "n_clicks"), State("league_table", "children")],
+    [Input("league-export", "n_clicks"), State("league_table", "children"),
+     State("download-table-format", "value")],
     prevent_initial_call=True,
 )
-def generate_xlsx_league(n_clicks, leaguedata):
-    return __generate_xlsx_league(n_clicks, leaguedata)
+def generate_xlsx_league(n_clicks, leaguedata, table_format):
+    return __generate_xlsx_league(n_clicks, leaguedata, table_format)
 
 
 @callback(
     Output("download_leaguetable_both", "data"),
-    [Input("league-export-both", "n_clicks"), State("league_table_both", "children")],
+    [Input("league-export-both", "n_clicks"), State("league_table_both", "children"),
+     State("download-table-format", "value")],
     prevent_initial_call=True,
 )
-def generate_xlsx_league_both(n_clicks, leaguedata):
-    return __generate_xlsx_league(n_clicks, leaguedata)
+def generate_xlsx_league_both(n_clicks, leaguedata, table_format):
+    return __generate_xlsx_league(n_clicks, leaguedata, table_format)
 
 
 @callback(
@@ -3138,11 +3073,20 @@ def generate_xlsx_league_modal(n_clicks, leaguedata):
         Output("numtreat", "children"),
         Output("numcompar", "children"),
         Output("numcom_without", "children"),
+        Output("numparticipants", "children"),
     ],
     Input("net_data_STORAGE", "data"),
+    Input("_outcome_select", "value"),
+    State("outcome_names_STORAGE", "data"),
 )
-def infor_overall(data):
+def infor_overall(data, outcome_idx, outcome_names):
     from tools.utils import get_net_data_json
+
+    if not data:
+        raise exceptions.PreventUpdate
+
+    def stat(value, label):
+        return [html.Span(f"{value}", className="results-stat-value"), html.Span(label, className="results-stat-label")]
 
     net_data = pd.read_json(get_net_data_json(data), orient="split").round(3)
     n_studies = len(net_data.studlab.unique())
@@ -3164,7 +3108,22 @@ def infor_overall(data):
     n_com_without = num_unique_combinations - n_com
     num_com_without = f"Number of comparisons without direct evidence: {n_com_without}"
 
-    return [num_study], [num_treat], [num_com], [num_com_without]
+    # participants for the selected outcome (same count as on the NMA-KIT page)
+    from tools.utils import count_participants
+
+    k = int(outcome_idx or 0) + 1
+    names = outcome_names if isinstance(outcome_names, list) else []
+    outcome_label = names[k - 1] if k - 1 < len(names) and names[k - 1] else f"outcome {k}"
+    total = count_participants(net_data, outcome_idx)
+    n_participants = f"{total:,}" if total is not None else "–"
+
+    return (
+        stat(n_studies, "studies"),
+        stat(n_treat, "interventions"),
+        stat(n_com, "comparisons with direct evidence"),
+        stat(n_com_without, "comparisons without direct evidence"),
+        stat(n_participants, f"participants ({outcome_label})"),
+    )
 
 
 ###########################results selection###########################################
@@ -3303,207 +3262,28 @@ def results_display(selected):
     )
 
 
-## -------------------------------------------- INFOBOXES CALLBACKS ----------------------------------------------- ##
+## -------------------------------------------- INFO WINDOW CALLBACK ----------------------------------------------- ##
 
 
-# Year info modal callback
+# One "i" button per box (network / top results / bottom results). The window shows all the
+# explanations for that box, for the section currently chosen in "Show".
 @callback(
-    Output("modal-body-year", "is_open"),
-    [
-        Input("open-body-year", "n_clicks"),
-        Input("close-body-year", "n_clicks"),
-    ],
-    [State("modal-body-year", "is_open")],
+    Output("panel-info-modal", "is_open"),
+    Output("panel-info-title", "children"),
+    Output("panel-info-body", "children"),
+    Input({"type": "panel-info-button", "index": ALL}, "n_clicks"),
+    Input("panel-info-close", "n_clicks"),
+    State("result_selected", "value"),
+    prevent_initial_call=True,
 )
-def toggle_modal_year(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-### -------------------------------------------- FUNNEL CALLBACKS ----------------------------------------------- ###
-
-
-# Funnel info modal callback for comparison-adjusted funnel plot
-@callback(
-    Output("modal-body-funnel", "is_open"),
-    [
-        Input("open-body-funnel", "n_clicks"),
-        Input("close-body-funnel", "n_clicks"),
-    ],
-    [State("modal-body-funnel", "is_open")],
-)
-def toggle_modal_funnel(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Funnel info modal callback for standard funnel plot
-@callback(
-    Output("modal-body-funnel2", "is_open"),
-    [
-        Input("open-body-funnel2", "n_clicks"),
-        Input("close-body-funnel2", "n_clicks"),
-    ],
-    [State("modal-body-funnel2", "is_open")],
-)
-def toggle_modal_funnel2(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Inconsistency info modal callback for consistency checks
-@callback(
-    Output("modal-body-incons", "is_open"),
-    [
-        Input("open-body-incons", "n_clicks"),
-        Input("close-body-incons", "n_clicks"),
-    ],
-    [State("modal-body-incons", "is_open")],
-)
-def toggle_modal_incons(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Scatter info modal callback for transitivity checks
-@callback(
-    Output("modal-body-scatter", "is_open"),
-    [
-        Input("open-body-scatter", "n_clicks"),
-        Input("close-body-scatter", "n_clicks"),
-    ],
-    [State("modal-body-scatter", "is_open")],
-)
-def toggle_modal_scatter(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Graph info modal callback for network graph
-@callback(
-    Output("modal-body-graph", "is_open"),
-    [
-        Input("open-body-graph", "n_clicks"),
-        Input("close-body-graph", "n_clicks"),
-    ],
-    [State("modal-body-graph", "is_open")],
-)
-def toggle_modal_graph(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Forest info modal callback
-@callback(
-    Output("modal-body-forest", "is_open"),
-    [
-        Input("open-body-forest", "n_clicks"),
-        Input("close-body-forest", "n_clicks"),
-    ],
-    [State("modal-body-forest", "is_open")],
-)
-def toggle_modal_forest(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Forest2 info modal callback for bi-dimensional forest plot
-@callback(
-    Output("modal-body-forest2", "is_open"),
-    [
-        Input("open-body-forest2", "n_clicks"),
-        Input("close-body-forest2", "n_clicks"),
-    ],
-    [State("modal-body-forest2", "is_open")],
-)
-def toggle_modal_forest2(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-### -------------------------------------------- LEAGUE TABLE INFO CALLBACKS ----------------------------------------------- ###
-
-
-# League table info modal callback
-@callback(
-    Output("modal-body-league1", "is_open"),
-    [
-        Input("open-body-league1", "n_clicks"),
-        Input("close-body-league1", "n_clicks"),
-    ],
-    [State("modal-body-league1", "is_open")],
-)
-def toggle_modal_league1(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# Risk of Bias info modal callback
-@callback(
-    Output("modal-body-RoB", "is_open"),
-    [
-        Input("open-body-RoB", "n_clicks"),
-        Input("close-body-RoB", "n_clicks"),
-    ],
-    [State("modal-body-RoB", "is_open")],
-)
-def toggle_modal_rob(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# CINeMA info modal callback
-@callback(
-    Output("modal-body-cinema", "is_open"),
-    [
-        Input("open-body-cinema", "n_clicks"),
-        Input("close-body-cinema", "n_clicks"),
-    ],
-    [State("modal-body-cinema", "is_open")],
-)
-def toggle_modal_cinema(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-# League table 2 (both outcomes) info modal callback
-@callback(
-    Output("modal-body-league2", "is_open"),
-    [
-        Input("open-body-league2", "n_clicks"),
-        Input("close-body-league2", "n_clicks"),
-    ],
-    [State("modal-body-league2", "is_open")],
-)
-def toggle_modal_league2(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
-
-
-@callback(
-    Output("modal-body-rank", "is_open"),
-    [
-        Input("open-body-rank", "n_clicks"),
-        Input("close-body-rank", "n_clicks"),
-    ],
-    [State("modal-body-rank", "is_open")],
-)
-def toggle_modal_rank(n1, n2, is_open):
-    if n1 or n2:
-        return not is_open
-    return is_open
+def open_panel_info(_buttons, _close, selected):
+    trig = ctx.triggered_id
+    if trig == "panel-info-close":
+        return False, no_update, no_update
+    if not isinstance(trig, dict) or not ctx.triggered or not ctx.triggered[0]["value"]:
+        raise exceptions.PreventUpdate
+    title, body = panel_info_content(trig["index"], selected)
+    return True, title, body
 
 
 ## -------------------------------------------- END INFOBOXES CALLBACKS ----------------------------------------------- ##
@@ -3766,8 +3546,15 @@ def update_cinema_filename_display(outcome_idx, cinema_data, cinema_filenames):
 
 
 ### ----- disable CINeMA toggle when no CINeMA file uploaded or invalid ------ ###
+def _rob_cinema_options(cinema_unavailable):
+    """Options of the Risk of Bias / CINeMA choice: CINeMA greyed out when no valid CINeMA report."""
+    return [{"label": "Risk of Bias", "value": False},
+            {"label": "CINeMA rating" + (" (upload the CINeMA report first)" if cinema_unavailable else ""),
+             "value": True, "disabled": bool(cinema_unavailable)}]
+
+
 @callback(
-    Output("rob_vs_cinema", "disabled"),
+    Output("rob_vs_cinema", "options"),  # "CINeMA rating" greyed out without a valid CINeMA report
     [
         Input("cinema_net_data_STORAGE", "data"),
         Input("_outcome_select", "value"),
@@ -3786,11 +3573,11 @@ def disable_cinema_toggle(cinema_net_data, outcome_idx):
     # Check if cinema data exists for current outcome (list format)
     if cinema_net_data is None or not isinstance(cinema_net_data, list):
         print("CINeMA data is not a list or is None")
-        return True
+        return _rob_cinema_options(True)
 
     if len(cinema_net_data) <= outcome_idx or cinema_net_data[outcome_idx] is None:
         print(f"No CINeMA data for outcome index {outcome_idx}")
-        return True
+        return _rob_cinema_options(True)
 
     # Validate the stored CINeMA data has required columns
     try:
@@ -3798,16 +3585,16 @@ def disable_cinema_toggle(cinema_net_data, outcome_idx):
         is_valid, _ = validate_cinema_csv(cinema_df)
         if not is_valid:
             print(f"CINeMA data for outcome index {outcome_idx} is invalid")
-            return True
+            return _rob_cinema_options(True)
     except Exception:
         print(f"Error occurred while validating CINeMA data for outcome index {outcome_idx}")
-        return True
+        return _rob_cinema_options(True)
 
-    return False
+    return _rob_cinema_options(False)
 
 
 @callback(
-    Output("rob_vs_cinema-both", "disabled"),
+    Output("rob_vs_cinema-both", "options"),  # "CINeMA rating" greyed out without a valid CINeMA report
     [
         Input("cinema_net_data_STORAGE", "data"),
         Input("league_table_data_STORAGE", "data"),
@@ -3831,13 +3618,13 @@ def disable_cinema_toggle_both(cinema_net_data, league_table_data):
             outcome2_idx = indices[1]
 
     if cinema_net_data is None or not isinstance(cinema_net_data, list):
-        return True
+        return _rob_cinema_options(True)
 
     if len(cinema_net_data) <= max(outcome1_idx, outcome2_idx):
-        return True
+        return _rob_cinema_options(True)
 
     if not cinema_net_data[outcome1_idx] or not cinema_net_data[outcome2_idx]:
-        return True
+        return _rob_cinema_options(True)
 
     try:
         cinema_df1 = pd.read_json(cinema_net_data[outcome1_idx], orient="split")
@@ -3845,11 +3632,11 @@ def disable_cinema_toggle_both(cinema_net_data, league_table_data):
         is_valid1, _ = validate_cinema_csv(cinema_df1)
         is_valid2, _ = validate_cinema_csv(cinema_df2)
         if not is_valid1 or not is_valid2:
-            return True
+            return _rob_cinema_options(True)
     except Exception:
-        return True
+        return _rob_cinema_options(True)
 
-    return False
+    return _rob_cinema_options(False)
 
 
 ## -------------------------------------------- END CINEMA UPLOAD CALLBACKS ----------------------------------------------- ##
@@ -3858,13 +3645,7 @@ def disable_cinema_toggle_both(cinema_net_data, league_table_data):
 ## -------------------------------------------- DOWNLOAD CALLBACKS ----------------------------------------------- ##
 
 
-@callback(
-    Output("download-statistic", "data"),
-    Input("statsettings", "n_clicks"),
-    prevent_initial_call=True,
-)
-def download_statsettings(n_clicks):
-    return send_file("Documentation/statistical_settings.pdf")
+# "See R code": the window and its callbacks are in tools/r_code.py
 
 
 ## -------------------------------------------- WARNING MESSAGE CALLBACKS ----------------------------------------------- ##
@@ -3935,3 +3716,117 @@ def display_warnings_on_results(
         )
 
     return ""
+
+
+
+# "Upload CINeMA report" next to Download in the two league-table boxes (section "League tables")
+@callback(
+    Output("league-cinema-upload", "style"),
+    Output("league-cinema-upload-both", "style"),
+    Input("result_selected", "value"),
+)
+def show_league_cinema_upload(selected):
+    style = {"display": "inline-block"} if selected == 2 else {"display": "none"}
+    return style, style
+
+
+
+# ---------- league table for two outcomes: any two outcomes ----------
+@callback(
+    Output("league_both_out1", "options"),
+    Output("league_both_out2", "options"),
+    Output("league_both_out1", "value"),
+    Output("league_both_out2", "value"),
+    Input("league_table_data_STORAGE", "data"),
+    Input("outcome_names_STORAGE", "data"),
+    State("number_outcomes_STORAGE", "data"),
+)
+def league_both_outcome_options(league_data, outcome_names, num_outcomes):
+    n = int(num_outcomes or (len(outcome_names) if isinstance(outcome_names, list) else 0) or 0)
+    names = outcome_names if isinstance(outcome_names, list) else []
+    options = [{"label": names[k] if k < len(names) and names[k] else f"Outcome {k + 1}", "value": k}
+               for k in range(n)]
+    idx = []
+    if isinstance(league_data, dict):
+        idx = (league_data.get("compared_outcomes") or {}).get("indices") or []
+    a = int(idx[0]) if len(idx) >= 1 else 0
+    b = int(idx[1]) if len(idx) >= 2 else (1 if n > 1 else 0)
+    return options, options, a, b
+
+
+@callback(
+    Output("league_table_data_STORAGE", "data", allow_duplicate=True),
+    Output("league_both_status", "children"),
+    Input("league_both_out1", "value"),
+    Input("league_both_out2", "value"),
+    State("league_table_data_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    prevent_initial_call=True,
+    # the dropdowns are locked while R makes the table (a new choice cannot overtake it)
+    running=[(Output("league_both_out1", "disabled"), True, False),
+             (Output("league_both_out2", "disabled"), True, False)],
+)
+def choose_league_both_outcomes(a, b, league_data, net_data, outcome_names):
+    """Make the league table for two outcomes again (R, league_both) for the chosen pair."""
+    if a is None or b is None or not isinstance(league_data, dict) or not net_data:
+        raise PreventUpdate
+    a, b = int(a), int(b)
+    current = (league_data.get("compared_outcomes") or {}).get("indices") or []
+    if [a, b] == [int(x) for x in current]:
+        return no_update, ""
+    if a == b:
+        return no_update, "Choose two different outcomes."
+    from tools.utils import generate_league_table_both, get_net_data_json
+    try:
+        df = pd.read_json(get_net_data_json(net_data), orient="split")
+        table = generate_league_table_both(df, a, b)
+    except Exception as e:
+        return no_update, f"The table could not be made for these outcomes: {e}"
+    names = outcome_names if isinstance(outcome_names, list) else []
+    label = lambda k: names[k] if k < len(names) and names[k] else f"Outcome {k + 1}"
+    new = dict(league_data)
+    new["compared_outcomes"] = {"indices": [a, b], "names": [label(a), label(b)],
+                                "league_table": table.to_json(orient="split")}
+    return new, ""
+
+
+
+# ---------- no potential effect modifiers given in Setup: a highlighted warning ----------
+def effect_modifier_warning(effect_modifiers, setup_link=True):
+    """The warning shown on the Results page and in NMA-KIT when no potential effect modifiers were given."""
+    if isinstance(effect_modifiers, list) and len(effect_modifiers) > 0:
+        return None
+    return html.Div(
+        [
+            html.Span("!", className="ui-note-icon nma-warning-icon"),
+            html.Span([
+                html.B("Potential effect modifiers have not been provided, so transitivity cannot be evaluated. "),
+                "The plausibility of transitivity is an assumption of network meta-analysis: interpret the results "
+                "with caution. To evaluate it, add the potential effect modifiers in the ",
+                dcc.Link("Setup", href="/setup"),
+                " page (step \u201cSelect potential effect modifiers\u201d) and run the analysis again.",
+            ]),
+        ],
+        className="ui-note nma-warning-note",
+    )
+
+
+@callback(
+    Output("results_em_warning", "children"),
+    Input("results_ready_STORAGE", "data"),
+    Input("effect_modifiers_STORAGE", "data"),
+)
+def results_effect_modifier_warning(results_ready, effect_modifiers):
+    if not results_ready:
+        return None
+    return effect_modifier_warning(effect_modifiers)
+
+
+
+# publication year slider: the chosen year in its label ("Studies published up to 2016")
+clientside_callback(
+    "function(v) { return (v === null || v === undefined) ? window.dash_clientside.no_update : String(v); }",
+    Output("slider-year-value", "children"),
+    Input("slider-year", "value"),
+)

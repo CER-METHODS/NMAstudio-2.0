@@ -1,0 +1,164 @@
+/* =====================================================================
+   CINeMA page styles.
+   Colours, font and base size come from assets/theme.css (.nma-modern).
+   Everything is scoped under .cinema-page.
+   ===================================================================== */
+
+/* header: shared .ui-hero-compact in assets/theme.css */
+
+/* ---------- upload section ---------- */
+
+.cinema-page .cinema-upload-section {
+    max-width: 1040px; /* same width as the setup page */
+    margin: 0 auto;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+    gap: 1.5em;
+    align-items: start;
+}
+
+.cinema-page .cinema-upload-list {
+    display: grid;
+    gap: 1em;
+}
+
+.cinema-page .cinema-card {
+    padding: 1.25em 1.25em 0.75em;
+    background: var(--c-surface);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    transition: box-shadow 0.15s ease;
+}
+
+.cinema-page .cinema-card:hover {
+    box-shadow: var(--shadow-md);
+}
+
+.cinema-page .cinema-card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    margin-bottom: 1em;
+}
+
+.cinema-page .cinema-card-badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2em;
+    height: 2em;
+    font-weight: 700;
+    font-size: 0.9em;
+    color: var(--c-primary-dark);
+    background: var(--c-primary-soft);
+    border-radius: 50%;
+}
+
+.cinema-page .cinema-card-heading {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.cinema-page .cinema-card-label {
+    font-size: 0.8em;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-card-title {
+    font-size: 1.1em;
+    font-weight: 600;
+    color: var(--c-ink);
+    overflow-wrap: anywhere;
+}
+
+.cinema-page .cinema-dropzone {
+    cursor: pointer;
+    border: 2px dashed var(--c-border);
+    border-radius: var(--radius-md);
+    background: var(--c-canvas);
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cinema-page .cinema-dropzone:hover {
+    border-color: var(--c-primary);
+    background: var(--c-primary-soft);
+}
+
+.cinema-page .cinema-dropzone-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2em;
+    padding: 1.1em 1em;
+    text-align: center;
+    font-size: 0.95em;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-dropzone-icon {
+    font-size: 1.4em;
+    line-height: 1;
+    color: var(--c-primary);
+}
+
+.cinema-page .cinema-dropzone-link {
+    font-weight: 600;
+    color: var(--c-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.cinema-page .cinema-dropzone-hint {
+    font-size: 0.8em;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-filename {
+    min-height: 1.5em;
+    margin: 0.6em 0 0;
+    font-size: 0.9em;
+    font-weight: 500;
+    color: var(--c-success);
+    overflow-wrap: anywhere;
+}
+
+.cinema-page .cinema-filename:not(:empty)::before {
+    content: "✓ ";
+}
+
+/* ---------- side note ---------- */
+
+.cinema-page .cinema-note {
+    display: flex;
+    gap: 0.75em;
+    padding: 1em 1.1em;
+    font-size: 0.9em;
+    line-height: 1.55;
+    color: var(--c-ink);
+    background: var(--c-accent-soft);
+    border-radius: var(--radius-lg);
+}
+
+.cinema-page .cinema-note-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.5em;
+    height: 1.5em;
+    font-weight: 700;
+    font-style: italic;
+    font-family: Georgia, serif;
+    color: #fff;
+    background: var(--c-accent);
+    border-radius: 50%;
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 768px) {
+    .cinema-page .cinema-upload-section {
+        grid-template-columns: 1fr;
+    }
+
+}

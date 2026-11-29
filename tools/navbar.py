@@ -1,204 +1,91 @@
 import dash_bootstrap_components as dbc
 import dash_daq as daq
-from dash import Input, Output, State, html, dcc
+from dash import Input, Output, State, html, dcc, clientside_callback
 # from assets.Tabs.saveload_modal_button import saveload_modal
 
 NMASTUDIO_LOGO = "/assets/logos/NMAstudio_bold.png"
+NMA_KIT_LOGO = "/assets/logos/nma_kit_logo.png"  # shown in the header on the NMA-KIT page
 CRESS_LOGO = "/assets/logos/CRESS_logo.png"
 UP_LOGO = "/assets/logos/logo_universite_paris.jpg"
 
 
+def __nav_link(label, href, link_id=None):
+    kwargs = {"id": link_id} if link_id else {}
+    return dbc.NavLink(
+        label,
+        href=href,
+        external_link=True,
+        active="exact",  # adds the "active" class on the current page
+        className="nma-header-link",
+        **kwargs,
+    )
+
+
 def Navbar():
-    realhome_button = dbc.NavItem(
-        dbc.NavLink(
-            "HOME",
-            href="/home",
-            external_link=True,
-            style={"color": "#464d40", "fontFamily": "sans-serif ", "fontSize": "large"},
-        )
-    )
-    results_button = dbc.NavItem(
-        dbc.NavLink(
-            "RESULTS",
-            href="/results",
-            external_link=True,
-            style={
-                "color": "#464d40",
-                "fontFamily": "sans-serif ",
-                "fontSize": "large",
-            },
-        )
-    )
-    cinema_button = dbc.NavItem(
-        dbc.NavLink(
-            "CINeMA",
-            href="/cinema",
-            external_link=True,
-            style={
-                "color": "#464d40",
-                "fontFamily": "sans-serif ",
-                "fontSize": "large",
-            },
-        )
-    )
-    skt_button = dbc.NavItem(
-        dbc.NavLink(
-            "NMA-KIT",
-            href="/knowledge-translation",
-            external_link=True,
-            style={
-                "color": "#464d40",
-                "fontFamily": "sans-serif ",
-                "fontSize": "large",
-            },
-            id="skt_button",
-        )
-    )
-    setup_button = dbc.NavItem(
-        dbc.NavLink(
-            "SETUP",
-            href="/setup",
-            external_link=True,
-            style={
-                "color": "#464d40",
-                "fontFamily": "sans-serif ",
-                "fontSize": "large",
-            },
-            id="",
-        )
-    )
-    # skt_button = dbc.NavItem(dbc.NavLink('SKT TOOL', n_click=0,
-    #                                      style = {'color':'#white','font-family': "sans-serif ",
-    #                                               'font-size': '13px', 'pointer-events': 'stroke',
-    #                                               'padding': 'unset',
-    #                                               'margin-top':'-7px', 'border': 'none'}, id= 'skt_button'))
-
-    # doc_button = dbc.NavItem(dbc.NavLink('DOCUMENTATION', href="/doc", external_link=True,
-    #                                      style = {'color':'#white','font-family': "sans-serif ",
-    #                                               'font-size': '13px' }))
-    # news_button = dbc.NavItem(dbc.NavLink('NEWS', href="/news", external_link=True,
-    #                                      style = {'color':'#white','font-family': "sans-serif ",
-    #                                               'font-size': '13px' }))
-
-    # saveload_button = saveload_modal
-
-    navbar = dbc.Navbar(
+    """App header: logo on the left, page links on the right.
+    Styles: assets/header.css (colours from assets/theme.css)."""
+    return html.Header(
         [
             html.Div(
-                dbc.Col(
-                    html.Img(
-                        src=NMASTUDIO_LOGO,
-                        height="100px",
-                        style={
-                            # "filter": "invert()",
-                            # 'filter': 'invert(42 %) sepia(26 %) saturate(2474 %) hue-rotate(218deg) brightness(97 %) contrast(89 %)',
-                            #'filter': 'invert(44%) sepia(57%) saturate(3117%) hue-rotate(147deg) brightness(99%) contrast(94%)',
-                            # "paddingLeft": "2%",
-                            # "paddingRight": "2%",
-                            # "paddingBottom": "0.4%",
-                            # "paddingTop": "0.4%",
-                            "marginLeft": "50px",
-                        },
+                [
+                    html.A(
+                        html.Div(
+                            html.Img(src=NMASTUDIO_LOGO, className="nma-header-logo-img", alt="NMAstudio",
+                                     id="nma-header-logo"),
+                            className="namstudio-logo nma-header-logo",
+                        ),
+                        href="/",
+                        title="NMAstudio home",
                     ),
-                    className='namstudio-logo',
-                    sm=3,
-                    md=2,
-                ),
-                style={
-                    # "border": "0.01px white solid",
-                    "paddingBottom": "0.6%",
-                    "paddingLeft": "0.6%",
-                    "paddingRight": "0.6%",
-                    "paddingTop": "0.6%",
-                    # 'backgroundColor':'#304569'
-                },
+                    # NMA-KIT and About pages only: the NMA-KIT logo to the right of NMAstudio's (an image, not a link)
+                    html.Img(src=NMA_KIT_LOGO, alt="NMA-KIT", id="nma-header-kit-logo",
+                             className="nma-header-kit-logo", style={"display": "none"}),
+                ],
+                className="nma-header-logos",
             ),
-        # Browser compatibility warning - shown to non-Chrome users
-        # The browser-warning.js script in assets/ will show this for non-Chrome browsers
-        html.Div(
-            [
-                html.Span(
-                    "Warning: ",
-                    style={"fontWeight": "bold"},
-                ),
-                html.Span(
-                    "For the best experience, please use Google Chrome. "
-                    "Some features may not work properly in other browsers (Firefox, Safari, Edge)."
-                ),
-            ],
-            id="browser-warning",
-            className="browser-warning",
-            style={
-                "fontSize": "18px",
-                "textAlign": "center",
-                "color": "white",
-                "backgroundColor": "rgb(222, 132, 83)",
-                "padding": "12px 20px",
-                "borderRadius": "8px",
-                "margin": "0 auto",
-                "maxWidth": "800px",
-                "display": "none",  # Hidden by default, shown by browser-warning.js
-            },
-        ),
+            # Browser compatibility warning - shown to non-Chrome users
+            # The browser-warning.js script in assets/ will show this for non-Chrome browsers
             html.Div(
                 [
-                    dbc.Col(
-                        children=[
-                            dbc.Nav(
-                                [
-                                    realhome_button,
-                                    setup_button,
-                                    results_button,
-                                    cinema_button,
-                                    skt_button,
-                                ],
-                                navbar=True,
-                                style={
-                                    "textAlign": "center",
-                                    "paddingRight": "5%",
-                                    "paddingTop": "0.5%",
-                                    "marginLeft": "50px",
-                                    "justifyContent": "end",
-                                },
-                            ),
-                        ]
+                    html.Span("Warning: ", style={"fontWeight": "bold"}),
+                    html.Span(
+                        "For the best experience, please use Google Chrome. "
+                        "Some features may not work properly in other browsers (Firefox, Safari, Edge)."
                     ),
-                    # Toggle theme
-                    # dbc.Col([html.P(
-                    #     "Light",
-                    #     id='light_theme',
-                    #     style={'display': 'inline-block',
-                    #            'margin': 'auto', 'color':'white',
-                    #            'font-size': '10px',
-                    #            'padding-left': '0px'}),
-                    #     daq.ToggleSwitch(
-                    #         id='toggleTheme', value=True, color="#00418e",
-                    #         size=40, vertical=False,
-                    #         label={'label': "",
-                    #                'style': dict(color='white', font='0.5em')},
-                    #         labelPosition="top",
-                    #         style={'display': 'inline-block',
-                    #                'margin': 'auto', 'font-size': '10px',
-                    #                'padding-left': '2px',
-                    #                'padding-right': '2px'}),
-                    #     html.P('Dark',
-                    #            id='dark_theme',
-                    #            style={'display': 'inline-block',
-                    #                   'margin': 'auto', 'color':'white',
-                    #                   'font-size': '10px',
-                    #                   'padding-right': '10px'})
-                    #
-                    # ], style={'display': 'inline-block',
-                    #           'margin-top': '10px',  'margin-right': '25px'}
-                    # ),
-                    # dbc.Col(html.Img(src=UP_LOGO, height="57px"), style={'padding-right':'1%','padding-top':'0.3%','padding-bottom':'0.3%'},
-                    #     width="auto")
                 ],
-                className="child child-right",
+                id="browser-warning",
+                className="browser-warning",
+                style={"display": "none"},  # shown by browser-warning.js
+            ),
+            html.Nav(
+                [
+                    __nav_link("Home", "/"),
+                    __nav_link("Setup", "/setup"),
+                    __nav_link("Results", "/results"),
+                    __nav_link("CINeMA", "/cinema"),
+                    __nav_link("NMA-KIT", "/knowledge-translation", link_id="skt_button"),
+                    __nav_link("About", "/about"),
+                ],
+                className="nma-header-nav",
             ),
         ],
-        color="#ede9e5",
-        dark=True,
+        className="nma-header",
     )
 
-    return navbar
+
+# the header logos: NMAstudio's on every page (link to Home), larger on Home only (class "is-compact" on
+# the other pages, assets/header.css); on the NMA-KIT and About pages also NMA-KIT's on its right
+clientside_callback(
+    """
+    function(path) {
+        path = path || '/';
+        // NMA-KIT logo next to NMAstudio's: on the NMA-KIT and About pages
+        var kit = path.indexOf('/knowledge-translation') === 0 || path.indexOf('/about') === 0;
+        var home = path === '/' || path === '';
+        return [kit ? {} : {display: 'none'}, 'nma-header-logo-img' + (home ? '' : ' is-compact')];
+    }
+    """,
+    Output("nma-header-kit-logo", "style"),
+    Output("nma-header-logo", "className"),
+    Input("url", "pathname"),
+)

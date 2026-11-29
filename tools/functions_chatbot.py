@@ -10,7 +10,7 @@ def render_chat_input():
     chat_input = dbc.InputGroup(
         children=[
             dbc.Input(id="user-input", 
-                      placeholder="e.g. What is the side effects of eicosatetraenoic acid (ETA)?", 
+                      placeholder="e.g. What are the side effects of eicosatetraenoic acid (ETA)?", 
                       type="text", style={'width': '95%'}),
             dbc.Button(id="submit", children=">", color="success"),
         ],
@@ -90,10 +90,16 @@ def render_textbox(text:str, box:str = "AI"):
     
 ##################### chat model#################################################################
 import os
-llm = ChatGroq(temperature=0.8, 
+# openai/gpt-oss-20b is a reasoning model: its (hidden) reasoning counts in max_tokens, so with 300 tokens
+# it could use them all and return an empty answer. Low reasoning effort, reasoning not returned, and room
+# for the answer. Key: API_KEY, else GROQ_API_KEY.
+llm = ChatGroq(temperature=0.8,
                model="openai/gpt-oss-20b",
-               api_key = os.getenv("API_KEY"),
-               max_tokens=300
+               api_key=os.getenv("API_KEY") or os.getenv("GROQ_API_KEY"),
+               max_tokens=1024,
+               reasoning_effort="low",
+               reasoning_format="hidden",
+               max_retries=1,
                )
 # Define the system message introducing the AI assistant's capabilities.
 system = "You are a experienced clinicians."

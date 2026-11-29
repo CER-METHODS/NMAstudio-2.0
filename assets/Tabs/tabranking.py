@@ -3,39 +3,10 @@ from dash import dcc
 import dash_bootstrap_components as dbc
 import dash_daq as daq
 from assets.COLORS import *
-from assets.Infos.rankInfo import infoRank
 
 # Graph configurations shared between both graphs
-graph_config = {
-    "editable": True,
-    "edits": dict(
-        annotationPosition=True,
-        annotationTail=True,
-        annotationText=True,
-        axisTitleText=True,
-        colorbarPosition=True,
-        colorbarTitleText=False,
-        titleText=False,
-        legendPosition=True,
-        legendText=True,
-        shapePosition=True,
-    ),
-    "modeBarButtonsToRemove": [
-        "toggleSpikelines",
-        "resetScale2d",
-        "pan2d",
-        "select2d",
-        "lasso2d",
-        "autoScale2d",
-        "hoverCompareCartesian",
-    ],
-    "toImageButtonOptions": {
-        "format": "png",
-        "filename": "custom_image",
-        "scale": 5,
-    },
-    "displaylogo": False,
-}
+from tools.ui_components import graph_config as _graph_config  # one toolbar for every figure
+graph_config = _graph_config("ranking", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': True, 'colorbarTitleText': False, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True})
 
 graph_style = {
     "height": "99%",
@@ -84,8 +55,13 @@ heatmap_content = html.Div(
 # Scatter plot content (Tab 2)
 scatter_content = html.Div(
     id="ranking-scatter-container",
+    className="needs-two-outcomes",
     children=[
-        infoRank,
+        html.Div(
+            [html.Span("i", className="ui-note-icon"),
+             html.Span("The P-scores scatter plot compares two outcomes. Your analysis has only one outcome.")],
+            className="two-outcome-note",
+        ),
         dbc.Col(
             dbc.Row(
                 [

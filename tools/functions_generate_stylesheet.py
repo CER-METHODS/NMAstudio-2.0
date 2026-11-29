@@ -19,6 +19,7 @@ def __generate_stylesheet(
     dwld_button,
     dwld_button2,
     net_download_activation,
+    size_scale=1,
 ):
     # Guard: return empty stylesheet if elements is empty or None
     if not elements:
@@ -28,10 +29,12 @@ def __generate_stylesheet(
         (custom_nd_clr or DFLT_ND_CLR) if dd_nclr != "Default" else DFLT_ND_CLR
     )
     edges_color = (custom_edg_clr or "grey") if dd_eclr != "Default" else "grey"
-    label_size = (label_size or None) if dd_eclr != "Default" else None
-    treat_name = (treat_name or None) if dd_eclr != "Default" else None
+    # font size and intervention search apply whatever the edge colour choice
+    label_size = label_size or None
+    treat_name = treat_name or None
 
-    node_size = dd_nds or "Default"
+    # default: nodes sized by the number of randomised participants ("Equal size" = "Default")
+    node_size = dd_nds or "Tot randomized"
     node_size = node_size == "Tot randomized"
     edge_size = dd_egs or "Number of studies"
     edge_size = edge_size == "No size"
@@ -58,6 +61,7 @@ def __generate_stylesheet(
         node_size=node_size,
         edge_size=edge_size,
         label_size=label_size,
+        size_scale=size_scale,
     )
     edgedata = [el["data"] for el in elements if "target" in el["data"].keys()]
     all_nodes_id = [
@@ -77,6 +81,7 @@ def __generate_stylesheet(
                 nodes_opacity=0.2,
                 edges_opacity=0.1,
                 label_size=label_size,
+        size_scale=size_scale,
             )
             + [
                 {
@@ -123,6 +128,7 @@ def __generate_stylesheet(
                 nodes_opacity=0.2,
                 edges_opacity=0.1,
                 label_size=label_size,
+        size_scale=size_scale,
             )
             + [
                 {
@@ -168,6 +174,7 @@ def __generate_stylesheet(
             nd_col=nodes_color,
             node_size=node_size,
             label_size=label_size,
+        size_scale=size_scale,
         ) + [
             {
                 "selector": 'edge[id= "{}"]'.format(id),

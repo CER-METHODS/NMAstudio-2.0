@@ -1,11 +1,14 @@
 ###############################SETUP page###########################
 
 import dash
+import pandas as pd
 import json
 import os
 import re
+import time
 from urllib.parse import urlparse
 from dash import Input, Output, State, callback, html, dcc, ALL
+from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
 
 from assets.alerts import (  # type: ignore
@@ -27,7 +30,7 @@ from assets.storage import (  # type: ignore
 from assets.skt_storage import SKT_EMPTY_STORAGE  # type: ignore
 from assets.psoriasisDemo import PSORIASIS_DATA  # type: ignore
 from assets.Tabs.saveload_modal_button import saveload_modal  # type: ignore
-from assets.modal_values import file_upload_controls2  # type: ignore
+from assets.modal_values import options_format  # type: ignore
 
 # modal_checks moved to app.py global layout (dbc.Modal doesn't render in page layouts)
 from tools.functions_project_setup import (
@@ -38,6 +41,8 @@ from tools.functions_project_setup import (
     __upload_cinema,
     __variable_selection,
     __effect_modifier_options,
+    outcome_display_names,
+    outcome_panel_label,
 )  # type: ignore
 from tools.functions_modal_SUBMIT_data import (
     __data_trans,
@@ -53,11 +58,80 @@ from tools.functions_NMA_runs import (
 
 dash.register_page(__name__, path="/setup")
 
+def __connector(element_id):
+    """Thin vertical line between steps; callbacks toggle its `style`."""
+    return html.Div(
+        html.Span(),
+        id=element_id,
+        className="setup-connector",
+        style={"display": "none", "justifyContent": "center"},
+    )
+
+
+def __note(*children, text_id=None):
+    text_kwargs = {"id": text_id} if text_id else {}
+    return html.Div(
+        [html.Span("i", className="ui-note-icon"), html.Span(list(children), **text_kwargs)],
+        className="ui-note",
+    )
+
+
+def __overall_variables_note(data_format):
+    """Short side note for the 'Select overall variables' step, worded for the chosen format.
+    Required/optional is already shown in the field labels, so it is not repeated here."""
+    if data_format in ("contrast", "iv"):
+        intervention = html.Li([html.B("Intervention 1 / 2"), ": the two interventions compared in each row"])
+        unit = "rows"
+    else:
+        intervention = html.Li([html.B("Intervention"), ": the intervention of each arm"])
+        unit = "arms"
+    return [
+        html.Ul(
+            [
+                html.Li([html.B("Study ID"), ": the same on all rows of a study"]),
+                intervention,
+                html.Li([
+                    html.B("Intervention 1 / 2 class" if data_format in ("contrast", "iv") else "Intervention class"),
+                    ": used to colour the nodes of the network graph by class "
+                    "(Graph Options → Grouping by class). Without it, that option is not available",
+                ]),
+                html.Li([html.B("Study name"), ": optional; shown in the outputs instead of the study ID "
+                         "(it can be the same column as the study ID, which is always used for the analysis)"]),
+                html.Li([html.B("Publication year"), ": used to show the network over time"]),
+
+            ],
+            className="ui-note-list",
+        ),
+    ]
+
+
+def __card(title, body, title_id=None):
+    """Step card. The number in the badge is filled in by CSS (counter in setup.css),
+    counting only the steps that are visible."""
+    title_kwargs = {"id": title_id} if title_id else {}
+    return html.Div(
+        [
+            html.Div(
+                [
+                    html.Span(className="ui-badge setup-step-number"),
+                    html.P(title, className="ui-card-title", **title_kwargs),
+                ],
+                className="ui-card-header",
+            ),
+            *body,
+        ],
+        className="ui-card",
+    )
+
+
 layout = html.Div(
     id="upload_page",
-    style={"display": "grid"},
+    className="nma-modern setup-page",
     children=[
         dcc.Location(id="setup_page_location", refresh=True),
+        # "Import new data" (Results -> /setup?edit=1): the choices of the last import, used as the starting
+        # values of the steps (restore_import below)
+        dcc.Store(id="import_edit_RUN", storage_type="memory"),
         # STORAGE moved to app.py global layout for proper localStorage persistence
         # Alert modals moved to app.py global layout (available on all pages)
         # Hidden placeholder components for dynamic callbacks (prevent "nonexistent object" errors)
@@ -68,50 +142,52 @@ layout = html.Div(
             ],
             style={"display": "none"},
         ),
-        html.Br(),
-        html.Br(),
-        dbc.Row(
+        # ---------- header + toolbar ----------
+        html.Div(
             [
                 html.Div(
                     [
+                        html.Span("Project setup", className="ui-eyebrow"),
+                        html.H2("Import your dataset", className="ui-heading"),
+                        html.P(
+                            "Each new step appears once the previous one is done.",
+                            className="ui-intro",
+                        ),
+                    ],
+                    className="ui-hero-text",
+                ),
+                html.Div(
+                    [
+                        html.Button(
+                            "Load Psoriasis demo project",
+                            id="load_psor",
+                            n_clicks=0,
+                            className="ui-button ui-button-accent",
+                        ),
+                        saveload_modal,  # saveload_modal_button.py
                         html.A(
-                            html.Img(
-                                src="/assets/icons/reset.png",
-                                style={"width": "40px", "filter": "invert()"},
-                            ),  ##DIV RESET  BUTTON
+                            [
+                                html.Img(
+                                    src="/assets/icons/reset.png",
+                                    className="setup-reset-icon",
+                                ),
+                                "Reset",
+                            ],
                             id="reset_project",
                             href="#",
-                            style={"display": "grid", "justifyItems": "center"},
-                            className="reset-button",
+                            className="ui-button-secondary",
                         ),
                         dbc.Tooltip(
                             "Reset project - uploaded data will be lost",
-                            style={
-                                "color": "black",
-                                "fontSize": 9,
-                                "letterSpacing": "0.2rem",
-                            },
                             placement="top",
                             target="reset_project",
                         ),
                     ],
-                    style={
-                        "display": "flex",
-                        "alignItems": "center",
-                    },
+                    className="setup-toolbar ui-hero-actions",
                 ),
                 dcc.ConfirmDialog(
                     id="confirm-reset",
                     message="All changes will be lost! Are you sure you want to continue?",
-                ),
-                dbc.Button(
-                    "Load Psoriasis Demo Project",
-                    id="load_psor",
-                    n_clicks=0,
-                    style={
-                        "backgroundColor": "#00ab9c",
-                        "height": "40px",
-                    },
                 ),
                 dcc.ConfirmDialog(
                     id="confirm-psor",
@@ -133,526 +209,296 @@ layout = html.Div(
                     id="error-protocol-link",
                     message="Invalid URL. Please enter a valid protocol link (e.g., https://example.com/protocol).",
                 ),
-                saveload_modal,  # saveload_modal_button.py
             ],
-            style={
-                "display": "flex",
-                "gap": "15px",
-                "justifyContent": "center",
-                "alignItems": "center",
-            },
+            className="ui-hero ui-hero-compact",
         ),
-        dbc.Row(
+        # Message shown when uploader is hidden (project loaded): at the top, under the title card
+        html.Div(
+            __note("Import new data: the dataset and the choices of your last import are filled in below. Add "
+                   "outcomes, optional variables or effect modifiers, change any step, or upload an updated file "
+                   "(the choices are kept where its columns are the same), then click \u201cSubmit and setup "
+                   "analysis\u201d."),
+            id="import_edit_note",
+            className="setup-hidden-message",
+            style={"display": "none"},
+        ),
+        html.Div(
+            __note("The choices of this project were not saved with it (the demo, or a project imported or saved "
+                   "with an earlier version), so they were reconstructed from the data: please check each step."),
+            id="import_inferred_note",
+            className="setup-hidden-message",
+            style={"display": "none"},
+        ),
+        html.Div(
+            __note("To upload a new dataset, first reset the project with the Reset button above. To run a new "
+                   "analysis of the dataset already imported, use ", html.A("Setup new analysis", href="/setup-analysis"),
+                   "."),
+            id="uploader-hidden-message",
+            className="setup-hidden-message",
+            style={"display": "none"},
+        ),
+        # ---------- 1. project details: title + protocol link ----------
+        html.Div(
             [
-                dbc.Col(
+                __card(
+                    "Project details",
                     [
-                        html.P(
-                            "Project title:",
-                            id="project-title-label",
-                            className="selcect_title",
-                        ),
                         html.Div(
                             [
-                                dcc.Input(
-                                    id="project-title",
-                                    className="upload_radio",
-                                    style={"width": "500px"},
-                                    placeholder="Enter your project title",
-                                ),
-                                dbc.Button(
-                                    "OK",
-                                    n_clicks=0,
-                                    id="project_title_button",
-                                    disabled=True,
-                                    style={
-                                        "color": "white",
-                                        "backgroundColor": "orange",
-                                        "display": "inline-block",
-                                        "justifySelf": "center",
-                                        "border": "unset",
-                                        "padding": "4px",
-                                    },
-                                ),
-                            ],
-                            style={
-                                "display": "flex",
-                                "gap": "10px",
-                                "justifySelf": "center",
-                            },
-                        ),
-                    ],
-                    style={
-                        "display": "grid",
-                        "backgroundColor": "beige",
-                        "width": "600px",
-                        "justifyContent": "center",
-                        "padding": "15px 20px 20px 20px",
-                        "alignItems": "center",
-                    },
-                ),
-                dbc.Col(
-                    html.Div(
-                        html.Span(
-                            "*Enter a descriptive title for your network meta-analysis project.",
-                            className="upload_instuspan",
-                        )
-                    ),
-                    className="upload_instrucol",
-                ),
-            ],
-            id="project-title-input",
-            className="upload_row",
-        ),
-        html.Br(),
-        dbc.Row(
-            [
-                dbc.Col(
-                    [
-                        html.P(
-                            "Protocol link:",
-                            id="protocol-link-label",
-                            className="selcect_title",
-                        ),
-                        html.Div(
-                            [
-                                dcc.Input(
-                                    id="protocol-link",
-                                    className="upload_radio",
-                                    style={"width": "500px"},
-                                    placeholder="Enter protocol URL or DOI",
-                                ),
-                                dbc.Button(
-                                    "OK",
-                                    n_clicks=0,
-                                    id="protocol_link_button",
-                                    disabled=True,
-                                    style={
-                                        "color": "white",
-                                        "backgroundColor": "orange",
-                                        "display": "inline-block",
-                                        "justifySelf": "center",
-                                        "border": "unset",
-                                        "padding": "4px",
-                                    },
-                                ),
-                            ],
-                            style={
-                                "display": "flex",
-                                "gap": "10px",
-                                "justifySelf": "center",
-                            },
-                        ),
-                    ],
-                    style={
-                        "display": "grid",
-                        "backgroundColor": "beige",
-                        "width": "600px",
-                        "justifyContent": "center",
-                        "padding": "15px 20px 20px 20px",
-                        "alignItems": "center",
-                    },
-                ),
-                dbc.Col(
-                    html.Div(
-                        html.Span(
-                            "*NMAStudio requires users to provide protocol links or DOI.",
-                            className="upload_instuspan",
-                        )
-                    ),
-                    className="upload_instrucol",
-                ),
-            ],
-            id="protocol-link-input",
-            className="upload_row",
-        ),
-        html.Br(),
-        dbc.Row(
-            html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-            style={"display": "none", "justifyContent": "center"},
-            id="arrow_protocol",
-        ),
-        html.Br(),
-        dbc.Row(
-            id="uploader",
-            style={
-                "display": "grid",
-                "justifyContent": "center",
-                "width": "1000px",
-                "justifySelf": "center",
-                "margin": "0 auto",
-            },
-            children=[
-                dbc.Row(
-                    [
-                        dbc.Col(
-                            [
-                                html.Div(
-                                    dcc.Upload(
-                                        [
-                                            "Drag and Drop or ",
-                                            html.A(
-                                                "Select a File",
-                                                style={"color": "#1EAEDB"},
-                                            ),
-                                        ],
-                                        id="datatable-upload2",
-                                        multiple=False,
-                                        className="control-upload",
-                                        style={
-                                            "width": "100%",
-                                            "height": "60px",
-                                            "lineHeight": "60px",
-                                            "borderWidth": "1px",
-                                            "borderStyle": "dashed",
-                                            "borderRadius": "5px",
-                                            "textAlign": "center",
-                                            "margin": "10px",
-                                            "font-size": "x-large",
-                                            "color": "black",
-                                        },
-                                    ),
-                                    style={"display": "inline-block"},
-                                ),
+                                html.P("Project title:", id="project-title-label", className="ui-subtitle"),
                                 html.Div(
                                     [
-                                        html.P("", style={"paddingLeft": "10px"}),
-                                        html.P(
-                                            "",
-                                            id="uploaded_datafile2",
-                                            style={
-                                                "color": "violet",
-                                                "padding-left": "20px",
-                                                "font-size": "x-large",
-                                            },
+                                        dcc.Input(
+                                            id="project-title",
+                                            className="ui-input",
+                                            placeholder="Enter your project title",
+                                        ),
+                                        html.Button(
+                                            "Save",
+                                            n_clicks=0,
+                                            id="project_title_button",
+                                            disabled=True,
+                                            className="ui-button",
                                         ),
                                     ],
-                                    style={
-                                        "fontFamily": "italic",
-                                        "display": "inline-block",
-                                    },
+                                    className="ui-input-row",
                                 ),
                             ],
-                            style={"display": "inline-block", "justifySelf": "center"},
+                            id="project-title-input",
                         ),
-                        # dbc.Col([html.Br(),html.Ul(id="file-list2", style={'marginLeft': '15px', 'color':'white','opacity':'60%'})],
-                        #         style={'display': 'inline-block'}),
-                        dbc.Col(
-                            html.Div(
-                                html.Span(
-                                    "* The dataset should be uploaded as the csv format",
-                                    className="upload_instuspan",
-                                )
-                            ),
-                            className="upload_instrucol",
-                        ),
-                    ],
-                    className="upload_row",
-                    id="upload_original_data",
-                ),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step1",
-                ),
-                html.Br(),
-                html.Div(
-                    dbc.Row(
-                        [
-                            dbc.Col(file_upload_controls2),
-                            dbc.Col(
+                        html.Div(
+                            [
+                                html.P("Protocol link:", id="protocol-link-label", className="ui-subtitle"),
                                 html.Div(
                                     [
-                                        html.Span(
-                                            "*You can click the link the see the differences between the formats:",
-                                            className="upload_instuspan",
+                                        dcc.Input(
+                                            id="protocol-link",
+                                            className="ui-input",
+                                            placeholder="Enter protocol URL or DOI",
                                         ),
-                                        dbc.NavLink(
-                                            "Link",
-                                            active=True,
-                                            external_link=True,
-                                            href="assets/data format.pdf",
-                                            style={"color": "blue"},
+                                        html.Button(
+                                            "Save",
+                                            n_clicks=0,
+                                            id="protocol_link_button",
+                                            disabled=True,
+                                            className="ui-button",
                                         ),
-                                    ]
+                                    ],
+                                    className="ui-input-row",
                                 ),
-                                className="upload_instrucol",
+                            ],
+                            id="protocol-link-input",
+                        ),
+                    ],
+                ),
+                __note(
+                    "Enter a descriptive title for your network meta-analysis project.\n"
+                    "NMAstudio requires a link to the protocol or its DOI."
+                ),
+            ],
+            className="setup-step setup-step-details",
+        ),
+        __connector("arrow_protocol"),
+        # ---------- data upload and analysis steps ----------
+        html.Div(
+            id="uploader",
+            className="setup-steps",
+            style={"display": "block"},
+            children=[
+                # 2. upload dataset
+                html.Div(
+                    [
+                        __card(
+                            "Upload your dataset",
+                            [
+                                dcc.Upload(
+                                    html.Div(
+                                        [
+                                            html.Span("⇪", className="ui-dropzone-icon"),
+                                            html.Span(
+                                                [
+                                                    "Drag and drop or ",
+                                                    html.Span("select a file", className="ui-dropzone-link"),
+                                                ]
+                                            ),
+                                            html.Span("CSV file", className="ui-dropzone-hint"),
+                                        ],
+                                        className="ui-dropzone-inner",
+                                    ),
+                                    id="datatable-upload2",
+                                    multiple=False,
+                                    className="ui-dropzone",
+                                ),
+                                html.P("", id="uploaded_datafile2", className="ui-filename"),
+                            ],
+                        ),
+                        __note("The dataset should be uploaded in CSV format."),
+                    ],
+                    className="setup-step",
+                    id="upload_original_data",
+                ),
+                __connector("arrow_step1"),
+                # 3. data format
+                html.Div(
+                    [
+                        __card(
+                            "Select the format of your dataset",
+                            [
+                                dcc.RadioItems(
+                                    id="radio-format",
+                                    options=options_format,
+                                    className="ui-choices",
+                                ),
+                            ],
+                        ),
+                        __note(
+                            "See the differences between the formats in ",
+                            html.A(
+                                "this guide (PDF)",
+                                href="assets/data format.pdf",
+                                target="_blank",
                             ),
-                        ],
-                        className="upload_row",
-                    ),
+                            ".",
+                        ),
+                    ],
+                    className="setup-step",
                     style={"display": "none", "justifyContent": "center"},
                     id="dropdowns-DIV2",
                 ),
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step_2",
-                ),
-                html.Br(),
+                __connector("arrow_step_2"),
+                # 4. study-level variables
                 html.Div(
                     [
-                        dbc.Row(
-                            [
-                                dbc.Col(id="select-box-1"),
-                                dbc.Col(
-                                    html.Div(
-                                        html.Span(
-                                            "*studlab: study ID or study name \n*rob: risk of bias should be encoded in your data file as either {1,2,3}, {l,m,h} or {L,M,H}, the arms in the same study should have the same rob value. \n*year: year of publication",
-                                            className="upload_instuspan",
-                                        )
-                                    ),
-                                    className="upload_instrucol",
-                                ),
-                            ],
-                            className="upload_row",
-                        )
+                        __card(
+                            "Select overall variables",
+                            [html.Div(id="select-box-1"), html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
+                        ),
+                        __note(
+                            *__overall_variables_note(None),
+                            text_id="overall-variables-note",
+                        ),
                     ],
+                    className="setup-step",
                     style={"display": "none", "justifyContent": "center"},
                     id="select-overall",
                 ),
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step_3",
-                ),
-                html.Br(),
-                dbc.Row(
+                __connector("arrow_step_3"),
+                # 5. number of outcomes
+                html.Div(
                     [
-                        dbc.Col(
+                        __card(
+                            "Enter the number of outcomes",
                             [
-                                html.P(
-                                    "Enter the number of outcomes:",
-                                    className="selcect_title",
-                                ),
                                 html.Div(
                                     [
                                         dcc.Input(
                                             id="number-outcomes",
-                                            className="upload_radio",
-                                            style={"width": "100px"},
+                                            className="ui-input setup-input-number",
                                             type="number",
                                             min=1,
                                         ),
-                                        dbc.Button(
+                                        html.Button(
                                             "OK",
                                             n_clicks=0,
                                             id="num_outcomes_button",
                                             disabled=True,
-                                            style={
-                                                "color": "white",
-                                                "backgroundColor": "orange",
-                                                "display": "inline-block",
-                                                "justifySelf": "center",
-                                                "border": "unset",
-                                                "padding": "4px",
-                                            },
+                                            className="ui-button",
                                         ),
                                     ],
-                                    style={
-                                        "display": "flex",
-                                        "justifyContent": "space-evenly",
-                                        "width": "150px",
-                                        "justifySelf": "center",
-                                    },
+                                    className="ui-input-row",
                                 ),
                             ],
-                            style={
-                                "display": "grid",
-                                "backgroundColor": "beige",
-                                "width": "500px",
-                                "justifyContent": "center",
-                                "height": "100px",
-                                "alignItems": "center",
-                            },
                         ),
-                        dbc.Col(
-                            html.Div(
-                                html.Span(
-                                    "*NMAStudio now supports any number of outcomes.",
-                                    className="upload_instuspan",
-                                )
-                            ),
-                            className="upload_instrucol",
-                        ),
+                        __note("NMAstudio supports any number of outcomes."),
                     ],
                     id="number-outcomes-input",
-                    className="upload_row",
+                    className="setup-step",
                 ),
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step_4",
-                ),
-                html.Br(),
+                __connector("arrow_step_primary"),
+                # 6. outcome types and names
                 html.Div(
-                    dbc.Row(
-                        [
-                            dbc.Col(id="outcomes_primary"),
-                            dbc.Col(
-                                html.Div(
-                                    html.Span(
-                                        '*Select two primary outcomes for league table. Select "skip" if not applicable',
-                                        className="upload_instuspan",
-                                    )
-                                ),
-                                className="upload_instrucol",
-                            ),
-                        ],
-                        className="upload_row",
-                    ),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="select-out-primary",
-                ),
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step_primary",
-                ),
-                html.Br(),
-                html.Div(
-                    dbc.Row(
-                        [
-                            dbc.Col(id="outcomes_type"),
-                            dbc.Col(
-                                html.Div(
-                                    html.Span(
-                                        "*Select binary or continuous and enter the corresponding name for each outcome",
-                                        className="upload_instuspan",
-                                    )
-                                ),
-                                className="upload_instrucol",
-                            ),
-                        ],
-                        className="upload_row",
-                    ),
+                    [
+                        __card(
+                            "Outcome types and names",
+                            [html.Div(id="outcomes_type", className="setup-outcome-list")],
+                        ),
+                        __note("Select binary or continuous and enter the name of each outcome."),
+                    ],
+                    className="setup-step",
                     style={"display": "none", "justifyContent": "center"},
                     id="select-out-type",
                 ),
-                html.Br(),
-                # dbc.Row(
-                #     html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                #     style={"display": "none", "justifyContent": "center"},
-                #     id="arrow_step_cinema",
-                # ),
-                # html.Br(),
-                # html.Div(
-                #     dbc.Row(
-                #         [
-                #             dbc.Col(id="cinema_file"),
-                #             dbc.Col(
-                #                 html.Div(
-                #                     html.Span(
-                #                         "* If you want to include CINeMA certainty of evidence in the league tables and the knowledge translation tool for multiple outcomes, you must upload the CINeMA reporting files for the corresponding outcomes here.",
-                #                         className="upload_instuspan",
-                #                     )
-                #                 ),
-                #                 className="upload_instrucol",
-                #             ),
-                #         ],
-                #         className="upload_row",
-                #     ),
-                #     style={"display": "none", "justifyContent": "center"},
-                #     id="cinema-file-upload",
-                # ),   
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step_5",
-                ),
-                html.Br(),
+                __connector("arrow_step_4"),
+                # 7. outcomes for the league table
                 html.Div(
-                    dbc.Row(
-                        [
-                            dbc.Col(id="variable_selection"),
-                            dbc.Col(
-                                html.Div(
-                                    html.Span(
-                                        '* In this box, each variable should refer to a unique coulum in your dataset. For example, if you have two outcomes and the number of participants are the same in each study for two outcomes. The number of participants refer to column "N" in your dataset. Do not select "N" for both outcome 1 and 2. In this case, you need to create another column "N2" for outcome 2. ',
-                                        className="upload_instuspan",
-                                    )
-                                ),
-                                className="upload_instrucol",
-                            ),
-                        ],
-                        className="upload_row",
-                    ),
+                    [
+                        __card(
+                            "Select two outcomes for the main league table",
+                            [html.Div(id="outcomes_primary")],
+                        ),
+                        __note("Select the two outcomes shown first in the league table for two outcomes: the "
+                               "first one in the lower triangle, the second one in the upper triangle. \"Skip\" "
+                               "uses the first two outcomes. In the Results page you can then make this table for "
+                               "any other two outcomes."),
+                    ],
+                    className="setup-step",
+                    style={"display": "none", "justifyContent": "center"},
+                    id="select-out-primary",
+                ),
+                __connector("arrow_step_5"),
+                # 8. effect size, direction and variables per outcome
+                html.Div(
+                    [
+                        __card(
+                            "Effect size, direction and variables",
+                            [html.Div(id="variable_selection"), html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
+                        ),
+                        __note(
+                            "Within one outcome, each variable needs its own column (e.g. not the same column for "
+                            "the events and the participants). The same column can be used for different outcomes, "
+                            'e.g. one "N" column for the participants of two outcomes. Risk of bias is optional and '
+                            "can differ between outcomes (or be the same column)."
+                        ),
+                    ],
+                    className="setup-step",
                     style={"display": "none", "justifyContent": "center"},
                     id="select_variables",
                 ),
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step3",
-                ),
-                html.Br(),
+                __connector("arrow_step3"),
+                # 9. effect modifiers
                 html.Div(
-                    dbc.Row(
-                        [
-                            dbc.Col(id="select_effect_modifier"),
-                            dbc.Col(
-                                html.Div(
-                                    html.Span(
-                                        '*Select potential effect modifiers you want to check. If you do not want to check, please tick "skip".\n*When you upload long format dataset, the arms in the same study should have the same effect modifier value',
-                                        className="upload_instuspan",
-                                    )
-                                ),
-                                className="upload_instrucol",
-                            ),
-                        ],
-                        className="upload_row",
-                    ),
+                    [
+                        __card(
+                            "Select potential effect modifiers",
+                            [html.Div(id="select_effect_modifier")],
+                        ),
+                        __note(
+                            'Select the potential effect modifiers you want to check, or tick "Skip".\n'
+                            "For long-format datasets, arms of the same study should have the same "
+                            "effect modifier value."
+                        ),
+                    ],
+                    className="setup-step",
                     style={"display": "none", "justifyContent": "center"},
                     id="effect_modifier_select",
                 ),
-                html.Br(),
-                dbc.Row(
-                    html.Img(src="/assets/icons/arrow.png", style={"width": "60px"}),
-                    style={"display": "none", "justifyContent": "center"},
-                    id="arrow_step4",
-                ),
-                html.Br(),
-                dbc.Row(
-                    dbc.Button(
-                        "Run Analysis",
-                        id="upload_modal_data2",
-                        className="",
-                        disabled=True,
-                        style={
-                            "color": "white",
-                            "background-color": "orange",
-                            "font-size": "x-large",
-                            "display": "inline-block",
-                            "justify-self": "center",
-                            "border": "unset",
-                            "padding": "4px",
-                        },
-                    ),
+                __connector("arrow_step4"),
+                # import finished: the intervention names to check, then the next page (pages/setup_analysis.py)
+                html.Div(
+                    [
+                        html.Div(id="setup_treatment_preview", className="setup-treatments"),
+                        html.Button(
+                            "Submit and setup analysis",
+                            id="upload_modal_data2",
+                            disabled=True,
+                            className="ui-button ui-button-accent setup-run-button",
+                        ),
+                    ],
+                    className="setup-run",
                     style={"display": "none"},
                     id="run_button",
                 ),
-                html.Br(),
-                html.Br(),
             ],
-        ),
-        # Message shown when uploader is hidden (project loaded)
-        html.Div(
-            html.P(
-                "In order to upload new csv you have to click the reset button",
-                style={
-                    "color": "#888",
-                    "fontStyle": "italic",
-                    "textAlign": "center",
-                    "padding": "20px",
-                },
-            ),
-            id="uploader-hidden-message",
-            style={"display": "none"},
         ),
         # modal_checks moved to app.py global layout (dbc.Modal doesn't render in page layouts)
         # Error modals for R analysis failures
@@ -662,6 +508,11 @@ layout = html.Div(
         R_errors_league,
         R_errors_funnel,
         html.Div(id="dummy-console-logger", style={"display": "none"}),
+        # ("step finished" signals of the analysis chain: app.py, as the analysis runs from /setup-analysis;
+        # each holds a fresh timestamp after a successful step, so the next step always starts)
+        # Set when the project is reset; a clientside callback then reloads the page so
+        # every setup box (uploaded file, format, columns, outcomes...) starts empty again.
+        dcc.Store(id="reset_done_RUN", storage_type="memory"),
     ],
 )
 
@@ -707,7 +558,11 @@ def display_confirm(value):
 
 
 @callback(
-    STORAGEOUTPUT + [Output("treatment_fullnames_SKT", "data", allow_duplicate=True)],
+    STORAGEOUTPUT
+    + [
+        Output("treatment_fullnames_SKT", "data", allow_duplicate=True),
+        Output("reset_done_RUN", "data"),
+    ],
     [Input("confirm-reset", "submit_n_clicks")],
     [STORAGESTATE],
     prevent_initial_call=True,
@@ -715,12 +570,30 @@ def display_confirm(value):
 def empty_stt(_nclicks, storagium):
     # Guard: only proceed if user actually clicked (not on initial page load)
     if not _nclicks or _nclicks == 0:
-        return [dash.no_update] * (len(STORAGEOUTPUT) + 1)
+        return [dash.no_update] * (len(STORAGEOUTPUT) + 2)
     res = __load_project(storagium, EMPTY_STORAGE)
     idx = __get_state_of("results_ready_STORAGE")
     print(f"[DEBUG] empty_stt (reset): results_ready at index {idx} = {res[idx]}")
-    # Also clear SKT storage
-    return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"]]
+    # Also clear SKT storage; the reset signal reloads the page (see clientside callback below)
+    return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], time.time()]
+
+
+# After a reset, reload the setup page so the upload box and all selections are cleared too
+# (they are page components, not stored data). The short delay lets the cleared stores
+# be written to localStorage before the reload.
+dash.clientside_callback(
+    """
+    function(resetDone) {
+        if (resetDone) {
+            setTimeout(function() { window.location.reload(); }, 400);
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("reset_done_RUN", "modified_timestamp"),
+    Input("reset_done_RUN", "data"),
+    prevent_initial_call=True,
+)
 
 
 # Load psoriasis CHECKED
@@ -762,20 +635,56 @@ def load_psr(_nclicks, storagium):
     return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], "/results"]
 
 
-# Auto-redirect to results when project is uploaded (triggered by upload, not by results_ready)
+# "Import new data" (Results): /setup?edit=1 reopens the import with the dataset already imported (no new
+# upload needed) and the choices of the last import as starting values of every step (import_edit_RUN)
 @callback(
-    Output("setup_page_location", "pathname", allow_duplicate=True),
-    Input("project_upload_trigger", "data"),
-    prevent_initial_call=True,
+    Output("datatable-upload2", "contents", allow_duplicate=True),
+    Output("datatable-upload2", "filename", allow_duplicate=True),
+    Output("import_edit_RUN", "data"),
+    Output("radio-format", "value", allow_duplicate=True),
+    Output("number-outcomes", "value", allow_duplicate=True),
+    Output("num_outcomes_button", "n_clicks", allow_duplicate=True),
+    Output("import_edit_note", "style"),
+    Output("import_inferred_note", "style"),
+    Input("setup_page_location", "search"),
+    State("raw_data_STORAGE", "data"),
+    State("import_settings_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    State("number_outcomes_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    State("effect_modifiers_STORAGE", "data"),
+    prevent_initial_call="initial_duplicate",
 )
-def redirect_after_project_upload(upload_trigger):
-    """Redirect to results page only when a project is uploaded (not when results_ready changes)"""
-    if upload_trigger is not None:
-        print(
-            f"[DEBUG] redirect_after_project_upload: Upload detected, redirecting to /results"
-        )
-        return "/results"
-    return dash.no_update
+def restore_import(search, raw_data, settings, net_data, n_out, names, modifiers):
+    hidden = {"display": "none"}
+    if "edit=1" not in str(search or "") or not isinstance(raw_data, dict) or not raw_data.get("data"):
+        return [dash.no_update] * 6 + [hidden, hidden]
+    import base64
+    import io
+    try:
+        df = pd.read_json(io.StringIO(raw_data["data"]), orient="split")
+    except ValueError:
+        return [dash.no_update] * 6 + [hidden, hidden]
+    contents = "data:text/csv;base64," + base64.b64encode(df.to_csv(index=False).encode("utf-8")).decode()
+    settings = settings if isinstance(settings, dict) else {}
+    if not settings.get("format") and net_data:
+        # no choices saved with this project: reconstructed from the analysed data
+        from tools.functions_project_setup import infer_import_settings
+        from tools.utils import get_net_data_json
+        try:
+            net_df = pd.read_json(io.StringIO(get_net_data_json(net_data)), orient="split")
+            settings = infer_import_settings(df, net_df, n_out, names, modifiers)
+        except Exception as e:  # keep the dataset; the steps then start empty
+            print(f"[import new data] choices could not be reconstructed: {e}")
+    stem = str(settings.get("filename") or "dataset").rsplit(".", 1)[0]
+    n = settings.get("n")
+    return (contents, f"{stem}.csv", settings or None, settings.get("format") or dash.no_update,
+            str(n) if n else dash.no_update, 1 if n else dash.no_update, {"display": "block"},
+            {"display": "block"} if settings.get("inferred") else hidden)
+
+
+# (after a project is loaded, Results opens: clientside callback in assets/Tabs/saveload_modal_button.py,
+# as the Save / Load window is also on the Results and NMA-KIT pages)
 
 
 ### ---------------- PROJECT SETUP --------------- ###
@@ -820,21 +729,7 @@ def update_options(
 # return __second_options(search_value_format, search_value_outcome1, search_value_outcome2, contents, filename)
 
 
-@callback(
-    [
-        Output("outcomes_primary", "children"),
-        Output("arrow_step_4", "style"),
-        Output("select-out-primary", "style"),
-    ],
-    [
-        Input("number-outcomes", "value"),
-        Input("num_outcomes_button", "n_clicks"),
-    ],
-)
-def update_primary_outcomes(number_outcomes, click):
-    return __primaryout_selection(number_outcomes, click)
-
-
+# Step 6: outcome types and names - opens when the number of outcomes is confirmed
 @callback(
     [
         Output("outcomes_type", "children"),
@@ -843,13 +738,91 @@ def update_primary_outcomes(number_outcomes, click):
     ],
     [
         Input("number-outcomes", "value"),
-        Input({"type": "outcomeprimary", "index": ALL}, "value"),
-        Input({"type": "noprimary", "index": ALL}, "value"),
+        Input("num_outcomes_button", "n_clicks"),
+    ],
+    State("import_edit_RUN", "data"),
+    State("radio-format", "value"),
+)
+def update_outcomes_type(number_outcomes, click, preset=None, data_format=None):
+    return __outcomes_type(number_outcomes, click, preset, data_format)
+
+
+# Step 7: outcomes for the league table - opens once every outcome has a type (only for 3+ outcomes)
+@callback(
+    [
+        Output("outcomes_primary", "children"),
+        Output("arrow_step_4", "style"),
+        Output("select-out-primary", "style"),
+    ],
+    [
+        Input("number-outcomes", "value"),
+        Input({"type": "outcometype", "index": ALL}, "value"),
+    ],
+    [
+        State({"type": "nameoutcomes", "index": ALL}, "value"),
+        State({"type": "outcomeprimary", "index": ALL}, "value"),
+        State({"type": "noprimary", "index": ALL}, "value"),
+        State("import_edit_RUN", "data"),
     ],
 )
-def update_outcomes_type(number_outcomes, primary_out, noprimary):
-    return __outcomes_type(number_outcomes, primary_out, noprimary)
+def update_primary_outcomes(number_outcomes, outcometype, names, primary, skip, preset=None):
+    n = int(number_outcomes) if number_outcomes else 0
+    # "Import new data": the two outcomes chosen in the last import, until the user chooses
+    if preset and not any(primary or []) and preset.get("league"):
+        primary = preset.get("league")
+    if n in (1, 2):
+        # Nothing to choose: with 2 outcomes both go in the combined league table,
+        # with 1 there is no combined table. The step stays hidden but its checklists
+        # carry that choice, so the following steps and the analysis work as before.
+        primary, skip = ([[0, 1]], [[]]) if n == 2 else ([[]], [["no"]])
+        children, _, _ = __primaryout_selection(n, outcometype, names, primary, skip)
+        hidden = {"display": "none", "justifyContent": "center"}
+        return children, hidden, hidden
+    return __primaryout_selection(number_outcomes, outcometype, names, primary, skip)
 
+
+def _name_typed_or_stop(n_names):
+    """The two label callbacks below only answer a name being typed. They also fire when the number of
+    outcomes changes (outcome rows added or removed), at the same moment as the panels they write into
+    are rebuilt (already with the names): writing into the old panels then breaks the Dash front end,
+    which stops applying any later update (the page "gets stuck")."""
+    ctx = dash.callback_context
+    trig = ctx.triggered_id
+    if not (isinstance(trig, dict) and trig.get("type") == "nameoutcomes"):
+        raise PreventUpdate
+    if any(int(o["id"]["index"]) >= n_names for o in ctx.outputs_list):
+        raise PreventUpdate
+
+
+# Show outcome names (instead of numbers) in later steps while the user types them.
+# Only labels change, so selections already made are kept.
+@callback(
+    Output({"type": "outcomeprimary", "index": ALL}, "options"),
+    Input({"type": "nameoutcomes", "index": ALL}, "value"),
+    prevent_initial_call=True,
+)
+def update_primary_outcome_labels(names):
+    _name_typed_or_stop(len(names))
+    names_resolved = outcome_display_names(names, len(names))
+    options = [{"label": n, "value": i} for i, n in enumerate(names_resolved)]
+    return [options for _ in dash.callback_context.outputs_list]
+
+
+@callback(
+    Output({"type": "outcomepanel_label", "index": ALL}, "children"),
+    Input({"type": "nameoutcomes", "index": ALL}, "value"),
+    prevent_initial_call=True,
+)
+def update_outcome_panel_labels(names):
+    _name_typed_or_stop(len(names))
+    outputs = dash.callback_context.outputs_list
+    total = len(outputs)
+    names_resolved = outcome_display_names(names, total)
+    labels = []
+    for out in outputs:
+        i = int(out["id"]["index"])
+        labels.append(outcome_panel_label(names_resolved[i], i, total))
+    return labels
 
 
 # @callback(
@@ -872,28 +845,99 @@ def update_outcomes_type(number_outcomes, primary_out, noprimary):
 
 
 
+# Step 8: effect size, direction and variables per outcome
 @callback(
-    [
-        Output("variable_selection", "children"),
-        Output("arrow_step_5", "style"),
-        Output("select_variables", "style"),
-    ],
+    Output("variable_selection", "children"),
     [
         Input("number-outcomes", "value"),
         Input({"type": "outcometype", "index": ALL}, "value"),
         Input("radio-format", "value"),
     ],
-    [State("datatable-upload2", "contents"), State("datatable-upload2", "filename")],
+    [
+        State("datatable-upload2", "contents"),
+        State("datatable-upload2", "filename"),
+        State({"type": "nameoutcomes", "index": ALL}, "value"),
+        State("import_edit_RUN", "data"),
+    ],
 )
 def update_variable_selection(
-    number_outcomes, outcometype, data_format, contents, filename
+    number_outcomes, outcometype, data_format, contents, filename, names, preset=None
 ):
     return __variable_selection(
-        number_outcomes, outcometype, data_format, contents, filename
+        number_outcomes, outcometype, data_format, contents, filename, names, preset
     )
 
 
+# Step 8 opens once every outcome has a type and the league-table choice is made
+@callback(
+    [
+        Output("arrow_step_5", "style"),
+        Output("select_variables", "style"),
+    ],
+    [
+        Input({"type": "outcometype", "index": ALL}, "value"),
+        Input({"type": "outcomeprimary", "index": ALL}, "value"),
+        Input({"type": "noprimary", "index": ALL}, "value"),
+    ],
+)
+def show_variable_selection(outcometype, primary, skip):
+    types_ok = bool(outcometype) and all(outcometype)
+    primary_ok = bool(primary) and primary[0] is not None and len(primary[0]) == 2
+    skip_ok = bool(skip) and bool(skip[0]) and "no" in skip[0]
+    if types_ok and (primary_ok or skip_ok):
+        show = {"display": "grid", "justifyContent": "center"}
+        return show, show
+    hide = {"display": "none", "justifyContent": "center"}
+    return hide, hide
+
+
 # check with main
+def _outcome_variable_groups(variables, outcometype, data_format):
+    """The chosen columns of each outcome (variables: all outcome dropdowns in order)."""
+    groups, k = [], 0
+    for t in outcometype or []:
+        if data_format == "long":
+            n = 3 if t == "continuous" else 2
+        elif data_format == "contrast":
+            n = 6 if t == "continuous" else 4
+        else:
+            n = 4
+        groups.append(list((variables or [])[k:k + n]))
+        k += n
+    return groups
+
+
+def _duplicates(columns):
+    seen, dup = set(), []
+    for c in columns:
+        if c in (None, ""):
+            continue
+        if c in seen and c not in dup:
+            dup.append(c)
+        seen.add(c)
+    return dup
+
+
+@callback(
+    Output({"type": "outcomedup", "index": ALL}, "children"),
+    Input({"type": "variableselectors", "index": ALL}, "value"),
+    State({"type": "outcometype", "index": ALL}, "value"),
+    State("radio-format", "value"),
+    State("number-outcomes", "value"),
+)
+def outcome_duplicate_message(variables, outcometype, data_format, number_outcomes):
+    """The same column for two variables of one outcome (e.g. events and participants): a message; the
+    outcome cannot be completed until it is fixed. The same column for different outcomes is fine."""
+    n = int(number_outcomes or 0)
+    groups = _outcome_variable_groups(variables, outcometype, data_format)
+    out = []
+    for i in range(len(dash.callback_context.outputs_list)):
+        dup = _duplicates(groups[i]) if i < len(groups) else []
+        out.append(__note(f"The column \"{', '.join(dup)}\" is selected for two different variables of this "
+                          "outcome. Choose a different column for each variable to continue.") if dup else None)
+    return out
+
+
 @callback(
     Output({"type": "outcomebutton", "index": ALL}, "disabled"),
     Input("number-outcomes", "value"),
@@ -906,8 +950,17 @@ def update_variable_selection(
 def next_outcome(
     number_outcomes, effect, direction, variables, outcometype, data_format
 ):
+    groups_dup = [_duplicates(g) for g in _outcome_variable_groups(variables, outcometype, data_format)]
+    # one value per "Next" button on the page: right after the number of outcomes changes, the page
+    # still has the buttons of the previous number
+    n_out = len(dash.callback_context.outputs_list)
+    if not n_out:
+        return []
+    effect, direction = list(effect or []), list(direction or [])
     if number_outcomes and effect:
-        number_outcomes = int(number_outcomes)
+        number_outcomes = min(n_out, len(effect), len(direction), len(outcometype or []))
+        if number_outcomes < n_out:
+            return [True] * n_out
         disables = [True] * (number_outcomes)  # Initialize with True for all outcomes
 
         # Calculate how many variables each outcome needs based on type and format
@@ -942,12 +995,14 @@ def next_outcome(
                 if var_idx + num_vars <= len(variables)
                 else []
             )
-            # Check if all are filled
+            # Check if all are filled (inverse variance: the numbers of participants are optional)
+            required = outcome_vars[:2] if data_format == "iv" else outcome_vars
             all_filled = len(outcome_vars) == num_vars and all(
-                v is not None and v != "" for v in outcome_vars
+                v is not None and v != "" for v in required
             )
 
-            if effect[i] and direction[i] and all_filled:
+            no_dup = not (i < len(groups_dup) and groups_dup[i])
+            if effect[i] and direction[i] and all_filled and no_dup:
                 disables[i] = (
                     False  # Enable the outcome button if all conditions are met
                 )
@@ -956,7 +1011,7 @@ def next_outcome(
 
         disables[number_outcomes - 1] = True  # Keep last button disabled
         return disables
-    return [True] * int(number_outcomes) if number_outcomes else []
+    return [True] * n_out
 
 
 @callback(
@@ -970,8 +1025,11 @@ def next_outcome_display(number_outcomes, click, click_previous, style):
     ctx = dash.callback_context
     changed_id = [p["prop_id"] for p in ctx.triggered][0] if ctx.triggered else ""
 
+    # one style per outcome panel on the page (the number just typed may not match them yet)
+    number_outcomes = len(ctx.outputs_list)
+    click = [c or 0 for c in (click or [])] + [0] * number_outcomes
+    click_previous = [c or 0 for c in (click_previous or [])] + [0] * number_outcomes
     if number_outcomes:
-        number_outcomes = int(number_outcomes)
         if number_outcomes > 0:
             style = [
                 {"display": "grid" if i == 0 else "none"}
@@ -1010,10 +1068,19 @@ def next_outcome_display(number_outcomes, click, click_previous, style):
         Output("select-overall", "style"),
     ],
     [Input("radio-format", "value")],
-    [State("datatable-upload2", "contents"), State("datatable-upload2", "filename")],
+    [State("datatable-upload2", "contents"), State("datatable-upload2", "filename"),
+     State("import_edit_RUN", "data")],
 )
-def update_selectbox1_options(search_value_format, contents, filename):
-    return __selectbox1_options(search_value_format, contents, filename)
+def update_selectbox1_options(search_value_format, contents, filename, preset=None):
+    return __selectbox1_options(search_value_format, contents, filename, preset=preset)
+
+
+@callback(
+    Output("overall-variables-note", "children"),
+    Input("radio-format", "value"),
+)
+def update_overall_variables_note(data_format):
+    return __overall_variables_note(data_format)
 
 
 @callback(
@@ -1024,9 +1091,9 @@ def update_selectbox1_options(search_value_format, contents, filename):
 def modal_ENABLE_UPLOAD_button(format, dataselectors):
     # Exclude rob and year indices (they are optional)
     if format == "long":
-        idx = {2, 3}  # rob and year for long format
+        idx = {1, 3, 4}  # study name, intervention class, year (optional) for long format
     else:
-        idx = {3, 4}  # rob and year for contrast/iv format
+        idx = {1, 4, 5, 6}  # study name, intervention 1/2 class, year (optional) for contrast/iv format
 
     show_style = {"display": "grid", "justifyContent": "center"}
     hide_style = {"display": "none", "justifyContent": "center"}
@@ -1050,42 +1117,105 @@ def enable_num_outcomes_button(value):
     return True
 
 
+# "Skip" cannot be combined with other choices: ticking Skip clears the other ticks,
+# and ticking any other option clears Skip.
+def __exclusive_skip(triggered_skip, choices, skip):
+    if triggered_skip and skip:
+        return [], dash.no_update
+    if not triggered_skip and choices and skip:
+        return dash.no_update, []
+    return dash.no_update, dash.no_update
+
+
+@callback(
+    Output({"type": "outcomeprimary", "index": ALL}, "value", allow_duplicate=True),
+    Output({"type": "noprimary", "index": ALL}, "value", allow_duplicate=True),
+    Input({"type": "outcomeprimary", "index": ALL}, "value"),
+    Input({"type": "noprimary", "index": ALL}, "value"),
+    prevent_initial_call=True,
+)
+def exclusive_skip_league_table(primary, skip):
+    # pattern-matching (ALL) outputs need one value per component, also for "no change"
+    trig = dash.callback_context.triggered_id
+    unchanged = [dash.no_update for _ in primary], [dash.no_update for _ in skip]
+    if not primary or not skip:
+        return unchanged
+    new_primary, new_skip = __exclusive_skip(
+        isinstance(trig, dict) and trig.get("type") == "noprimary", primary[0], skip[0]
+    )
+    return (
+        unchanged[0] if new_primary is dash.no_update else [new_primary for _ in primary],
+        unchanged[1] if new_skip is dash.no_update else [new_skip for _ in skip],
+    )
+
+
+@callback(
+    Output("effect_modifier_checkbox", "value", allow_duplicate=True),
+    Output("no_effect_modifier", "value", allow_duplicate=True),
+    Input("effect_modifier_checkbox", "value"),
+    Input("no_effect_modifier", "value"),
+    prevent_initial_call=True,
+)
+def exclusive_skip_effect_modifiers(modifiers, skip):
+    trig = dash.callback_context.triggered_id
+    return __exclusive_skip(trig == "no_effect_modifier", modifiers, skip)
+
+
+# Effect modifier choices: only columns not already used in earlier steps
 @callback(
     Output("select_effect_modifier", "children"),
     Input("radio-format", "value"),
+    Input({"type": "dataselectors_1", "index": ALL}, "value"),
+    Input({"type": "variableselectors", "index": ALL}, "value"),
+    Input({"type": "robselectors", "index": ALL}, "value"),
     State("datatable-upload2", "contents"),
     State("datatable-upload2", "filename"),
+    State("effect_modifier_checkbox", "value"),
+    State("no_effect_modifier", "value"),
+    State("import_edit_RUN", "data"),
 )
-def update_effect_modifier_options(search_value_format, contents, filename):
-    return __effect_modifier_options(search_value_format, contents, filename)
+def update_effect_modifier_options(
+    search_value_format, overall_columns, outcome_columns, rob_columns, contents, filename, current, current_skip,
+    preset=None,
+):
+    # "Import new data": the effect modifiers (or Skip) of the last import, until the user chooses
+    if preset and not current and not current_skip:
+        current = preset.get("modifiers") or []
+        current_skip = ["no"] if preset.get("skip") else []
+    used_columns = list(overall_columns or []) + list(outcome_columns or []) + list(rob_columns or [])
+    return __effect_modifier_options(
+        search_value_format, contents, filename, used_columns, current, current_skip
+    )
 
 
+# Step 9 (effect modifiers) opens only when every outcome in step 8 is complete:
+# effect size, outcome direction and all of its columns chosen.
 @callback(
     Output("select_effect_modifier", "style"),
     Output("arrow_step3", "style"),
     Output("effect_modifier_select", "style"),
     Input({"type": "variableselectors", "index": ALL}, "value"),
+    Input({"type": "effectselectors", "index": ALL}, "value"),
+    Input({"type": "directionselectors", "index": ALL}, "value"),
+    State({"type": "outcometype", "index": ALL}, "value"),
+    State("radio-format", "value"),
 )
-def show_effect_modifier_section(variableselectors):
-    if len(variableselectors):
-        if all(variableselectors):
-            return (
-                {"display": "grid", "justifyContent": "center"},
-                {"display": "grid", "justifyContent": "center"},
-                {"display": "grid", "justifyContent": "center"},
-            )
-        else:
-            return (
-                {"display": "none"},
-                {"display": "none", "justifyContent": "center"},
-                {"display": "none", "justifyContent": "center"},
-            )
-    else:
-        return (
-            {"display": "none"},
-            {"display": "none", "justifyContent": "center"},
-            {"display": "none", "justifyContent": "center"},
-        )
+def show_effect_modifier_section(variableselectors, effectselectors, directionselectors, outcometype, data_format):
+    def complete(values):
+        return len(values) > 0 and all(v not in (None, "") for v in values)
+
+    groups = _outcome_variable_groups(variableselectors, outcometype, data_format)
+    no_dup = not any(_duplicates(g) for g in groups)
+    # inverse variance: the numbers of participants (3rd and 4th columns) are optional
+    required = [v for g in groups for v in (g[:2] if data_format == "iv" else g)] if groups else variableselectors
+    if complete(required) and complete(effectselectors) and complete(directionselectors) and no_dup:
+        show = {"display": "grid", "justifyContent": "center"}
+        return show, show, show
+    return (
+        {"display": "none"},
+        {"display": "none", "justifyContent": "center"},
+        {"display": "none", "justifyContent": "center"},
+    )
 
 
 @callback(
@@ -1194,6 +1324,50 @@ def is_data_file_uploaded(filename):
         return donot_show_DIV_style, "", arrow1_notshow
 
 
+@callback(
+    Output("setup_treatment_preview", "children"),
+    Input("radio-format", "value"),
+    Input({"type": "dataselectors_1", "index": ALL}, "value"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+)
+def setup_treatment_preview(data_format, overall, contents, filename):
+    """The intervention names of the dataset, to check before "Submit and setup analysis" (box 4 order:
+    long: study ID, study name, intervention...; contrast / iv: study ID, study name, intervention 1, 2...)."""
+    if not contents or not overall:
+        return None
+    cols = [overall[2]] if data_format == "long" else list(overall[2:4])
+    cols = [c for c in cols if c]
+    if not cols:
+        return None
+    from tools.utils import parse_contents
+    try:
+        df = parse_contents(contents, filename)
+        names = sorted({str(v).strip() for c in cols if c in df.columns for v in df[c].dropna() if str(v).strip()})
+    except Exception:
+        return None
+    if not names:
+        return None
+    return [
+        html.P(["Please check the intervention names in your dataset ",
+                html.Span(f"({len(names)})", className="setup-treatments-count"), ":"],
+               className="setup-treatments-label"),
+        html.Div([html.Span(n, className="setup-treatment-chip") for n in names], className="setup-treatment-chips"),
+    ]
+
+
+def __treatment_names_display(treatment_options):
+    """Treatment names shown in the analysis window for the user to check (one pill per name).
+    treatment_options: [{"label": name, "value": name}, ...] from __data_trans."""
+    if not isinstance(treatment_options, list):
+        return dash.no_update
+    names = [str(o.get("label", o.get("value"))) for o in treatment_options if isinstance(o, dict)]
+    return [
+        html.Span(f"{len(names)} treatments", className="nma-treatment-count"),
+        html.Div([html.Span(n, className="nma-treatment-chip") for n in names], className="nma-treatment-chips"),
+    ]
+
+
 # Main callback to handle "Run Analysis" button click - opens modal for checks
 @callback(
     [
@@ -1202,7 +1376,8 @@ def is_data_file_uploaded(filename):
         Output("net_data_STORAGE", "data", allow_duplicate=True),
         Output("Rconsole-error-data", "children"),
         Output("R-alert-data", "is_open"),
-        Output("dropdown-intervention", "options"),
+        Output("setup_page_location", "pathname", allow_duplicate=True),  # -> /setup-analysis
+        Output("league_outcomes_RUN", "data"),  # box 7 choice, for the analysis on the next page
         Output("effect_modifiers_STORAGE", "data", allow_duplicate=True),
         Output("outcome_names_STORAGE", "data", allow_duplicate=True),
         Output("number_outcomes_STORAGE", "data", allow_duplicate=True),
@@ -1210,6 +1385,7 @@ def is_data_file_uploaded(filename):
         # Output("cinema_net_data_STORAGE", "data", allow_duplicate=True),
         Output("cinema_net_data_STORAGE2", "data", allow_duplicate=True),
         Output("treatment_fullnames_SKT", "data", allow_duplicate=True),
+        Output("import_settings_STORAGE", "data", allow_duplicate=True),  # for "Import new data" (Results)
     ],
     [
         Input("upload_modal_data2", "n_clicks"),
@@ -1230,6 +1406,8 @@ def is_data_file_uploaded(filename):
         State("raw_data_STORAGE", "data"),
         State("effect_modifier_checkbox", "value"),
         State("no_effect_modifier", "value"),
+        State({"type": "robselectors", "index": ALL}, "value"),
+        State({"type": "outcomeprimary", "index": ALL}, "value"),
     ],
     prevent_initial_call=True,
 )
@@ -1250,14 +1428,16 @@ def data_trans(
     raw_data_STORAGE,
     effect_modifier_checkbox,
     no_effect_modifier,
+    robselectors=None,
+    league_outcomes=None,
 ):
     # Guard: Check if this is a genuine button click (not from persisted session state)
     if not upload or upload == 0:
-        return [dash.no_update] * 11  # 9 original + 3 new (cinema*2 + skt)
+        return [dash.no_update] * 13
 
     # Guard: Check if file has been uploaded
     if contents is None:
-        return [dash.no_update] * 11
+        return [dash.no_update] * 13
 
     try:
         print(f"[DEBUG data_trans] Called!")
@@ -1308,6 +1488,7 @@ def data_trans(
             net_data_STORAGE,
             raw_data_STORAGE,
             False,  # results_ready - not set here anymore
+            robselectors=robselectors,
         )
         # Prepare outcome names storage
         # outcome_names_input is a list of outcome names from the input fields
@@ -1352,13 +1533,15 @@ def data_trans(
         print(f"  effect_modifiers_data: {effect_modifiers_data}")
         print(f"  outcome_names_list: {outcome_names_list}")
         print(f"  number_outcomes_int: {number_outcomes_int}")
+        converted = not result[5]  # no conversion error
         return (
-            result[0],
+            False,  # the analysis window opens on the next page ("Run default analysis")
             result[1],
             result[2],
             result[4],
             result[5],
-            result[6],
+            "/setup-analysis" if converted else dash.no_update,
+            league_outcomes or [],
             effect_modifiers_data,
             outcome_names_list,
             number_outcomes_int,
@@ -1366,6 +1549,21 @@ def data_trans(
             # [],  # cinema_net_data_STORAGE
             [],  # cinema_net_data_STORAGE2
             SKT_EMPTY_STORAGE["treatment_fullnames_SKT"],  # treatment_fullnames_SKT
+            {  # the choices of this import ("Import new data" reopens Setup with them)
+                "filename": filename,
+                "format": search_value_format,
+                "overall": list(overall_variables or []),
+                "n": number_outcomes_int,
+                "types": list(outcome_type or []),
+                "names": list(outcome_names_input or []),
+                "effect": list(effectselectors or []),
+                "direction": list(directionselectors or []),
+                "variables": _outcome_variable_groups(variableselectors, outcome_type, search_value_format),
+                "rob": list(robselectors or []),
+                "league": league_outcomes or [],
+                "modifiers": list(effect_modifier_checkbox or []),
+                "skip": bool(no_effect_modifier),
+            } if converted else dash.no_update,
         )
     except Exception as e:
         print(f"[ERROR data_trans] EXCEPTION CAUGHT: {e}")
@@ -1379,7 +1577,8 @@ def data_trans(
             net_data_STORAGE if net_data_STORAGE else {},  # keep current net data
             str(e),  # error message
             True,  # show alert
-            [],  # empty dropdown options
+            dash.no_update,  # stay on the Setup page
+            dash.no_update,
             None,  # no effect modifiers
             [],  # empty outcome names
             0,  # zero outcomes
@@ -1387,6 +1586,7 @@ def data_trans(
             # [],  # cinema_net_data_STORAGE
             [],  # cinema_net_data_STORAGE2
             SKT_EMPTY_STORAGE["treatment_fullnames_SKT"],  # treatment_fullnames_SKT
+            dash.no_update,  # import choices unchanged
         )
 
 
@@ -1402,7 +1602,7 @@ def data_trans(
         Output("para-check-data-modal", "children"),
     ],
     Input("modal_data_checks", "is_open"),
-    [State("number-outcomes", "value"), State("net_data_STORAGE", "data")],
+    [State("number_outcomes_STORAGE", "data"), State("net_data_STORAGE", "data")],
     prevent_initial_call=True,
 )
 def modal_submit_checks_DATACHECKS(
@@ -1419,6 +1619,11 @@ def modal_submit_checks_DATACHECKS(
     return [result[1], result[0]]
 
 
+def __step_done(alert_open):
+    """Signal for the next analysis step: a new timestamp on success, nothing on error."""
+    return dash.no_update if alert_open else time.time()
+
+
 # Step 2: NMA analysis - triggered when modal opens (runs in parallel with data checks)
 # Outputs to both global Store (.data for submit button) and modal display (.children)
 @callback(
@@ -1428,10 +1633,11 @@ def modal_submit_checks_DATACHECKS(
         Output("para-anls-data", "data"),
         Output("para-anls-data-modal", "children"),
         Output("forest_data_STORAGE", "data"),
+        Output("nma_done_RUN", "data"),
     ],
     Input("modal_data_checks", "is_open"),
     [
-        State("number-outcomes", "value"),
+        State("number_outcomes_STORAGE", "data"),
         State("net_data_STORAGE", "data"),
         State("forest_data_STORAGE", "data"),
     ],
@@ -1442,17 +1648,17 @@ def modal_submit_checks_NMA_new(
 ):
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
-        return [dash.no_update] * 5
+        return [dash.no_update] * 6
 
     result = __modal_submit_checks_NMA_new(
         modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE
     )
     # result is (alert_open, error_msg, children, data_marker, forest_data)
-    # Output: alert, error_msg, marker to Store, children to modal, forest_data
-    return [result[0], result[1], result[3], result[2], result[4]]
+    # Output: alert, error_msg, marker to Store, children to modal, forest_data, done signal
+    return [result[0], result[1], result[3], result[2], result[4], __step_done(result[0])]
 
 
-# Step 3: Pairwise analysis - triggered when NMA completes (forest_data_STORAGE updates)
+# Step 3: Pairwise analysis - triggered when the NMA step succeeds (nma_done_RUN)
 # Outputs to both global Store (.data for submit button) and modal display (.children)
 @callback(
     [
@@ -1461,8 +1667,9 @@ def modal_submit_checks_NMA_new(
         Output("para-pairwise-data", "data"),
         Output("para-pairwise-data-modal", "children"),
         Output("forest_data_prws_STORAGE", "data"),
+        Output("pairwise_done_RUN", "data"),
     ],
-    Input("forest_data_STORAGE", "modified_timestamp"),
+    Input("nma_done_RUN", "data"),
     [
         State("number_outcomes_STORAGE", "data"),
         State("modal_data_checks", "is_open"),
@@ -1482,7 +1689,7 @@ def modal_submit_checks_PAIRWISE(
     num_outcome = num_outcome_storage if num_outcome_storage else 1
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
-        return [dash.no_update] * 5
+        return [dash.no_update] * 6
 
     result = __modal_submit_checks_PAIRWISE_new(
         nma_data_ts,
@@ -1492,11 +1699,11 @@ def modal_submit_checks_PAIRWISE(
         forest_data_prws_STORAGE,
     )
     # result is (alert_open, error_msg, children, data_marker, forest_prws_data)
-    # Output: alert, error_msg, marker to Store, children to modal, forest_prws_data
-    return [result[0], result[1], result[3], result[2], result[4]]
+    # Output: alert, error_msg, marker to Store, children to modal, forest_prws_data, done signal
+    return [result[0], result[1], result[3], result[2], result[4], __step_done(result[0])]
 
 
-# Step 4: League table - triggered when Pairwise completes (forest_data_prws_STORAGE updates)
+# Step 4: League table - triggered when the pairwise step succeeds (pairwise_done_RUN)
 # Outputs to both global Store (.data for submit button) and modal display (.children)
 @callback(
     [
@@ -1509,8 +1716,9 @@ def modal_submit_checks_PAIRWISE(
         Output("consistency_data_STORAGE", "data"),
         Output("net_split_data_STORAGE", "data"),
         Output("net_split_ALL_data_STORAGE", "data"),
+        Output("league_done_RUN", "data"),
     ],
-    Input("forest_data_prws_STORAGE", "modified_timestamp"),
+    Input("pairwise_done_RUN", "data"),
     [
         State("number_outcomes_STORAGE", "data"),
         State("modal_data_checks", "is_open"),
@@ -1520,7 +1728,7 @@ def modal_submit_checks_PAIRWISE(
         State("consistency_data_STORAGE", "data"),
         State("net_split_data_STORAGE", "data"),
         State("net_split_ALL_data_STORAGE", "data"),
-        State({"type": "outcomeprimary", "index": ALL}, "value"),
+        State("league_outcomes_RUN", "data"),  # box 7 of Setup, saved by data_trans
         State("outcome_names_STORAGE", "data"),
     ],
     prevent_initial_call=True,
@@ -1542,7 +1750,7 @@ def modal_submit_checks_LT(
     num_outcome = num_outcome_storage if num_outcome_storage else 1
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
-        return [dash.no_update] * 9
+        return [dash.no_update] * 10
 
     result = __modal_submit_checks_LT_new(
         pw_data_ts,
@@ -1554,7 +1762,8 @@ def modal_submit_checks_LT(
         consistency_data,
         net_split_data,
         netsplit_all,
-        outcome_index,
+        # box 7 of Setup; none saved (e.g. a loaded project): the first two outcomes
+        outcome_index if isinstance(outcome_index, list) else [],
         outcome_names,
     )
     # result is (alert, error, children, data_marker, league, ranking, consistency, netsplit, netsplit_all)
@@ -1569,10 +1778,11 @@ def modal_submit_checks_LT(
         result[6],
         result[7],
         result[8],
+        __step_done(result[0]),
     ]
 
 
-# Step 5: Funnel plot - triggered when League table completes (league_table_data_STORAGE updates)
+# Step 5: Funnel plot - triggered when the league table step succeeds (league_done_RUN)
 # Outputs to both global Store (.data for submit button) and modal display (.children)
 @callback(
     [
@@ -1582,7 +1792,7 @@ def modal_submit_checks_LT(
         Output("para-FA-data-modal", "children"),
         Output("funnel_data_STORAGE", "data"),
     ],
-    Input("league_table_data_STORAGE", "modified_timestamp"),
+    Input("league_done_RUN", "data"),
     [
         State("number_outcomes_STORAGE", "data"),
         State("modal_data_checks", "is_open"),
@@ -1687,7 +1897,7 @@ def modal_submit_button(
 @callback(
     [
         Output("results_ready_STORAGE", "data"),
-        Output("setup_page_location", "pathname", allow_duplicate=True),
+        Output("analysis_page_location", "pathname", allow_duplicate=True),  # pages/setup_analysis.py
         Output("modal_data_checks", "is_open", allow_duplicate=True),
     ],
     Input("submit_modal_data", "n_clicks"),
@@ -1711,18 +1921,15 @@ def finalize_analysis(n_clicks):
         Input("results_ready_STORAGE", "data"),
         Input("setup_page_location", "pathname"),  # Also trigger on page navigation
     ],
+    State("setup_page_location", "search"),
     prevent_initial_call=False,  # Must run on initial load to check if results are already ready
 )
-def hide_uploader_when_results_ready(results_ready_STORAGE, pathname):
+def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=None):
     """Hide the uploader section when results are ready and show informational message"""
     # Base style for the uploader element
-    base_style = {
-        "display": "grid",
-        "justifyContent": "center",
-        "width": "1000px",
-        "justifySelf": "center",
-        "margin": "0 auto",
-    }
+    base_style = {"display": "block"}
+    if "edit=1" in str(search or ""):
+        return base_style, {"display": "none"}  # "Import new data": the uploader stays available
     if results_ready_STORAGE:
         return {"display": "none"}, {"display": "block"}  # Hide uploader, show message
     return base_style, {"display": "none"}  # Show uploader, hide message

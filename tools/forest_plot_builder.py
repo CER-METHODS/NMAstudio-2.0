@@ -1,0 +1,240 @@
+"""One look for the forest plots of the Results page (network forest plot and pairwise forest plot).
+
+forest_figure() draws:
+- one row per treatment / study: a square (sized by weight) with its 95% CI as a line,
+  optionally the 95% prediction interval as a wider light band behind it;
+- optionally a summary row (diamond) under a thin separator line;
+- the row names on the left and value columns (estimate, 95% CI, ...) on the right, in the page font;
+- the line of no effect, an axis range that fits every interval, and "Favours ..." labels on both
+  sides of the line of no effect.
+Fonts and axis colours are finished in the browser by assets/results_figures.js.
+"""
+
+import math
+
+import plotly.graph_objects as go
+
+INK = "#1d2b3a"
+MUTED = "#5b6b7b"
+LINE = "#c9d3dc"
+TEAL = "#1f8a8a"
+TEAL_DARK = "#156b6c"
+PI_BAND = "#f6c4b7"  # light red-orange (prediction intervals)
+
+ROW_PX = 24          # height of one row
+FONT_PX = 13         # fixed font size (assets/results_figures.js keeps it: meta.nmaFixedFont)
+CHAR_PX = 7.9        # approximate width of one character at FONT_PX (for margins and column widths)
+NAME_GAP = 14        # space between the row names and the plot
+
+
+def _finite(v):
+    try:
+        return v is not None and math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
+def _fmt(v, digits=2):
+    return f"{float(v):.{digits}f}" if _finite(v) else "–"
+
+
+def fmt_interval(lo, hi, digits=2):
+    if not (_finite(lo) and _finite(hi)):
+        return "–"
+    return f"({float(lo):.{digits}f}, {float(hi):.{digits}f})"
+
+
+def _log_ticks(lo, hi):
+    """Readable ticks (1-2-5 series) inside [lo, hi] (data units)."""
+    ticks = []
+    for exp in range(-4, 5):
+        for m in (1, 2, 5):
+            t = m * 10 ** exp
+            if lo <= t <= hi:
+                ticks.append(t)
+    if len(ticks) > 9:  # wide ranges: powers of ten (and the line of no effect) only
+        ticks = [t for t in ticks if math.log10(t).is_integer()]
+    return ticks
+
+
+def forest_figure(rows, *, effect_label, log, columns, name_header,
+                  left_label, right_label, summary=None, show_pi=False,
+                  footnote=None, ref_line=None, title=None, download_title=None):
+    """Build a forest plot.
+
+    rows: list of dicts with label, est, lo, hi and optionally weight, pi_lo, pi_hi (top to bottom).
+    columns: list of (header, row_values, summary_value) shown to the right of the plot.
+    summary: optional dict with label, est, lo, hi and optionally pi_lo, pi_hi (diamond row).
+    left_label / right_label: text under the axis on each side of the line of no effect.
+    ref_line: optional x value of a dashed vertical line (e.g. the pooled estimate).
+    title: optional title shown above the plot (editable in the browser, included in downloads).
+    download_title: optional title added only to downloaded images (assets/results_figures.js).
+    Returns (figure, height in px).
+    """
+    null = 1.0 if log else 0.0
+    n = len(rows)
+    y_rows = [n - i for i in range(n)]  # first row at the top
+    y_sum = 0 if summary else None
+
+    # ---------- x range: every interval and the line of no effect ----------
+    xs = [null]
+    for r in rows + ([summary] if summary else []):
+        for k in ("lo", "hi", "est") + (("pi_lo", "pi_hi") if show_pi else ()):
+            v = r.get(k)
+            if _finite(v) and (not log or float(v) > 0):
+                xs.append(float(v))
+    if log:
+        a, b = math.log10(min(xs)), math.log10(max(xs))
+        pad = max(0.07 * (b - a), 0.05)
+        x_range = [a - pad, b + pad]
+        to_axis = math.log10  # annotations on a log axis use log10 units
+    else:
+        a, b = min(xs), max(xs)
+        pad = max(0.07 * (b - a), 1e-6)
+        x_range = [a - pad, b + pad]
+        to_axis = float
+
+    fig = go.Figure()
+
+    # ---------- prediction intervals: light band behind the CI ----------
+    if show_pi:
+        px_, py_ = [], []
+        for r, y in zip(rows, y_rows):
+            if _finite(r.get("pi_lo")) and _finite(r.get("pi_hi")):
+                px_ += [r["pi_lo"], r["pi_hi"], None]
+                py_ += [y, y, None]
+        if summary and _finite(summary.get("pi_lo")) and _finite(summary.get("pi_hi")):
+            px_ += [summary["pi_lo"], summary["pi_hi"], None]
+            py_ += [y_sum, y_sum, None]
+        fig.add_trace(go.Scatter(x=px_, y=py_, mode="lines", name="95% prediction interval",
+                                 line=dict(color=PI_BAND, width=9), hoverinfo="skip"))
+
+    # ---------- confidence intervals ----------
+    cx, cy = [], []
+    for r, y in zip(rows, y_rows):
+        if _finite(r.get("lo")) and _finite(r.get("hi")):
+            cx += [r["lo"], r["hi"], None]
+            cy += [y, y, None]
+    fig.add_trace(go.Scatter(x=cx, y=cy, mode="lines", name="95% confidence interval",
+                             line=dict(color=INK, width=1.8), hoverinfo="skip",
+                             showlegend=show_pi))
+
+    # ---------- estimates: squares sized by weight ----------
+    weights = [r.get("weight") for r in rows]
+    w_ok = [float(w) for w in weights if _finite(w) and float(w) > 0]
+    w_max = max(w_ok) if w_ok else None
+
+    def size(w):
+        if not w_max or not _finite(w) or float(w) <= 0:
+            return 10
+        return 7 + 10 * math.sqrt(float(w) / w_max)
+
+    fig.add_trace(go.Scatter(
+        x=[r["est"] for r in rows], y=y_rows, mode="markers", showlegend=False,
+        marker=dict(symbol="square", size=[size(w) for w in weights], color=TEAL,
+                    line=dict(color=TEAL_DARK, width=1)),
+        customdata=[[r["label"], _fmt(r["est"]), fmt_interval(r.get("lo"), r.get("hi"))] for r in rows],
+        hovertemplate="<b>%{customdata[0]}</b><br>" + effect_label + " %{customdata[1]} %{customdata[2]}<extra></extra>",
+    ))
+
+    # ---------- summary diamond ----------
+    if summary and all(_finite(summary.get(k)) for k in ("est", "lo", "hi")):
+        h = 0.32
+        fig.add_trace(go.Scatter(
+            x=[summary["lo"], summary["est"], summary["hi"], summary["est"], summary["lo"]],
+            y=[y_sum, y_sum + h, y_sum, y_sum - h, y_sum],
+            fill="toself", mode="lines", fillcolor=TEAL_DARK, line=dict(color=TEAL_DARK, width=1),
+            showlegend=False, hoverinfo="skip",
+        ))
+
+    # ---------- lines ----------
+    shapes = [dict(type="line", xref="x", yref="paper", x0=null, x1=null, y0=0, y1=1,
+                   line=dict(color=MUTED, width=1.2), layer="below")]
+    if ref_line is not None and _finite(ref_line):
+        shapes.append(dict(type="line", xref="x", yref="paper", x0=ref_line, x1=ref_line, y0=0, y1=1,
+                           line=dict(color="#9fb0bf", width=1, dash="dash"), layer="below"))
+    if summary:
+        shapes.append(dict(type="line", xref="paper", yref="y", x0=0, x1=1, y0=0.55, y1=0.55,
+                           line=dict(color=LINE, width=1), layer="below"))
+
+    # ---------- row names (left) ----------
+    ann = []
+    names = [r["label"] for r in rows] + ([summary["label"]] if summary else [])
+    name_y = y_rows + ([y_sum] if summary else [])
+    for i, (label, y) in enumerate(zip(names, name_y)):
+        is_sum = summary is not None and i == len(names) - 1
+        ann.append(dict(x=0, y=y, xref="paper", yref="y", xanchor="right", yanchor="middle",
+                        xshift=-NAME_GAP, text=f"<b>{label}</b>" if is_sum else str(label),
+                        showarrow=False))
+    ann.append(dict(x=0, y=1, xref="paper", yref="paper", xanchor="right", yanchor="bottom",
+                    xshift=-NAME_GAP, yshift=4, text=f"<b>{name_header}</b>", showarrow=False))
+    if footnote:
+        ann.append(dict(x=0, y=0, xref="paper", yref="paper", xanchor="right", yanchor="top",
+                        xshift=-NAME_GAP, yshift=-8, text=footnote, showarrow=False,
+                        font=dict(color=MUTED, size=11)))
+
+    # ---------- value columns (right) ----------
+    widths = []
+    for header, values, sum_value in columns:
+        texts = [header] + [str(v) for v in values] + ([str(sum_value)] if summary and sum_value else [])
+        widths.append((max(len(t) for t in texts) + 2) * CHAR_PX)
+    x_shift = 16
+    for (header, values, sum_value), w in zip(columns, widths):
+        ann.append(dict(x=1, y=1, xref="paper", yref="paper", xanchor="left", yanchor="bottom",
+                        xshift=x_shift, yshift=4, text=f"<b>{header}</b>", showarrow=False))
+        for v, y in zip(values, y_rows):
+            ann.append(dict(x=1, y=y, xref="paper", yref="y", xanchor="left", yanchor="middle",
+                            xshift=x_shift, text=str(v), showarrow=False))
+        if summary and sum_value:
+            ann.append(dict(x=1, y=y_sum, xref="paper", yref="y", xanchor="left", yanchor="middle",
+                            xshift=x_shift, text=f"<b>{sum_value}</b>", showarrow=False))
+        x_shift += w
+
+    # ---------- direction labels on both sides of the line of no effect ----------
+    for text, anchor, shift in ((f"◀  {left_label}", "right", -10), (f"{right_label}  ▶", "left", 10)):
+        ann.append(dict(x=to_axis(null), y=0, xref="x", yref="paper", xanchor=anchor, yanchor="top",
+                        xshift=shift, yshift=-58, text=text, showarrow=False,
+                        font=dict(color=MUTED, size=12)))
+
+    # ---------- layout ----------
+    left = int(max(len(str(t)) for t in names + [name_header]) * CHAR_PX + NAME_GAP + 12)
+    if footnote:  # small font, under the row names
+        left = max(left, int(len(footnote) * 6.4 + NAME_GAP + 12))
+    right = int(sum(widths) + 24)
+    top = (56 if show_pi else 34) + (34 if title else 0)
+    bottom = 92
+    height = int(top + bottom + ROW_PX * (n + (1.4 if summary else 0.6)))
+
+    y_low = -0.8 if summary else 0.4
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=INK, size=FONT_PX),
+        meta={"nmaFixedFont": FONT_PX, **({"nmaDownloadTitle": download_title} if download_title else {})},
+        title=dict(text=f"<b>{title}</b>", x=0.01, xref="container", xanchor="left",
+                   y=1, yref="container", yanchor="top", pad=dict(t=8), font=dict(size=15)) if title else None,
+        margin=dict(l=left, r=right, t=top, b=bottom),
+        height=None,
+        autosize=True,
+        showlegend=show_pi,
+        legend=dict(orientation="h", x=1, xanchor="right", y=1, yanchor="bottom", yref="container",
+                    font=dict(size=11), bgcolor="rgba(0,0,0,0)"),
+        hovermode="closest",
+        clickmode="event+select",
+        shapes=shapes,
+        annotations=ann,
+        modebar=dict(orientation="v", bgcolor="rgba(255,255,255,0.7)", color=MUTED),
+        xaxis=dict(
+            type="log" if log else "linear", range=x_range, autorange=False,
+            showgrid=False, zeroline=False, showline=True, linecolor=LINE,
+            ticks="outside", ticklen=4, tickcolor=LINE,
+            title=dict(text=effect_label, standoff=6),
+            fixedrange=False,
+        ),
+        yaxis=dict(range=[y_low, n + 0.7], autorange=False, visible=False, fixedrange=True),
+    )
+    if log:
+        lo_t, hi_t = 10 ** x_range[0], 10 ** x_range[1]
+        ticks = _log_ticks(lo_t, hi_t)
+        fig.update_xaxes(tickmode="array", tickvals=ticks, ticktext=[f"{t:g}" for t in ticks])
+    return fig, height

@@ -1,8 +1,9 @@
+from tools.ui_components import two_way  # two-option choices
+from tools.ui_components import graph_config  # one toolbar for every figure
 from dash import dcc
 from dash import html
 import dash_bootstrap_components as dbc
 import dash_daq as daq
-from assets.Infos.dataInfo import infoscatter
 
 # OPTIONS will be populated dynamically from effect_modifiers_STORAGE via callback
 
@@ -35,37 +36,7 @@ tab_trstvty = html.Div(
                         ),
                         html.Div(
                             [
-                                html.P(
-                                    "Box plot",
-                                    id="cinemaswitchlabel1_modal",
-                                    style={
-                                        "display": "inline-block",
-                                        "font-size": "large",
-                                        "padding-left": "10px",
-                                    },
-                                ),
-                                daq.ToggleSwitch(
-                                    id="box_vs_scatter",
-                                    color="",
-                                    size=30,
-                                    labelPosition="bottom",
-                                    style={
-                                        "display": "inline-block",
-                                        "margin": "auto",
-                                        "padding-left": "10px",
-                                        "padding-right": "10px",
-                                    },
-                                ),
-                                html.P(
-                                    "Scatter plot",
-                                    id="cinemaswitchlabel2_modal",
-                                    style={
-                                        "display": "inline-block",
-                                        "margin": "auto",
-                                        "font-size": "large",
-                                        "padding-right": "0px",
-                                    },
-                                ),
+                                two_way("box_vs_scatter", "Box plot", "Scatter plot", value=False, persistence=False),  # choice between two options
                             ],
                             style={
                                 "float": "right",
@@ -73,7 +44,6 @@ tab_trstvty = html.Div(
                                 "display": "inline-block",
                             },
                         ),
-                        infoscatter,
                     ]
                 )
             ],
@@ -89,42 +59,11 @@ tab_trstvty = html.Div(
                         "width": "-webkit-fill-available",
                         #   'max-width': 'calc(52vw)'
                     },
-                    config={
-                        "editable": True,
-                        #   'showEditInChartStudio': True,
-                        #   'plotlyServerURL': "https://chart-studio.plotly.com",
-                        "edits": dict(
-                            annotationPosition=True,
-                            annotationTail=True,
-                            annotationText=True,
-                            axisTitleText=True,
-                            colorbarPosition=True,
-                            colorbarTitleText=True,
-                            titleText=False,
-                            legendPosition=True,
-                            legendText=True,
-                            shapePosition=True,
-                        ),
-                        "modeBarButtonsToRemove": [
-                            "toggleSpikelines",
-                            "pan2d",
-                            "select2d",
-                            "lasso2d",
-                            "autoScale2d",
-                            "resetScale2d",
-                            "hoverCompareCartesian",
-                        ],
-                        "toImageButtonOptions": {
-                            "format": "png",  # one of png, svg,
-                            "filename": "custom_image",
-                            "scale": 5,
-                        },
-                        "displaylogo": False,
-                    },
+                    config=graph_config("transitivity", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': True, 'colorbarTitleText': True, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}),
                 )
             ],
             style={
-                "margin-top": "-30px",
+                "margin-top": "8px",
                 # 'width':'1000px',
                 #   'display':'grid',
                 #   'justify-content':'center',

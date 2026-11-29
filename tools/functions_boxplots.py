@@ -1,305 +1,206 @@
+"""Transitivity plots (Results page and NMA-KIT transitivity window): the distribution of a potential
+effect modifier across the comparisons of the network, as box plots or as a scatter plot.
+
+- one box (or column of points) per comparison, with every study shown as a point;
+- comparisons selected in the network graph are highlighted;
+- a dashed line marks the mean of all studies;
+- the app's colours and font (finished in the browser by assets/results_figures.js).
+"""
+
 import pandas as pd
 import plotly.graph_objects as go
+
 from tools.utils import get_net_data_json
+from tools.plot_prompt import PROMPT_STYLE, prompt_text
+
+INK = "#1d2b3a"
+MUTED = "#5b6b7b"
+GRID = "#eef2f6"
+LINE = "#c9d3dc"
+TEAL = "#1f8a8a"
+TEAL_DARK = "#156b6c"
+TEAL_FILL = "rgba(31, 138, 138, 0.16)"
+HIGHLIGHT = "#e8684a"
+HIGHLIGHT_FILL = "rgba(232, 104, 74, 0.18)"
+FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
 
 
-def __update_boxplot(value, edges, net_data):
-    print(
-        f"[DEBUG __update_boxplot] Called with value={value}, edges={edges}, net_data type={type(net_data)}"
-    )
-    active, non_active = "#1B58E2", "#313539"  # '#4C5353'
-    if value:
-        net_data = pd.read_json(get_net_data_json(net_data), orient="split")
-        try:
-            df = net_data[["treat1", "treat2", value]].copy()
-        except:
-            value = value + "1"
-            df = net_data[["treat1", "treat2", value]].copy()
-        # df = net_data[['treat1', 'treat2', value]].copy()
-        df = df.dropna(subset=[value])
-        # df[value] = round((df[f"{value}1"] + df[f"{value}2"])/2, 2)
-        df["Comparison"] = df["treat1"] + " vs " + df["treat2"]
-        df = df.sort_values(by="Comparison").reset_index()
-        if isinstance(df[value], str):
-            df[value] = pd.to_numeric(df[value], errors="coerce")
-        df[value] = pd.to_numeric(df[value], errors="coerce")
-        margin = (float(df[value].max()) - float(df[value].min())) * 0.1  # 10%
-        range1 = float(df[value].min()) - margin
-        range2 = float(df[value].max()) + margin
-        df["color"] = non_active
-        df["selected"] = "nonactive"
+def _modifier_data(value, net_data):
+    """Rows (study x comparison) with the numeric value of the effect modifier, or None."""
+    nd = pd.read_json(get_net_data_json(net_data), orient="split")
+    col = value if value in nd.columns else (value + "1" if value + "1" in nd.columns else None)
+    if col is None:
+        return None, value
+    cols = ["treat1", "treat2", col] + [c for c in ("studlab", "sample_size") if c in nd.columns]
+    df = nd[cols].copy()
+    df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.dropna(subset=[col])
+    if df.empty:
+        return None, value
+    df["Comparison"] = df["treat1"].astype(str) + " vs " + df["treat2"].astype(str)
+    df = df.rename(columns={col: "value"})
+    if "studlab" not in df.columns:
+        df["studlab"] = ""
+    df["studlab"] = df["studlab"].astype(str)
+    # study names (chosen in Setup) instead of the study IDs
+    from tools.utils import study_names
+    names = study_names(nd)
+    if names:
+        df["studlab"] = df["studlab"].map(lambda v: names.get(v, v))
+    return df.sort_values("Comparison").reset_index(drop=True), value
 
-        slctd_comps = []
-        for edge in edges or []:
-            src, trgt = edge["source"], edge["target"]
-            slctd_comps += [f"{src} vs {trgt}"]
 
-        for ind, row in df.iterrows():
-            df.loc[ind, "color"] = (
-                active if row.Comparison in slctd_comps else non_active
-            )
-            df.loc[ind, "selected"] = (
-                "active" if row.Comparison in slctd_comps else "nonactive"
-            )
+def _selected(edges):
+    out = set()
+    for edge in edges or []:
+        out.add(f"{edge['source']} vs {edge['target']}")
+        out.add(f"{edge['target']} vs {edge['source']}")
+    return out
 
-        unique_comparisons = df.Comparison.sort_values().unique()
-        unique_comparisons = unique_comparisons[~pd.isna(unique_comparisons)]
-        fig = go.Figure(
-            data=[
-                go.Box(
-                    y=df[df.Comparison == comp][value],
-                    visible=True,
-                    name=comp,  # jitter=0.2, # width=0.6,
-                    marker_color=active if comp in slctd_comps else non_active,
-                )
-                for comp in unique_comparisons
-            ]
-        )
 
-    else:
-        df = pd.DataFrame([[0] * 3], columns=["Comparison", "value", "selected"])
-        value = df["value"]
-        range1 = range2 = 0
-        fig = go.Figure(data=[go.Box(y=df["value"])])
-        fig.update_layout(
-            margin=dict(l=100, r=100, t=12, b=80),
-            xaxis=dict(showgrid=False, tick0=0, title=""),
-            yaxis=dict(showgrid=False, tick0=0, title=""),
-        )
+def _label(value):
+    name = str(value)
+    return name[:-1] if name.endswith("1") and len(name) > 1 else name
 
+
+def _finish(fig, df, value, any_selected, kind):
+    """Common layout: axes, mean line, note."""
+    mean = float(df["value"].mean())
+    lo, hi = float(df["value"].min()), float(df["value"].max())
+    pad = (hi - lo) * 0.12 or (abs(hi) * 0.1 or 1)
+    n_comp = df["Comparison"].nunique()
+    fig.add_hline(y=mean, line=dict(color=MUTED, width=1.2, dash="dash"), layer="below")
+    note = (f"Each {'box' if kind == 'box' else 'column'}: the studies of one comparison · "
+            f"dashed line: mean of all studies ({mean:.2f})")
+    if any_selected:
+        note += " · <span style='color:%s'><b>highlighted</b></span>: selected in the network graph" % HIGHLIGHT
     fig.update_layout(
-        clickmode="event+select",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font_color="black",
-        modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-        yaxis_range=[range1, range2],
+        font=dict(family=FONT, color=INK, size=12),
         showlegend=False,
         autosize=True,
-        font=dict(  # family="sans serif", #size=11,
-            color="black"
-        ),
-        xaxis=dict(showgrid=False, tick0=0),
-        yaxis=dict(showgrid=False),
+        clickmode="event+select",
+        hovermode="closest",
+        margin=dict(l=70, r=24, t=44, b=40),
+        modebar=dict(orientation="h", bgcolor="rgba(255,255,255,0.7)", color=MUTED),
+        hoverlabel=dict(bgcolor="#fff", bordercolor=LINE, font=dict(family=FONT, color=INK)),
+        annotations=[dict(text=note, x=0, y=1.02, xref="paper", yref="paper", xanchor="left", yanchor="bottom",
+                          showarrow=False, font=dict(size=11.5, color=MUTED))],
     )
-
-    fig.update_traces(
-        boxpoints="outliers",
-        quartilemethod="inclusive",
-        hoverinfo="x+y",
-        selector=dict(mode="markers"),
-        showlegend=False,
-        opacity=1,
-        marker=dict(opacity=1, line=dict(color="black", outlierwidth=2)),
-    )
-
     fig.update_xaxes(
-        ticks="outside",
-        tickwidth=1,
-        tickcolor="black",
-        ticklen=5,
-        tickmode="linear",
-        autorange=True,
-        showline=True,
-        linecolor="black",
-        type="category",
-    )  # tickangle=30,
-
-    fig.update_yaxes(
-        showgrid=False,
-        ticklen=5,
-        tickwidth=2,
-        tickcolor="black",
-        autorange=True,
-        showline=True,
-        linecolor="black",
-        zeroline=False,
+        type="category", categoryorder="array", categoryarray=sorted(df["Comparison"].unique()),
+        title=dict(text="Comparison", standoff=8), tickangle=-45 if n_comp > 6 else 0,
+        showgrid=False, showline=True, linecolor=LINE, ticks="outside", tickcolor=LINE, ticklen=4,
+        tickfont=dict(size=11, color=MUTED), automargin=True,
     )
-
-    if not any(value):
-        fig.update_shapes(dict(xref="x", yref="y"))
-        fig.update_xaxes(tickvals=[], ticktext=[], visible=False, zeroline=False)
-        fig.update_yaxes(tickvals=[], ticktext=[], visible=False, zeroline=False)
-        (
-            fig.update_layout(
-                margin=dict(l=100, r=100, t=12, b=80),
-                xaxis=dict(showgrid=False, tick0=0, title=""),
-                modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-                yaxis=dict(showgrid=False, tick0=0, title=""),
-                annotations=[
-                    {
-                        "text": "Check whether transitivity holds in the network: compare the distributions <br>"
-                        "of your potential effect modifiers across the different comparisons <br>"
-                        "by visual inspection of the effect modifiers box plots <br> <br>"
-                        "Effect modifiers should be similarly distributed across comparisons",
-                        "font": {"size": 20, "color": "black", "family": "sans-serif"},
-                        "xref": "paper",
-                        "yref": "y",
-                        # "xshift": -400,
-                        "xanchor": "center",
-                        "showarrow": False,
-                    },
-                ],
-            ),
-        )
-        fig.update_annotations(align="center")
-        fig.update_traces(
-            quartilemethod="exclusive", hoverinfo="skip", hovertemplate=None
-        )
-
+    fig.update_yaxes(
+        title=dict(text=_label(value), standoff=8), range=[lo - pad, hi + pad], autorange=False,
+        showgrid=True, gridcolor=GRID, zeroline=False, showline=True, linecolor=LINE,
+        ticks="outside", tickcolor=LINE, ticklen=4, tickfont=dict(color=MUTED),
+    )
     return fig
 
 
-def __update_scatter(value, edges, net_data):
-    active, non_active = "#1B58E2", "#313539"  # '#4C5353'
-    if value:
-        net_data = pd.read_json(get_net_data_json(net_data), orient="split")
-        try:
-            if "sample_size" in net_data.columns:
-                df = net_data[["treat1", "treat2", value, "sample_size"]].copy()
-            else:
-                df = net_data[["treat1", "treat2", value]].copy()
-                df["sample_size"] = 1  # Default size if missing
-        except:
-            value = value + "1"
-            if "sample_size" in net_data.columns:
-                df = net_data[["treat1", "treat2", value, "sample_size"]].copy()
-            else:
-                df = net_data[["treat1", "treat2", value]].copy()
-                df["sample_size"] = 1  # Default size if missing
-        # df = net_data[['treat1', 'treat2', value]].copy()
-        df = df.dropna(subset=[value])
-        # df[value] = round((df[f"{value}1"] + df[f"{value}2"])/2, 2)
-        df["Comparison"] = df["treat1"] + " vs " + df["treat2"]
-        df = df.sort_values(by="Comparison").reset_index()
-        if isinstance(df[value], str):
-            df[value] = pd.to_numeric(df[value], errors="coerce")
-        df[value] = pd.to_numeric(df[value], errors="coerce")
-        margin = (float(df[value].max()) - float(df[value].min())) * 0.1  # 10%
-        range1 = float(df[value].min()) - margin
-        range2 = float(df[value].max()) + margin
-        df["color"] = non_active
-        df["selected"] = "nonactive"
-
-        slctd_comps = []
-        for edge in edges or []:
-            src, trgt = edge["source"], edge["target"]
-            slctd_comps += [f"{src} vs {trgt}"]
-
-        for ind, row in df.iterrows():
-            df.loc[ind, "color"] = (
-                active if row.Comparison in slctd_comps else non_active
-            )
-            df.loc[ind, "selected"] = (
-                "active" if row.Comparison in slctd_comps else "nonactive"
-            )
-
-        unique_comparisons = df.Comparison.sort_values().unique()
-        unique_comparisons = unique_comparisons[~pd.isna(unique_comparisons)]
-        fig = go.Figure(
-            data=[
-                go.Scatter(
-                    x=[comp] * len(group),
-                    y=group[value],
-                    mode="markers",
-                    name=comp,
-                    marker=dict(
-                        color=active if comp in slctd_comps else non_active,
-                        size=group["sample_size"],  # Size based on sample_size column
-                        sizemode="area",
-                        sizeref=2.0
-                        * df["sample_size"].max()
-                        / (30.0**2),  # adjust for scaling
-                        sizemin=2,  # Minimum size for visibility
-                    ),
-                )
-                for comp in unique_comparisons
-                for group in [df[df.Comparison == comp]]
-            ]
-        )
-
-    else:
-        df = pd.DataFrame([[0] * 3], columns=["Comparison", "value", "selected"])
-        value = df["value"]
-        range1 = range2 = 0
-        fig = go.Figure(data=[go.Scatter(y=df["value"])])
-        fig.update_layout(
-            margin=dict(l=100, r=100, t=12, b=80),
-            xaxis=dict(showgrid=False, tick0=0, title=""),
-            yaxis=dict(showgrid=False, tick0=0, title=""),
-        )
-
+def _empty(kind):
+    plot = "box plots" if kind == "box" else "scatter plot"
+    fig = go.Figure()
     fig.update_layout(
-        clickmode="event+select",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font_color="black",
-        modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-        yaxis_range=[range1, range2],
-        showlegend=False,
-        autosize=True,
-        font=dict(  # family="sans serif", #size=11,
-            color="black"
-        ),
-        xaxis=dict(showgrid=False, tick0=0),
-        yaxis=dict(showgrid=False),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=100, r=100, t=12, b=80),
+        xaxis=dict(visible=False), yaxis=dict(visible=False),
+        annotations=[{
+            "text": prompt_text(f"Choose an effect modifier above to see its {plot}<br><br>"
+                                "Transitivity is plausible when effect modifiers are<br>"
+                                "similarly distributed across comparisons"),
+            **PROMPT_STYLE, "xref": "paper", "yref": "paper", "x": 0.5, "y": 0.5,
+            "xanchor": "center", "showarrow": False,
+        }],
     )
+    return fig
 
-    # fig.update_traces(boxpoints='outliers', quartilemethod="inclusive", hoverinfo="x+y",
-    #                   selector=dict(mode='markers'), showlegend=False, opacity=1,
-    #                   marker=dict(opacity=1, line=dict(color='black', outlierwidth=2))
-    #                   )
 
-    fig.update_xaxes(
-        ticks="outside",
-        tickwidth=1,
-        tickcolor="black",
-        ticklen=5,
-        tickmode="linear",
-        autorange=True,
-        showline=True,
-        linecolor="black",
-        type="category",
-    )  # tickangle=30,
+def __update_boxplot(value, edges, net_data):
+    if not value or not net_data:
+        return _empty("box")
+    df, value = _modifier_data(value, net_data)
+    if df is None:
+        return _empty("box")
+    sel = _selected(edges)
+    fig = go.Figure()
+    for comp, group in df.groupby("Comparison", sort=True):
+        on = comp in sel
+        fig.add_trace(go.Box(
+            y=group["value"], x=[comp] * len(group), name=comp,
+            boxpoints="all", jitter=0.35, pointpos=0, quartilemethod="inclusive",
+            fillcolor=HIGHLIGHT_FILL if on else TEAL_FILL,
+            line=dict(color=HIGHLIGHT if on else TEAL, width=1.6),
+            marker=dict(color=HIGHLIGHT if on else TEAL_DARK, size=6, opacity=0.8,
+                        line=dict(color="#fff", width=0.8)),
+            hoverinfo="skip",  # one summary pop-up per comparison instead (below)
+        ))
+        # one pop-up per comparison: hovering anywhere over its box shows the comparison, the statistics
+        # and the studies (an invisible point at the median; hovermode "x" picks it for the whole column)
+        fig.add_trace(go.Scatter(
+            x=[comp], y=[float(group["value"].median())], mode="markers",
+            marker=dict(size=1, opacity=0), showlegend=False, name=comp,
+            hovertemplate=_box_summary(comp, group, value) + "<extra></extra>",
+            hoverlabel=dict(bgcolor="#fff", bordercolor=HIGHLIGHT if on else TEAL, align="left"),
+        ))
+    fig = _finish(fig, df, value, bool(sel & set(df["Comparison"])), "box")
+    fig.update_layout(hovermode="x", hoverdistance=25)  # only the comparison under the mouse
+    return fig
 
-    fig.update_yaxes(
-        showgrid=False,
-        ticklen=5,
-        tickwidth=2,
-        tickcolor="black",
-        autorange=True,
-        showline=True,
-        linecolor="black",
-        zeroline=False,
-    )
 
-    if not any(value):
-        fig.update_shapes(dict(xref="x", yref="y"))
-        fig.update_xaxes(tickvals=[], ticktext=[], visible=False, zeroline=False)
-        fig.update_yaxes(tickvals=[], ticktext=[], visible=False, zeroline=False)
-        (
-            fig.update_layout(
-                margin=dict(l=100, r=100, t=12, b=80),
-                xaxis=dict(showgrid=False, tick0=0, title=""),
-                modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-                yaxis=dict(showgrid=False, tick0=0, title=""),
-                annotations=[
-                    {
-                        "text": "Check whether transitivity holds in the network: compare the distributions <br>"
-                        "of your potential effect modifiers across the different comparisons <br>"
-                        "by visual inspection of the effect modifiers scatter plots <br> <br>"
-                        "Effect modifiers should be similarly distributed across comparisons",
-                        "font": {"size": 20, "color": "black", "family": "sans-serif"},
-                        "xref": "paper",
-                        "yref": "y",
-                        # "xshift": -400,
-                        "xanchor": "center",
-                        "showarrow": False,
-                    },
-                ],
-            ),
-        )
-        fig.update_annotations(align="center")
-        # fig.update_traces(unselected="exclusive", hoverinfo='skip', hovertemplate=None)
+def _box_summary(comp, group, value, max_studies=12):
+    """Text of the pop-up of one box: comparison, statistics, studies (long lists shortened)."""
+    v = group["value"].astype(float)
+    n = int(v.size)
+    fmt = lambda x: f"{x:.2f}"
+    lines = [f"<b>{comp}</b>", f"<span style='color:{MUTED}'>{_label(value)}</span>",
+             f"Studies: <b>{n}</b>"]
+    if n:
+        sd = f" (SD {fmt(v.std())})" if n > 1 else ""
+        lines += [f"Mean: <b>{fmt(v.mean())}</b>{sd}",
+                  f"Median: <b>{fmt(v.median())}</b> (IQR {fmt(v.quantile(0.25))} to {fmt(v.quantile(0.75))})",
+                  f"Range: {fmt(v.min())} to {fmt(v.max())}"]
+    studies = [f"{str(s)}: {fmt(x)}" for s, x in sorted(zip(group["studlab"], v), key=lambda t: t[1])]
+    if studies:
+        shown = studies[:max_studies]
+        lines.append("<br><b>Studies</b>")
+        lines += shown
+        if len(studies) > max_studies:
+            lines.append(f"<i>… and {len(studies) - max_studies} more</i>")
+    return "<br>".join(lines)
 
+
+def __update_scatter(value, edges, net_data):
+    if not value or not net_data:
+        return _empty("scatter")
+    df, value = _modifier_data(value, net_data)
+    if df is None:
+        return _empty("scatter")
+    sel = _selected(edges)
+    has_size = "sample_size" in df.columns and pd.to_numeric(df["sample_size"], errors="coerce").notna().any()
+    if has_size:
+        df["sample_size"] = pd.to_numeric(df["sample_size"], errors="coerce").fillna(0)
+        sizeref = 2.0 * max(float(df["sample_size"].max()), 1.0) / (26.0 ** 2)
+    fig = go.Figure()
+    for comp, group in df.groupby("Comparison", sort=True):
+        on = comp in sel
+        marker = dict(color=HIGHLIGHT if on else TEAL, opacity=0.75, line=dict(color="#fff", width=1))
+        if has_size:
+            marker.update(size=group["sample_size"], sizemode="area", sizeref=sizeref, sizemin=4)
+        else:
+            marker.update(size=9)
+        custom = group[["studlab"] + (["sample_size"] if has_size else [])].values
+        fig.add_trace(go.Scatter(
+            x=[comp] * len(group), y=group["value"], mode="markers", name=comp, marker=marker,
+            customdata=custom,
+            hovertemplate="<b>%{x}</b><br>%{customdata[0]}<br>" + _label(value) + ": %{y:.2f}"
+                          + ("<br>Study size: %{customdata[1]:,.0f}" if has_size else "") + "<extra></extra>",
+        ))
+    fig = _finish(fig, df, value, bool(sel & set(df["Comparison"])), "scatter")
+    if has_size:
+        fig.layout.annotations[0].text += " · point size: study size"
     return fig

@@ -1,0 +1,458 @@
+/* =====================================================================
+   Setup page styles.
+   Colours, font, cards, buttons, notes and form controls come from
+   assets/theme.css (.nma-modern). Everything here is scoped under
+   .setup-page. Step visibility is controlled by callbacks through
+   inline `style={"display": ...}`, so nothing here sets `display`
+   on the step containers.
+   ===================================================================== */
+
+/* compact header styles: .ui-hero-compact in assets/theme.css */
+
+/* ---------- project details card (title + protocol) ---------- */
+
+.setup-page .setup-step-details .ui-card-header {
+    margin-bottom: 0.25em;
+}
+
+.setup-page .setup-step-details .ui-subtitle {
+    margin: 0.6em 0 0.35em;
+}
+
+/* ---------- toolbar in the header ---------- */
+
+.setup-page .setup-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em;
+}
+
+.setup-page .setup-toolbar > div {
+    /* the shared Save/Load component is wrapped in a div */
+    display: contents;
+}
+
+.setup-page .setup-reset-icon {
+    width: 1.1em;
+    height: 1.1em;
+    filter: invert(1) grayscale(1);
+    opacity: 0.7;
+}
+
+/* Save/Load button is a shared component with inline colours: restyle it here only */
+.setup-page #open_saveload,
+.nma-results .ui-hero #open_saveload,
+.nma-kt .ui-hero #open_saveload {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.4em;
+    height: auto !important;
+    padding: 0.45em 1.1em;
+    font-family: var(--font-ui);
+    font-size: 0.95em;
+    font-weight: 600;
+    line-height: 1.2;
+    /* !important: the global .btn rule in app.css forces these */
+    letter-spacing: normal !important;
+    text-transform: none;
+    color: #fff !important;
+    background: var(--c-primary) !important;
+    border: 1px solid var(--c-primary);
+    border-radius: var(--radius-md);
+    box-shadow: none;
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.setup-page #open_saveload:hover,
+.setup-page #open_saveload:focus-visible,
+.nma-results .ui-hero #open_saveload:hover,
+.nma-kt .ui-hero #open_saveload:hover {
+    background: var(--c-primary-dark) !important;
+    border-color: var(--c-primary-dark);
+    transform: translateY(-1px);
+}
+
+/* ---------- step numbers: counted over visible steps only ---------- */
+
+.nma-modern.setup-page {
+    counter-reset: setup-step;
+}
+
+.setup-page .setup-step {
+    counter-increment: setup-step; /* hidden steps (display: none) are not counted */
+}
+
+.setup-page .setup-step-number::before {
+    content: counter(setup-step);
+}
+
+/* ---------- steps: card on the left, note on the right ---------- */
+
+.setup-page .setup-step {
+    max-width: 1040px;
+    margin: 0 auto 1em;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
+    gap: 1.5em;
+    align-items: start;
+}
+
+/* the title, protocol and upload steps have no inline display: give them the grid */
+.setup-page .setup-step-details,
+.setup-page #upload_original_data,
+.setup-page #number-outcomes-input:not([style*="none"]) {
+    display: grid;
+}
+
+.setup-page .ui-card {
+    min-width: 0;
+}
+
+/* short vertical line linking one step to the next */
+.setup-page .setup-connector {
+    margin: -0.5em auto 0.5em;
+}
+
+.setup-page .setup-connector span {
+    display: block;
+    width: 2px;
+    height: 1.5em;
+    background: var(--c-primary);
+    opacity: 0.35;
+    border-radius: 2px;
+}
+
+.setup-page .setup-steps {
+    margin: 0;
+}
+
+/* ---------- step contents ---------- */
+
+.setup-page .setup-input-number {
+    width: 7em;
+}
+
+.setup-page .setup-skip {
+    margin-top: 0.75em;
+}
+
+.setup-page .setup-outcome-list {
+    display: grid;
+    gap: 0.75em;
+}
+
+.setup-page .setup-outcome {
+    padding-top: 0.75em;
+    border-top: 1px solid var(--c-border);
+}
+
+.setup-page .setup-outcome:first-child {
+    padding-top: 0;
+    border-top: none;
+}
+
+.setup-page .setup-outcome .ui-subtitle {
+    margin-top: 0;
+}
+
+.setup-page .setup-outcome-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75em;
+}
+
+.setup-page .setup-outcome-name {
+    flex: 1 1 14em;
+    width: auto;
+}
+
+/* one outcome at a time, with Previous / Next */
+.setup-page .setup-outcome-panel {
+    gap: 0.25em;
+}
+
+.setup-page .setup-pager-label {
+    display: inline-block;
+    padding: 0.2em 0.65em;
+    font-size: 0.8em;
+    font-weight: 600;
+    color: var(--c-primary-dark);
+    background: var(--c-primary-soft);
+    border-radius: 999px;
+}
+
+.setup-page .setup-outcome-panel .ui-field-grid {
+    margin-top: 0.25em;
+}
+
+.setup-page .setup-pager-buttons {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75em;
+    margin-top: 1.25em;
+}
+
+/* ---------- run button ---------- */
+
+.setup-page .setup-run {
+    justify-content: center;
+    margin: 0.5em auto 2em;
+}
+
+.setup-page .setup-run-button {
+    min-height: 2.8em;
+    padding: 0.6em 2.2em;
+    font-size: 1.1em;
+    border-radius: 999px;
+    box-shadow: var(--shadow-md);
+}
+
+/* ---------- message after a project is loaded ---------- */
+
+.setup-page .setup-hidden-message {
+    max-width: 760px;
+    margin: 0 auto 1.1em;
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 768px) {
+    .setup-page .setup-step {
+        grid-template-columns: 1fr;
+        gap: 0.75em;
+    }
+
+}
+
+/* required fields: a star after the name; a short legend under the step */
+.ui-required {
+    margin-left: 0.15em;
+    font-weight: 700;
+    color: #c4473a;
+}
+
+.setup-required-legend {
+    margin: 0.4em 0 0;
+    font-size: 13px;
+    color: var(--c-ink-muted);
+}
+
+/* ---------- Save / Load project window (assets/Tabs/saveload_modal_button.py) ----------
+   appended to <body>: literal colours (the page colour variables do not reach it) */
+.saveload-modal .modal-dialog {
+    max-width: min(900px, calc(100vw - 32px));
+}
+.saveload-modal .saveload-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+}
+.saveload-modal .saveload-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px 20px;
+    background: #ffffff;
+    border: 1px solid #dfe6ec;
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(29, 43, 58, 0.06);
+}
+.saveload-modal .saveload-card-title {
+    margin: 0;
+    font-size: 1.1em;
+    font-weight: 700;
+    color: #1d2b3a;
+}
+.saveload-modal .saveload-text {
+    margin: 0;
+    font-size: 0.92em;
+    color: #5b6b7b;
+}
+.saveload-modal .saveload-label {
+    margin: 4px 0 0;
+    font-size: 0.85em;
+    font-weight: 600;
+    color: #1d2b3a;
+}
+.saveload-modal .saveload-name {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid #c9d3dc;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+}
+.saveload-modal .saveload-name:focus-within {
+    border-color: #1f8a8a;
+    box-shadow: 0 0 0 3px rgba(31, 138, 138, 0.15);
+}
+.saveload-modal .saveload-input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border: none;
+    outline: none;
+    font-size: 0.95em;
+    color: #1d2b3a;
+}
+.saveload-modal .saveload-ext {
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    font-size: 0.9em;
+    color: #5b6b7b;
+    background: #f4f8f9;
+    border-left: 1px solid #dfe6ec;
+}
+.saveload-modal .saveload-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    align-self: flex-start;
+    padding: 8px 18px;
+    font-weight: 600;
+    color: #ffffff;
+    background: #1f8a8a;
+    border: 1px solid #1f8a8a;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.saveload-modal .saveload-button:hover {
+    background: #156b6c;
+}
+.saveload-modal .saveload-button img {
+    width: 16px;
+    height: 16px;
+    filter: brightness(0) invert(1);
+}
+.saveload-modal .saveload-drop {
+    border: 2px dashed #a9c9c9;
+    border-radius: 12px;
+    background: #f3f9f9;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.saveload-modal .saveload-drop:hover {
+    border-color: #1f8a8a;
+    background: #e6f4f3;
+}
+.saveload-modal .saveload-drop-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 26px 16px;
+    text-align: center;
+    font-size: 0.92em;
+    color: #1d2b3a;
+}
+.saveload-modal .saveload-drop-icon {
+    width: 26px;
+    height: 26px;
+    transform: rotate(180deg);
+    opacity: 0.7;
+}
+.saveload-modal .saveload-drop-link {
+    color: #1f8a8a;
+    font-weight: 600;
+    text-decoration: underline;
+}
+.saveload-modal .saveload-message {
+    min-height: 1.4em;
+    font-size: 0.9em;
+}
+.saveload-modal .saveload-ok {
+    color: #1e6b45;
+}
+.saveload-modal .saveload-error {
+    color: #a3352a;
+}
+.saveload-modal .modal-footer {
+    background: #ffffff;
+    border-top: 1px solid #dfe6ec;
+}
+.saveload-modal .modal-footer .btn {
+    height: 34px;
+    padding: 0 16px;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    letter-spacing: normal !important;
+    text-transform: none !important;
+    color: #fff !important;
+    background: #1f8a8a !important;
+    border: 1px solid #1f8a8a !important;
+    border-radius: 10px !important;
+}
+.saveload-modal .modal-footer .btn:hover {
+    background: #156b6c !important;
+}
+.saveload-modal .saveload-button {
+    letter-spacing: normal;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* end of the import: the intervention names to check, above "Submit and setup analysis" */
+.setup-page .setup-run {
+    justify-items: center;
+    gap: 14px;
+}
+.setup-page .setup-treatments {
+    max-width: 760px;
+    text-align: center;
+}
+.setup-page .setup-treatments-label {
+    margin: 0 0 8px;
+    font-weight: 600;
+    color: var(--c-ink);
+}
+.setup-page .setup-treatments-count {
+    color: var(--c-ink-muted);
+    font-weight: 500;
+}
+.setup-page .setup-treatment-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+.setup-page .setup-treatment-chip {
+    padding: 3px 10px;
+    font-size: 0.9em;
+    font-weight: 600;
+    color: var(--c-primary-dark);
+    background: var(--c-primary-soft);
+    border: 1px solid #bfdedd;
+    border-radius: 999px;
+}
+
+/* ---------- Set up the analysis page (pages/setup_analysis.py) ---------- */
+.analysis-page .analysis-soon {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 40px 24px;
+    text-align: center;
+}
+.analysis-page .analysis-soon-title {
+    margin: 0;
+    font-size: 1.5em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+.analysis-page .analysis-soon-text {
+    margin: 0;
+    max-width: 560px;
+    color: var(--c-ink-muted);
+}
+.analysis-page .analysis-missing {
+    color: #a3352a;
+}
+/* the same width as the title box above it */
+.analysis-page .ui-card.analysis-soon {
+    max-width: 1040px;
+    margin: 1em auto;
+}

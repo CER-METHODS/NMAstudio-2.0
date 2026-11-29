@@ -1,3 +1,4 @@
+from tools.ui_components import two_way  # two-option choices
 
 import dash_bootstrap_components as dbc, dash_html_components as html
 from tools.navbar import Navbar
@@ -7,6 +8,8 @@ import dash_daq as daq
 import dash_cytoscape as cyto
 from tools.functions_skt_others import get_skt_elements, skt_stylesheet
 from tools.functions_chatbot import render_chatbot
+from tools.r_code import r_code_modal  # "See R code" window
+from assets.Tabs.saveload_modal_button import saveload_modal  # Save / Load project (title box)
 from tools.kt_table_standard import treat_compare_grid, modal_compare_grid, modal_fullname_grid
 from tools.kt_table_advance import grid
 from assets.dropdowns_values import *
@@ -15,206 +18,136 @@ from tools.functions_ranking_plots import __ranking_plot_skt
 
 from dash import html
 import dash_bootstrap_components as dbc
+from tools.ui_components import graph_config, panel_action, zoom_buttons, graph_download_button
+from tools.kt_info import kt_info_button, kt_info_modal
 
-FAQ_total = html.Div([
+# ---------- Frequently Asked Questions (floating window of the NMA-KIT page) ----------
+# Sections of questions and answers; the open / close callbacks in pages/knowledge_translation.py use
+# FAQ_N_SECTIONS and FAQ_N_QUESTIONS, so questions can be added or removed here only.
+FAQ_SECTIONS = [
+    ("General", [
+        ("What is NMA-KIT?",
+         "NMA-KIT is an interactive knowledge translation tool. It presents the results of a network meta-analysis "
+         "run in NMAstudio so that they can be explored, understood and communicated, from a short summary to the "
+         "full details."),
+        ("Who is it for?",
+         "Clinicians, guideline developers, policymakers, researchers, students and anyone who needs to read or "
+         "explain the results of a network meta-analysis."),
+    ]),
+    ("About network meta-analysis", [
+        ("What is a network meta-analysis?",
+         "A network meta-analysis compares several interventions at the same time by combining direct evidence "
+         "(studies comparing two interventions head to head) and indirect evidence (comparisons through common "
+         "comparators, e.g. A vs B estimated from A vs C and B vs C studies)."),
+        ("Do I need to be an expert in network meta-analysis?",
+         "No. The KIT summary presents the key results in a simple format and every part has an \u201ci\u201d button "
+         "that explains it. The Detailed report gives the full results and is best read with some experience, or "
+         "with a methodologist. NMA-KIT supports, but does not replace, an understanding of the methods."),
+    ]),
+    ("The two reports", [
+        ("What is the KIT summary?",
+         "A one-page overview: the network graph, the ranking of the interventions (P-scores), and a table with the "
+         "effect of every comparison and its confidence rating (CINeMA) for each outcome. Click an effect to see "
+         "its absolute difference (as bars or dots), the studies behind it and more."),
+        ("What is the Detailed report?",
+         "The full results for one outcome at a time: for each comparator, the mixed (network), direct and "
+         "indirect estimates with forest plots, absolute differences at a risk you can set, the consistency p-value, "
+         "the confidence rating and its CINeMA domains, and space for your comments."),
+        ("Which report should I start with?",
+         "Review the results and the underlying data first through the Detailed report, ideally with a "
+         "methodologist, so that the limitations are understood. The KIT summary alone is not sufficient for a "
+         "reliable interpretation."),
+    ]),
+    ("Using NMA-KIT", [
+        ("How do I use NMA-KIT for my own project?",
+         "In NMAstudio, import your dataset on the Setup page and click \u201cSubmit and setup analysis\u201d, then "
+         "\u201cRun default analysis\u201d and \u201cGo to the results\u201d. NMA-KIT then shows the results "
+         "automatically. Upload the CINeMA reports on the CINeMA page to add the confidence ratings."),
+        ("Can I focus on some interventions or comparisons?",
+         "Yes. Click an intervention in the network graph to see all its comparisons, or a comparison (edge) to see "
+         "only that one; hold Shift to select several. Click the white space of the graph to see all again."),
+        ("Can I show the full names of the interventions?",
+         "Yes. Upload a CSV file with the abbreviations and the full names (\u201cUpload the full intervention "
+         "names\u201d in the network graph box); the tables then show the full names, with a legend."),
+        ("What is the difference between relative effects and absolute differences?",
+         "Relative effects (e.g. risk ratio or odds ratio) compare the interventions on a ratio scale. Absolute "
+         "differences show how many more or fewer people per 1000 have the outcome with one intervention than with "
+         "the other, at a given risk with the comparator (by default its mean risk in the data). Switch between "
+         "them above the KIT summary table."),
+        ("What do the colours of the confidence ratings mean?",
+         "They are the CINeMA confidence ratings of each result: high, moderate, low or very low. Hover over a "
+         "rating to see its CINeMA domains, or click \u201c+\u201d in the column title to show the six domains as "
+         "columns."),
+        ("Can I see the studies behind the results?",
+         "Yes. Click an effect in the KIT summary to see the studies comparing the two interventions directly, or "
+         "\u201cSee all studies\u201d in the PICOS box for every study with its effects, risk of bias and effect "
+         "modifiers. Both tables can be downloaded."),
+    ]),
+    ("Help", [
+        ("Where can I find help?",
+         "Every box, table and column has an \u201ci\u201d button that explains it, and marks in the tables show "
+         "which cells can be clicked or hovered for more. This FAQ window can stay open while you use the page."),
+        ("What is Dr.Bot?",
+         "An AI assistant you can ask general questions, e.g. about an intervention. Its answers are generated by "
+         "an AI model and can be wrong: check them against reliable sources, and do not enter personal or "
+         "confidential information."),
+    ]),
+    ("Saving, sharing and downloading", [
+        ("Where are my data kept and how can I share a project?",
+         "Your project is kept in your browser on this computer. Use \u201cSave/Load Project\u201d to save it as a "
+         "file, which you or others can load later to see the same results. The file includes the CINeMA "
+         "reports, the PICOS text, the intervention names and descriptions, and the comments and risks typed "
+         "in the Detailed report."),
+        ("What can I download?",
+         "Each report as a PDF (\u201cDownload PDF\u201d, with all comparisons), every graph (\u201cDownload\u201d "
+         "in its box), the study tables as Excel files, and the exact R code of the analysis (\u201cSee R "
+         "code\u201d)."),
+    ]),
+    ("Limitations and future plans", [
+        ("What are the current limitations?",
+         "NMA-KIT supports network meta-analyses run in NMAstudio (frequentist, random effects) of binary and "
+         "continuous outcomes, and of time-to-event outcomes given as log hazard ratios (inverse-variance data). "
+         "Confidence ratings need CINeMA reports, absolute differences start from the comparator's risk in the "
+         "data only when the data have event counts, and inconsistency can only be assessed when the network has "
+         "closed loops."),
+        ("Will NMA-KIT be updated?",
+         "Yes. New features and improvements are added regularly, based on user feedback."),
+    ]),
+]
 
-    # ===== General =====
-    dbc.Button("General", id="faq_sub1", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
 
-            dbc.Button("What is this tool?", id="faq_ques1", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "This tool is an interactive knowledge translation tool designed to help users explore, understand, and communicate results from network meta-analyses."
-                )),
-                id="faq_ans1",
-                is_open=False,
-                className="faq_ans",
-            ),
+def _faq_layout(sections):
+    """The FAQ as collapsible sections and questions (ids faq_sub<i> / faq_block<i>, faq_ques<k> / faq_ans<k>)."""
+    children, k = [], 0
+    for i, (title, questions) in enumerate(sections, start=1):
+        items = []
+        for question, answer in questions:
+            k += 1
+            items += [
+                dbc.Button(question, id=f"faq_ques{k}", className="faq_ques", n_clicks=0),
+                dbc.Collapse(dbc.Card(dbc.CardBody(answer)), id=f"faq_ans{k}", is_open=False, className="faq_ans"),
+            ]
+        children += [
+            dbc.Button(title, id=f"faq_sub{i}", className="faq_subtitle", n_clicks=0),
+            dbc.Collapse(html.Div(items), id=f"faq_block{i}", is_open=False),
+        ]
+    return html.Div(children)
 
-            dbc.Button("Who is this tool for?", id="faq_ques2", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "The tool is intended for clinicians, guideline developers, policymakers, researchers, and students."
-                )),
-                id="faq_ans2",
-                is_open=False,
-                className="faq_ans",
-            ),
 
-        ]),
-        id="faq_block1",
-        is_open=False,
-    ),
-
-    # ===== About Network Meta-Analysis =====
-    dbc.Button("About Network Meta-Analysis", id="faq_sub2", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
-
-            dbc.Button("What is a network meta-analysis?", id="faq_ques3", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "A network meta-analysis compares multiple treatments at the same time by combining direct and indirect evidence from many studies."
-                )),
-                id="faq_ans3",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-            dbc.Button("Do I need to be an NMA expert to use this tool?", id="faq_ques4", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "No. The Detailed report is designed for users with limited experience, while the Advanced version is for experienced users."
-                )),
-                id="faq_ans4",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-        ]),
-        id="faq_block2",
-        is_open=False,
-    ),
-
-    # ===== Versions of the Tool =====
-    dbc.Button("Versions of the Tool", id="faq_sub3", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
-
-            dbc.Button("What is the KIT summary?", id="faq_ques5", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "The KIT summary focuses on key results, rankings, and certainty of evidence in a simple and clear format."
-                )),
-                id="faq_ans5",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-            dbc.Button("What is the Detailed report?", id="faq_ques6", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "The Detailed report provides detailed statistical results, including direct and indirect effects and inconsistency checks."
-                )),
-                id="faq_ans6",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-        ]),
-        id="faq_block3",
-        is_open=False,
-    ),
-
-    # ===== Using the App =====
-    dbc.Button("Using the App", id="faq_sub4", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
-
-            dbc.Button("How can I use this tool for my own project?", id="faq_ques7", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "You must upload your dataset and run the analysis in NMAstudio. The results will then appear automatically in this tool."
-                )),
-                id="faq_ans7",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-            dbc.Button("Can I focus on specific treatments or comparisons?", id="faq_ques8", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "Yes. You can click treatments or comparisons in the network diagram to filter the results table."
-                )),
-                id="faq_ans8",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-        ]),
-        id="faq_block4",
-        is_open=False,
-    ),
-
-    # ===== Help and Guidance =====
-    dbc.Button("Help and Guidance", id="faq_sub5", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
-
-            dbc.Button("Is there a tutorial or help available?", id="faq_ques9", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "Yes. The tool includes a tutorial video, a floating FAQ window, info icons, and hover tips."
-                )),
-                id="faq_ans9",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-        ]),
-        id="faq_block5",
-        is_open=False,
-    ),
-
-    # ===== Data and Access =====
-    dbc.Button("Data and Access", id="faq_sub6", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
-
-            dbc.Button("Who can upload data and access results?", id="faq_ques10", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "NMA authors can upload data and run analyses. Reviewers can request access to explore the results."
-                )),
-                id="faq_ans10",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-        ]),
-        id="faq_block6",
-        is_open=False,
-    ),
-
-    # ===== Limitations and Future Plans =====
-    dbc.Button("Limitations and Future Plans", id="faq_sub7", className="faq_subtitle", n_clicks=0),
-    dbc.Collapse(
-        html.Div([
-
-            dbc.Button("What are the current limitations of the tool?", id="faq_ques11", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "The tool supports standard NMAs with binary and continuous outcomes. Other analysis types are not supported yet."
-                )),
-                id="faq_ans11",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-            dbc.Button("Will the tool be updated in the future?", id="faq_ques12", className="faq_ques", n_clicks=0),
-            dbc.Collapse(
-                dbc.Card(dbc.CardBody(
-                    "Yes. New features and improvements will be added based on user feedback."
-                )),
-                id="faq_ans12",
-                is_open=False,
-                className="faq_ans",
-            ),
-
-        ]),
-        id="faq_block7",
-        is_open=False,
-    ),
-
-])
+FAQ_N_SECTIONS = len(FAQ_SECTIONS)
+FAQ_N_QUESTIONS = sum(len(q) for _, q in FAQ_SECTIONS)
+FAQ_total = _faq_layout(FAQ_SECTIONS)
 
 
 
 def Sktpage():
     return html.Div([
                      switch_table(),
+                     kt_info_modal,  # info window of all "i" buttons on this page
+                     dcc.Store(id="kt_header_info", data=None),
+                     dcc.Store(id="kt_modifier_names", data={}, storage_type="local"),  # own names of the effect modifiers       # "i" in a table column title (key + time)
+                     dcc.Store(id="kt_fullname_error", data=None),     # message when a full-names file cannot be read
+                     dcc.Store(id="kt_fullnames_applied", data=None),  # set when the tables got the full names
                      html.Button(
                                 [
                                     html.Img(src="/assets/icons/question-talk.png", className="icon-faq"),
@@ -241,112 +174,273 @@ def Sktpage():
                      ], id='skt_page_content')
 
 
-def switch_table():
-    return html.Div([
-                    html.Br(),
+KT_DEFAULT_SIZE_SCALE = 0.8  # NMA-KIT graphs sit in smaller frames than on Results
+
+
+def kt_network_tools(prefix, graph_options, extra=None):
+    """Toolbar above an NMA-KIT network graph: the same controls as the Results network box
+    (Graph Options, Download, Reset graph, Font size, Search, tip). prefix "kt" = KIT summary graph,
+    "kt2" = Detailed report graph. Styles: .network-* / .results-network-hint in assets/results.css."""
+    return html.Div(
+        [
+            html.Div(
+                [
+                    html.Div([graph_options, extra] if extra is not None else graph_options,
+                             className="network-toolbar-group"),
                     html.Div(
                         [
-                            html.Span(
-                                "⚠ This tool supports NMA practice but does not replace understanding of NMA methods, assumptions, and limitations. Users should ensure appropriate analyses and critically evaluate their results.",
-                                style={
-                                    "color": "#b74f43",
-                                    "fontSize": "15px",
-                                    "fontStyle": "italic",
-                                    "display": "block",
-                                    "textAlign": "center",
-                                    "padding": "8px 16px",
-                                },
-                            )
+                            panel_action("/assets/icons/download.png", "Download", f"{prefix}-network-download"),
+                            dbc.Tooltip("Download the network graph (PNG)", placement="top",
+                                        target=f"{prefix}-network-download"),
+                            zoom_buttons("#cytoscape_skt2" if prefix == "kt" else "#cytoscape_skt"),
+                            html.Button(
+                                [html.Span("↺", className="network-reset-icon"), "Reset graph"],
+                                id=f"{prefix}-network-reset",
+                                n_clicks=0,
+                                className="ui-button-secondary network-reset-button",
+                                title="Back to the default network graph",
+                            ),
                         ],
-                        style={
-                            "backgroundColor": "rgb(234, 211, 192)",
-                            "borderRadius": "8px",
-                            "maxWidth": "1400px",
-                            "width": "100%",
-                            "margin": "0px auto 12px",
-                        },
+                        className="network-toolbar-icons",
                     ),
-                    dcc.Markdown('NMA-KIT Report',
-                                                className="markdown_style_main",
-                                                style={
-                                                    "font-weight": 'bold',
-                                                    "font-size": '30px',
-                                                    'text-align': 'center',
-                                                    'color':'#5c7780',
-                                                       }),
-                    # CINeMA warning - shown when no CINeMA files are uploaded
-                    html.Div(
-                        id="cinema_warning_div",
-                        children=[
-                            html.Span("* No CINeMA reports uploaded, some features are not available. Go to ", style={"color": "red", "fontSize": "16px", "fontWeight": "bold"}),
-                            dcc.Link("CINeMA", href="/cinema", style={"color": "red", "fontSize": "16px", "fontWeight": "bold", "textDecoration": "underline"}),
-                            html.Span(" page to upload the reports.", style={"color": "red", "fontSize": "16px", "fontWeight": "bold"}),
-                        ],
-                        style={"display": "none", "textAlign": "center", "marginTop": "10px", "marginBottom": "10px"}
+                ],
+                className="network-toolbar",
+            ),
+            html.Div(
+                [
+                    html.Label(
+                        [html.Span("Font size", className="network-field-label"),
+                         dcc.Input(id=f"{prefix}_label_size_input", type="text", placeholder="e.g. 30px",
+                                   className="network-field-input")],
+                        className="network-field",
                     ),
-                    dbc.Row(dbc.Col([
-                            html.P(
-                            "Detailed report",
-                            id='skttable_1',
-                            style={'display': 'inline-block',
-                                    'margin': 'auto',
-                                    'font-size': '16px',
-                                    'font-weight': 'bold',
-                                    'color': 'green',
-                                    'padding-left': '0px'}),
-                            daq.ToggleSwitch(
-                                id='toggle_grid_select',
-                                value = False,
-                                color='green', size=50, vertical=False,
-                                label={'label': "",
-                                        'style': dict(color='white', font='0.5em')},
-                                labelPosition="top",
-                                style={'display': 'inline-block',
-                                        'margin': 'auto', 'font-size': '10px',
-                                        'padding-left': '10px',
-                                        'padding-right': '10px'}),
-                            html.P('KIT summary',
-                                    id='skttable_2',
-                                    style={'display': 'inline-block',
-                                        'margin': 'auto',
-                                        'color': 'chocolate',
-                                        'font-weight': 'bold',
-                                        'font-size': '16px',
-                                        'padding-right': '0px'})],
-                            style={'justify-content': 'center',
-                                    # 'margin-left': '70%',
-                                    'font-size': '0.8em', 'margin-top': '2%'},
-                            ), style={'justify-content': 'center',
-                                    'width': '100%'})])
+                    html.Label(
+                        [html.Span("Node & edge size", className="network-field-label"),
+                         # overall scale of nodes and edges; NMA-KIT starts smaller (smaller frame than Results)
+                         dcc.Dropdown(id=f"{prefix}_size_scale", options=[{"label": f"{p}%", "value": p / 100} for p in (50, 60, 70, 80, 90, 100, 125, 150, 200)],
+                                      value=KT_DEFAULT_SIZE_SCALE, clearable=False, searchable=False,
+                                      className="ui-dropdown network-scale-select")],
+                        className="network-field",
+                    ),
+                    html.Label(
+                        [html.Span("Search an intervention", className="network-field-label"),
+                         dcc.Input(id=f"{prefix}_treat_name_input", type="text", placeholder="e.g. PBO",
+                                   className="network-field-input")],
+                        className="network-field",
+                    ),
+                ],
+                className="network-toolbar-fields",
+            ),
+            html.P(
+                [
+                    html.Span("Tip", className="results-network-hint-tag"),
+                    "Hold ", html.Kbd("Shift"),
+                    " and click to select multiple network nodes/edges, and click anywhere in the white "
+                    "space of the graph frame to deselect all nodes/edges",
+                ],
+                className="results-network-hint",
+            ),
+        ],
+        className="kt-network-tools",
+    )
+
+
+def kt_class_legend(prefix):
+    """Legend of the class colours ("Grouping by class"), filled by a callback."""
+    return html.Div(id=f"{prefix}-class-legend", className="results-class-legend", style={"display": "none"})
+
+
+def kt_fullname_upload(prefix, info=None):
+    """"Upload the full intervention names" (CSV: abbreviation, fullname), then the uploaded file name
+    in green with a Download button, as for the description of the interventions.
+    Callbacks: kt_upload_fullnames / kt_show_fullname_file in pages/knowledge_translation.py."""
+    return html.Div([
+        html.Div([
+            dcc.Upload(html.A('Upload the full intervention names', className='treat-instruct'),
+                       id=f'{prefix}-fullname-upload', multiple=False, className='kt-file-upload'),
+            info,  # optional "i" next to the button
+        ], className='kt-file-upload-row'),
+        html.Div([
+            html.Span(id=f'{prefix}-fullname-filename', className='ui-filename kt-upload-filename'),
+            html.Button('Download', id=f'{prefix}-fullname-download', n_clicks=0, className='kt-file-download',
+                        style={'display': 'none'}, title='Download the uploaded full intervention names'),
+            dcc.Download(id=f'{prefix}-fullname-download-file'),
+        ], className='kt-upload-file-row'),
+    ], className='kt-file-block')
+
+
+def kt_names_legend(prefix):
+    """Under a network graph: each abbreviation with its full name (once the full names are uploaded)."""
+    return html.Div(id=f"{prefix}-names-legend", className="kt-names-legend", style={"display": "none"})
+
+
+def kt_table_info(key, title, extra=None):
+    """One "i" for a whole table (explains all its columns), above the table.
+    extra: optional (key, label) of a second "i", e.g. for the nested tables."""
+    children = [html.Span(title, className="kt-table-info-title"), kt_info_button(key, "table")]
+    if extra:
+        extra_key, extra_label = extra
+        children += [html.Span(extra_label, className="kt-table-info-extra"), kt_info_button(extra_key, "table")]
+    # how to spot cells that open more information (marks drawn by assets/kt.css)
+    children.append(html.Span([
+        html.Span([html.Span("↗", className="kt-mark kt-mark-click"),
+                   html.Span(["Click", " a cell with this mark for more details"])], className="kt-legend-item"),
+        html.Span([html.Span("i", className="kt-mark kt-mark-hover"),
+                   html.Span(["Hover", " over a confidence rating to see its CINeMA domains"])],
+                  className="kt-legend-item"),
+    ], className="kt-legend"))
+    return html.Div(children, className="kt-table-info")
+
+
+def table_download_button(elem_id):
+    """"Download" (same look as the graph Download buttons) for a table: Excel file of all its rows, the risk
+    of bias coloured (callbacks in pages/knowledge_translation.py; file_id: its dcc.Download)."""
+    return html.Button(
+        html.Span([html.Img(src="/assets/icons/download.png", alt=""), html.Span("Download")],
+                  className="panel-action-inner"),
+        id=elem_id, n_clicks=0, className="panel-action", title="Download the table (Excel, with colours)",
+    )
+
+
+def model_all_studies():
+    """"See all studies" (PICOS box of both reports): every study of the network with its comparison, the
+    effect and risk of bias of each outcome, size and effect modifiers (filled in pages/knowledge_translation.py)."""
+    from tools.kt_table_standard import all_studies_grid
+    return dbc.Modal(
+        [
+            dbc.ModalHeader(dbc.ModalTitle("All studies")),
+            dbc.ModalBody([
+                html.P("One row per study and comparison (a study with more than two arms has several rows), "
+                       "with the effect and the risk of bias of every outcome. Effects are shown as in the data: "
+                       "first intervention vs second. Use the column menus to filter or sort.",
+                       className="kt-all-studies-note"),
+                html.Div([table_download_button("kt_all_studies_download"), dcc.Download(id="kt_all_studies_file")],
+                         className="kt-table-tools"),
+                all_studies_grid,
+            ]),
+            dbc.ModalFooter(dbc.Button("Close", id="close_all_studies", className="ms-auto", n_clicks=0)),
+        ],
+        id="modal_all_studies", size="xl", is_open=False, scrollable=True,
+        modal_class_name="nma-modal kt-window",
+    )
+
+
+def switch_table():
+    """Page header: title card with the report switch, plus the two notes.
+    Styles: assets/kt.css (page) and assets/theme.css (shared .ui-* pieces)."""
+    return html.Div([
+        # title card (same as the Results page): project title and protocol
+        html.Div(
+            [
+                html.Div(
+                    [
+                        html.Span("NMA-KIT 1.1", className="ui-eyebrow"),
+                        html.H2("Title not provided", id="kt_hero_title", className="ui-heading"),
+                        html.P(
+                            [
+                                html.Span("Protocol: ", className="kt-protocol-label"),
+                                # html.A so the link can be switched off (no href) when no protocol is given
+                                html.A("Not provided", id="skt_protocol_link", target="_blank",
+                                       className="kt-protocol-link"),
+                            ],
+                            className="ui-intro",
+                        ),
+                    ],
+                    className="ui-hero-text",
+                ),
+                # Save / Load project (assets/Tabs/saveload_modal_button.py), as on the Setup page
+                html.Div(saveload_modal, className="ui-hero-actions"),
+            ],
+            className="ui-hero ui-hero-compact kt-hero",
+        ),
+        # own card: report version + outcome
+        html.Div(
+            [
+                html.Div(
+                    [
+                        html.Span("Choose the report to see", className="kt-control-title"),
+                        html.Div(
+                            [
+                                two_way("toggle_grid_select", "Detailed report", "KIT summary", value=False, persistence=True),  # choice between two options
+                            ],
+                            className="kt-switch-row",
+                        ),
+                    ],
+                    className="kt-control",
+                ),
+                html.Div(
+                    [
+                        # Detailed report: the outcome of the whole report (KIT summary: the outcome is chosen
+                        # in its network graph box, as it only applies to the graph and the ranking)
+                        # (shown / hidden by toggle_skt_version in pages/knowledge_translation.py)
+                        html.Div([
+                            html.Label("Outcome", className="kt-control-title"),
+                            dcc.Dropdown(id="sktdropdown-out", options=[], clearable=False,
+                                         searchable=False, placeholder="", value=0, persistence=True, persistence_type="local",
+                                         className="ui-dropdown kt-outcome-select"),
+                        ], id="kt_outcome_detailed", className="kt-outcome-field"),
+                        # "See R code": the exact R code of the analysis, for both reports (tools/r_code.py)
+                        html.Button("See R code", id="statsettings", className="sub-button kt-rcode-button",
+                                    title="See the exact R code that was run for this analysis"),
+                        # the report shown as a PDF (all comparisons, no info / tip boxes): assets/kt_pdf.js
+                        html.Button("Download PDF", id="kt-pdf-button", className="sub-button kt-rcode-button kt-pdf-button",
+                                    title="Save the report shown as a PDF: all comparisons, several pages"),
+                        # (while the PDF is prepared a cover with a spinning icon and Stop: assets/kt_pdf.js)
+                        r_code_modal(),
+                    ],
+                    className="kt-control",
+                ),
+            ],
+            className="ui-card kt-controls",
+        ),
+        html.Div(
+            [
+                html.Span("i", className="ui-note-icon"),
+                html.Span(
+                    "This tool supports NMA practice but does not replace understanding of NMA methods, "
+                    "assumptions, and limitations. Users should ensure appropriate analyses and critically "
+                    "evaluate their results."
+                ),
+            ],
+            className="ui-note kt-note",
+        ),
+        # CINeMA warning - shown when no CINeMA files are uploaded (style set by show_cinema_warning)
+        html.Div(
+            id="cinema_warning_div",
+            children=html.Div(
+                [
+                    html.Span("i", className="ui-note-icon"),
+                    html.Span([
+                        "No CINeMA reports uploaded, so some features are not available. Go to the ",
+                        dcc.Link("CINeMA", href="/cinema"),
+                        " page to upload the reports.",
+                    ]),
+                ],
+                className="ui-note kt-note",
+            ),
+            style={"display": "none"},
+        ),
+        # no potential effect modifiers given in Setup (kt_effect_modifier_warning in pages/knowledge_translation.py)
+        html.Div(id="kt_em_warning"),
+        model_all_studies(),
+    ], className="kt-header")
+
 
 def skt_nonexpert():
     return html.Div([
             html.Div(id='skt_all',children=[
                                             html.Br(id='yoda_stand_start'),html.Br(),
-                                            # Interpretation warning (Standard only)
+                                            # Interpretation warning (Standard only): same note as the disclaimer at the top
                                             html.Div(
-                                                children=[
+                                                [
+                                                    html.Span("i", className="ui-note-icon"),
                                                     html.Span(
-                                                        "⚠ The results shown in the KIT summary alone are not sufficient for reliable interpretation. "
-                                                        "We recommend consulting a NMA methodologist and reviewing the results and underlying data in both "
-                                                        "the KIT summary and Detailed report to ensure that potential limitations are fully understood.",
-                                                        style={
-                                                            "color": "#b74f43",
-                                                            "fontSize": "medium",
-                                                            "fontStyle": "italic",
-                                                        }
+                                                        "The results shown in the KIT summary alone are not sufficient for reliable interpretation. "
+                                                        "We recommend consulting a NMA methodologist and review the results and underlying data first "
+                                                        "through the Detailed report to ensure that potential limitations are fully understood."
                                                     ),
                                                 ],
-                                                style={
-                                                    "backgroundColor": "#fff3cd",
-                                                    "border": "1px solid #ffc107",
-                                                    "borderRadius": "6px",
-                                                    "padding": "10px 16px",
-                                                    "margin": "12px 0px 4px 0px",
-                                                    "textAlign": "left",
-                                                    "width": "90%",
-                                                    "justify-self": "center",
-                                                }
+                                                className="ui-note kt-note kt-summary-warning",
                                             ),
                                             # dcc.Markdown('Instruction: Hover your mouse over the table header to see how you can interact with it.',
                                             #     className="markdown_style_main",
@@ -358,33 +452,13 @@ def skt_nonexpert():
                                             #         'color':'rgb(184 80 66)',
                                             #         'width': '90%'
                                             #            }),
-                                            html.Div([dbc.Row([dbc.Col(html.Span('Project Title', className='title_first'),className='title_col1'), 
-                                                               html.Div([ dbc.Popover(
-                                                                                    "This should be filled in the 'SETUP' page.",
-                                                                                    target="infoicon-standard-title",
-                                                                                    trigger="hover",
-                                                                                    placement="top",
-                                                                                    id="popover-standard-title",
-                                                                                    className="popover-grid",
-                                                                                ),
-                                                                            html.A("ⓘ",id="infoicon-standard-title", className='kt-info-icon'),]
-                                                                            ,id="query-title",),
-                                                              dbc.Col(html.Span(id='title_skt',
-                                                                            style={'width':'800px'}
-                                                                            ),className='title_col2')],
-                                                                       className='row_skt'),
+                                            html.Div([# (project title: shown in the title card at the top of the page)
+
                                                       dbc.Row([dbc.Col([
                                                           dbc.Toast([dbc.Row([html.Span('PICOS', className='study_design'),
                                                                               html.Div([ 
-                                                                                dbc.Popover(
-                                                                                    "Editable, add more PICOS information here.",
-                                                                                    target="infoicon-standard-picos",
-                                                                                    trigger="hover",
-                                                                                    placement="top",
-                                                                                    id="popover-standard-picos",
-                                                                                    className="popover-grid",
-                                                                                ),
-                                                                                html.A("ⓘ",id="infoicon-standard-picos", className='kt-info-icon'),],id="query-PICOS",),
+                                                                                kt_info_button("picos", "infoicon-standard-picos"),],id="query-PICOS",),
+                                                                                html.Span('✎ Click to type', className='kt-edit-hint'),
                                                                                 html.Button('Save', id='save_picos',className='sub-button',
                                                                                                         style={'color': 'white',
                                                                                                                 'background-color':'rgb(0 172 156)',
@@ -400,26 +474,36 @@ def skt_nonexpert():
                                                                                 style={'width':'200%', 'height':'126px'},
                                                                                 id='picos_textarea'
                                                                                 ),
+                                                                     # every study of the network in a table (window: model_all_studies)
+                                                                     html.Button('See all studies', id='kt_all_studies_button',
+                                                                                 className='sub-button kt-all-studies-button'),
                                                                             #   html.Span('Primary outcome: PASI90',className='skt_span1'), 
                                                                             #   html.Span('Study design: randomized control study', className='skt_span1'),
                                                                               ], className='tab1',headerClassName='headtab1',bodyClassName='bodytab1')
                                                                               ],className='tab1_col2'),
                                                            dbc.Col(dbc.Toast(
-                                                                              [html.Span('Overall Info', className='study_design'),
+                                                                              [html.Span('Overall info', className='study_design'),
                                                                               html.Span(className='skt_span1', id="kt_numstudies"),
                                                                               html.Span(className='skt_span1', id="kt_int"),
                                                                               html.Span(className='skt_span1',id="kt_par"), 
                                                                               html.Span(className='skt_span1',id="kt_com"),
+                                                                              html.Span(className='skt_span1', id="kt_tau2"),  # network heterogeneity (tau2)
+                                                                              html.Span(className='skt_span1', id="kt_global_incons"),
                                                                               ], className='skt_studyinfo',headerClassName='headtab1'), style={'width':'25%'}),
                                                             dbc.Col(dbc.Toast(
                                                                               [
-                                                                              html.Span('Potential effect modifiers Info',className='skt_span1', style={'color': '#B85042', 'font-weight': 'bold'}),
+                                                                              html.Div([html.Span('Potential effect modifiers', className='study_design'),
+                                                                                       dcc.RadioItems(id='kt_mod_stat', options=[{'label': 'Mean', 'value': 'mean'}, {'label': 'Median', 'value': 'median'}],
+                                                                                                      value='mean', inline=True, persistence=True, persistence_type='local',
+                                                                                                      className='kt-mod-stat')],
+                                                                                      className='kt-mod-head'),
+                                                                              html.Span('✎ Click a name to rename it', className='kt-edit-hint kt-mod-hint'),
                                                                                dbc.Col(
                                                                                 #    [
                                                                                 #    html.Span('Mean age: 45.3',className='skt_span1'),
                                                                                 #    html.Span('Mean male percentage: 43.4%',className='skt_span1')],
                                                                                    id = 'kt_modifiers_info'),
-                                                                              html.Button('Distribution of modifiers', id='trans_button',className='sub-button',
+                                                                              html.Button('Effect modifiers across comparisons', id='trans_button',className='sub-button',
                                                                                                             style={'color': 'rgb(118 135 123)',
                                                                                                                    'background-color':'#dedecf',
                                                                                                                     'display': 'inline-block',
@@ -429,8 +513,8 @@ def skt_nonexpert():
                                                                               ], className='skt_studyinfo',headerClassName='headtab1', bodyClassName='bodytab2'), style={'width':'25%','margin-left': '1%'}),
                                 
                                                             model_transitivity,
-                                                            model_fullname, 
-                                                            model_ranking, 
+                                                            model_ranking,
+                                                            model_ranking2,
                                                             html.Div(modal_kt, style={'display': 'inline-block', 'font-size': '11px'}),
                                                             html.Div(modal_edges_kt, style={'display': 'inline-block', 'font-size': '11px'}),            
                                                                               ], className='row_skt'),
@@ -438,52 +522,25 @@ def skt_nonexpert():
                                                       dbc.Row([
                                                             dbc.Col([
                                                                         dbc.Row([
-                                                                            dbc.Row([html.Span('Interventions Diagram', className='inter_label'),
+                                                                            dbc.Row([html.Span('Network graph', className='inter_label'),
                                                                             html.Div([
-                                                                                    dbc.Popover(
-                                                                                        "Click an edge or a node to select the corresponding direct comparison or intervention and filter or highlight the outputs at the right accordingly. Hold the 'shift' button to select multiple nodes and edges. Click at the center of the network diagram to move it up, down, left, or right. Zoom in and out with your mouse or trackpad. Click anywhere at the white space in the graph window to reset the network diagram to the default options.",
-                                                                                        target="infoicon-standard-diagram",
-                                                                                        trigger="hover",
-                                                                                        placement="top",
-                                                                                        id="popover-standard-diagram",
-                                                                                        className="popover-grid",
-                                                                                    ),
-                                                                                    html.A("ⓘ",id="infoicon-standard-diagram", className='kt-info-icon')
+                                                                                    kt_info_button("diagram", "infoicon-standard-diagram")
                                                                                     ],id="query-diagram",),
-                                                                            dbc.Col([
-                                                                                    html.P(f"Select outcome:",className="", style={'display': 'flex',  
-                                                                                                'align-items': 'center',
-                                                                                                'font-weight':'bold',
-                                                                                                'color':'rgb(184, 80, 66)', 'font-size': 'small'}),
-                                                                                    dcc.Dropdown(id='stand-sktdropdown-out',
-                                                                                        clearable=False, placeholder="",value = 0)], style={'display': 'flex', 
-                                                                                                                            'align-items': 'center',
-                                                                                                                            'justify-content': 'space-evenly'}
-                                                                                                                            ),
-                                                                            html.Div(KT_Dropdown_graphlayout, style={'font-size': '11px','justify-self': 'end', 'margin-right':'20px'})],
-                                                                            style={'display': 'grid', 'grid-template-columns':'1fr 0.1fr 3fr 3fr'}),
-                                                                            dbc.Row([
-                                                                                     html.Div([ dbc.Popover(
-                                                                                                "This chatbot is powered by the LLaMA API and is designed to answer practical questions about the interventions.",
-                                                                                                target="infoicon-standard-chatbot",
-                                                                                                trigger="hover",
-                                                                                                placement="top",
-                                                                                                id="popover-standard-chatbot",
-                                                                                                className="popover-grid",),
-                                                                                                html.A("ⓘ",id="infoicon-standard-chatbot", className='kt-info-icon'),]
-                                                                                                ,id="query-chatbot",),
-                                                                                    html.Span('Ask Dr.Bot',className='skt_span1', 
-                                                                                              style={'color': '#B85042', 'font-weight': 'bold'}),
-                                                                                    html.Img(src="/assets/icons/chatbot.png",
-                                                                                            style={ "height": 30, 
-                                                                                                    'margin-left': '7px'}),
-                                                                                              ], style={'justify-content':'center',
-                                                                                                        'align-items': 'center'}),
+],
+                                                                            className='kt-graph-head'),
+                                                                            html.Div(),  # (Ask Dr.Bot: in the right column, under the intervention files)
                                                                             #  html.Span('Please tick to select the reference treatment', className='note_tick')
                                                                                 ], style={'padding-top': 0, 'display':'grid', 'grid-template-columns': '1fr 1fr'}),
                                                                         dbc.Row([
-                                                                            dbc.Col([cyto.Cytoscape(id='cytoscape_skt2', responsive=False, autoRefreshLayout=True,
-                                                                                    minZoom=0.6,  maxZoom=1.5,  panningEnabled=True,   
+                                                                            dbc.Col([kt_network_tools("kt", KT_Dropdown_graphlayout, extra=html.Div([
+                                                                                         html.Label("Outcome", className="kt-control-title"),
+                                                                                         dcc.Dropdown(id="stand-sktdropdown-out", options=[], clearable=False,
+                                                                                                      searchable=False, placeholder="", value=0, persistence=True,
+                                                                                                      persistence_type="local", className="ui-dropdown kt-outcome-select"),
+                                                                                     ], id="kt_outcome_summary", className="kt-outcome-field kt-outcome-inbox")),
+                                                                                     cyto.Cytoscape(id='cytoscape_skt2', responsive=False, autoRefreshLayout=True,
+                                                                                    minZoom=0.2, maxZoom=3,  # room to zoom both ways (wheel step: assets/results_network.js)
+  panningEnabled=True,   
                                                                                     # elements=get_skt_elements(),
                                                                                     style={ 
                                                                                         'height': '94%', 
@@ -495,22 +552,14 @@ def skt_nonexpert():
                                                                                         },
                                                                             layout={'name':'circle','animate': False, 'fit':True },
                                                                             stylesheet=get_stylesheet()),
-                                                                            html.Button('Click to see treatment names', id='fullname_button',className='sub-button',
-                                                                                                            style={'color': 'rgb(118 135 123)',
-                                                                                                                'background-color':'#dedecf',
-                                                                                                                    'display': 'inline-block',
-                                                                                                                    'justify-self':'center',
-                                                                                                                    'border': 'unset',
-                                                                                                                    # 'margin-left':'2%',
-                                                                                                                    'padding': '4px'}),
-                                                                            html.Button('Click to see the ranking info', id='ranking_button',className='sub-button',
-                                                                                                            style={'color': 'rgb(118 135 123)',
-                                                                                                                'background-color':'#dedecf',
-                                                                                                                    'display': 'inline-block',
-                                                                                                                    'justify-self':'center',
-                                                                                                                    'border': 'unset',
-                                                                                                                    'margin-left':'2%',
-                                                                                                                    'padding': '4px'}),
+                                                                            kt_class_legend("kt"),
+                                                                            # ranking results (P-score heatmap window): under the network graph
+                                                                            html.Div([
+                                                                                html.Button('Click to see the ranking for the selected outcome', id='ranking_button',
+                                                                                            className='sub-button kt-ranking-button'),
+                                                                                html.Button('Click to see the ranking for two outcomes', id='ranking_button2',
+                                                                                            className='sub-button kt-ranking-button'),
+                                                                            ], className='kt-ranking-buttons'),
                                                                             # html.Button('Upload CINeMA files', id='cinema_button',className='sub-button',
                                                                             #                                 style={'color': 'rgb(118 135 123)',
                                                                             #                                     'background-color':'#dedecf',
@@ -522,16 +571,38 @@ def skt_nonexpert():
                                                                                                                     ], 
                                                                             style={'border-right': '3px solid #B85042',
                                                                                     'width': '50%'},),
-                                                                            dbc.Col(
-                                                                                    render_chatbot(), 
-                                                                                    style={'width':'50%','justify-items': 'center',"height": "500px"})
+                                                                            # right of the graph: intervention files, ranking and names legend at the top,
+                                                                            # then Ask Dr.Bot, with its question box at the bottom of the box
+                                                                            dbc.Col([
+                                                                                html.Div([
+                                                                                    html.Div([kt_fullname_upload("kt", kt_info_button("intervention_files", "summary"))],
+                                                                                             className='kt-graph-actions'),
+                                                                                    kt_names_legend("kt"),
+                                                                                ], className='kt-summary-files'),
+                                                                                html.Div([
+                                                                                    html.Div([
+                                                                                        html.Div([kt_info_button("chatbot", "infoicon-standard-chatbot")], id="query-chatbot"),
+                                                                                        html.Span('Ask Dr.Bot', className='skt_span1',
+                                                                                                  style={'color': '#B85042', 'font-weight': 'bold'}),
+                                                                                        html.Img(src="/assets/icons/chatbot.png", style={"height": 30, 'margin-left': '7px'}),
+                                                                                    ], className='kt-bot-title'),
+                                                                                    render_chatbot(),
+                                                                                ], className='kt-bot-section'),
+                                                                            ], className='kt-bot-col', style={'width': '50%'})
                                                                                     ])
                                                                                     ], className='tab3_col2')], className='row_skt'),
                                                       html.Br(),
                                                       dbc.Row(
                                                         [dbc.Col(
                                                             [
-                                                                 html.Div(id="popover-container-standard"),
+                                                                 kt_table_info("table_summary", "KIT summary table"),
+                                                                 # relative effects or absolute differences (per 1000, RR / OR outcomes)
+                                                                 html.Div([html.Span("Show", className="kt-control-title"),
+                                                                           two_way("kt_summary_effect_mode", "Relative effects",
+                                                                                   "Absolute differences", persistence=True),
+                                                                           html.Span("Absolute differences: per 1000, at the comparator's mean risk in the data",
+                                                                                     className="kt-effect-mode-note")],
+                                                                          className="kt-effect-mode"),
                                                                 model_skt_compare_simple,
                                                                 dbc.Row(treat_compare_grid, 
                                                                         style={'width':'95%', 'justify-self':'center'}),
@@ -539,23 +610,7 @@ def skt_nonexpert():
                                                               className='tab3_col2', id='col_nonexpert')],
                                                               className='row_skt') 
                                                         ]),html.Br(), html.Br(),
-                                                      dbc.Col([
-                                                dcc.Markdown('Expert Committee Members',
-                                                className="markdown_style_main",
-                                                style={
-                                                        "font-size": '20px',
-                                                        'text-align': 'center',
-                                                        'color':'orange',
-                                                        'border-bottom': '2px solid',
-                                                        'font-weight': 'bold',
-                                                        'height': 'fit-content',
-                                                        # 'margin-left': '20px',
-                                                        'width': '100%',
-                                                        'margin-top': '0'
-                                                        }),
-                                                dcc.Markdown('Toshi Furukawa, Isabelle Boutron, Emily Karahalios, Tianjing li, Michael Mccaul, Adriani Nikolakopoulou, Haliton Oliveira, Thodoris Papakonstantiou, Georgia Salanti, Guido Schwarzer, Ian Saldanha, Nicky Welton, Sally Yaacoub',
-                                                                className="markdown_style", style={"color": "black", 'font-size': 'large'}),
-                                                html.Br(),html.Br(),html.Br(),],style={ 'width': '95%', 'padding-left': '5%'}) 
+                                                      html.Div()  # (expert committee list removed; the collaborators are on the About page) 
                                                         ], style={'display':'block'}),
                                                 # html.Button(
                                                 #         [
@@ -582,16 +637,16 @@ def skt_nonexpert():
                                                     ], id="skt_nonexpert_page",style={'display':'block'})
 
 options_effects = [
-       {'label': 'Add prediction interval to forestplots', 'value': 'PI'},
-       {'label': 'Add direct effects to forestplots', 'value': 'direct'},
-       {'label': 'Add indirect effects to forestplots', 'value': 'indirect'},
+       {'label': 'Prediction interval', 'value': 'PI'},
+       {'label': 'Direct effects', 'value': 'direct'},
+       {'label': 'Indirect effects', 'value': 'indirect'},
    ]
 
 def skt_layout():
     return html.Div([
             html.Div(id='skt_all',
                      children=[
-                                html.Br(),html.Br(),
+                                # (no leading line breaks: spacing comes from assets/kt.css)
                                 # dcc.Markdown('Instruction: Hover your mouse over the table header to see how you can interact with it.',
                                 #     className="markdown_style_main",
                                 #     style={
@@ -602,46 +657,16 @@ def skt_layout():
                                 #         'color':'rgb(184 80 66)',
                                 #         'width': '90%'
                                 #             }),
-                                dbc.Row([html.P(f"Select outcome",className="", style={'display': 'flex', 
-                                                                                                "text-align": 'right',
-                                                                                                'align-items': 'center',
-                                                                                                'font-weight':'bold',
-                                                                                                'color':'rgb(184, 80, 66)',
-                                                                                                'margin-left': '10px', 'font-size': 'large'}),
-                                dcc.Dropdown(id='sktdropdown-out', options=[{'label': 'PASI90', 'value': 0}, {'label': 'SAE', 'value': 1}],
-                                    clearable=False, placeholder="",value = 0,
-                                    className="sktdropdown-out")], id='outselect_row'),
                                 html.Br(),
-                                html.Div([dbc.Row([dbc.Col(html.Span('Project Title', className='title_first'),className='title_col1'),
-                                                    html.Div([ 
-                                                              dbc.Popover(
-                                                                        "This should be filled in the 'SETUP' page.",
-                                                                        target="infoicon-advanced-title",
-                                                                        trigger="hover",
-                                                                        placement="top",
-                                                                        id="popover-advanced-title",
-                                                                        className="popover-grid",
-                                                                    ),
-                                                              html.A("ⓘ",id="infoicon-advanced-title", className='kt-info-icon')
-                                                                ],id="query-title",), 
-                                                    dbc.Col(html.Span(id='title_skt_advacned',
-                                                                style={'width':'800px'}
-                                                                ),className='title_col2')],
-                                                            className='row_skt'),
+                                html.Div([# (project title: shown in the title card at the top of the page)
+
                                             dbc.Row([
                                                 dbc.Col([
                                                         dbc.Toast([dbc.Row([html.Span('PICOS', className='study_design'),
-                                                                    html.Div([dbc.Popover(
-                                                                                    "Editable, add more PICOS information here.",
-                                                                                    target="infoicon-advanced-picos",
-                                                                                    trigger="hover",
-                                                                                    placement="top",
-                                                                                    id="popover-advanced-picos",
-                                                                                    className="popover-grid",
-                                                                                ),
-                                                                    html.A("ⓘ",id="infoicon-advanced-picos", className='kt-info-icon'),
+                                                                    html.Div([kt_info_button("picos", "infoicon-advanced-picos"),
                                                                     ],id="query-PICOS",),
-                                                                    html.Button('Save', id='save_picos_advanced',className='sub-button',
+                                                                    html.Span('✎ Click to type', className='kt-edit-hint'),
+                                                                                html.Button('Save', id='save_picos_advanced',className='sub-button',
                                                                                                         style={'color': 'white',
                                                                                                                 'background-color':'rgb(0 172 156)',
                                                                                                                 'display': 'inline-block',
@@ -654,50 +679,22 @@ def skt_layout():
                                                                     'Study design: (e.g., randomized controlled trial)'
                                                                     ,className='skt_span1', style={'width':'160%', 'height':'50vh'},
                                                                     id='picos_textarea_advanced'),
+                                                            html.Button('See all studies', id='kt_all_studies_button_adv',
+                                                                        className='sub-button kt-all-studies-button'),
                                                                 #   html.Span('Primary outcome: PASI90',className='skt_span1'), 
                                                                 #   html.Span('Study design: randomized control study', className='skt_span1'),
                                                                     ], className='tab1',headerClassName='headtab1',bodyClassName='bodytab1')
                                                                     ],className='tab1_col'),
                                                     dbc.Col([
-                                                                dbc.Row([html.Span('Interventions Diagram', className='inter_label'),
+                                                                dbc.Row([html.Span('Network graph', className='inter_label'),
                                                                          html.Div([
-                                                                             dbc.Popover(
-                                                                                 "Click an edge or a node to select the corresponding direct comparison or intervention and filter or highlight the outputs at the right accordingly. Hold the 'shift' button to select multiple nodes and edges. Click at the center of the network diagram to move it up, down, left, or right. Zoom in and out with your mouse or trackpad. Click anywhere at the white space in the graph window to reset the network diagram to the default options.",
-                                                                                 target="infoicon-advanced-diagram",
-                                                                                 trigger="hover",
-                                                                                 placement="top",
-                                                                                 id="popover-advanced-diagram",
-                                                                                 className="popover-grid",
-                                                                             ),
-                                                                             html.A("ⓘ", id="infoicon-advanced-diagram", className='kt-info-icon'),
+                                                                             kt_info_button("diagram", "infoicon-advanced-diagram"),
                                                                          ], id="query-diagram-advanced", style={'width': '3%', 'display': 'flex', 'justify-content': 'center'}),
-                                                                         html.Div(KT2_Dropdown_graphlayout, 
-                                                                                  style={'font-size': '11px','justify-self': 'end', 'margin-left':'60px'}),
-                                                                        html.Button('Click to see treatment names', id='fullname_button',className='sub-button',
-                                                                                                            style={
-                                                                                                                    'background-color':'#00ab9c',
-                                                                                                                    'color':'white', 
-                                                                                                                    'height':'30px',
-                                                                                                                    'display': 'inline-block',
-                                                                                                                    'justify-self':'center',
-                                                                                                                    'border': 'unset',
-                                                                                                                    'margin-left':'15%',
-                                                                                                                    'padding': '4px'}),
-                                                                        html.Div([html.Button("Check statistical info", 
-                                                                                                id="statsettings", 
-                                                                                                style={
-                                                                                                    'background-color':'#00ab9c',
-                                                                                                    'color':'white', 
-                                                                                                    'height':'30px',
-                                                                                                    'display': 'inline-block',
-                                                                                                    'justify-self':'center',
-                                                                                                    'border': 'unset',
-                                                                                                    'margin-left':'2%',
-                                                                                                    'padding': '4px'}),
-                                                                                  Download(id="download-statistic")]),
                                                                         ], style={'padding-top': 0}),
-                                                                dbc.Row([dbc.Col([cyto.Cytoscape(id='cytoscape_skt', responsive=False, autoRefreshLayout=True,
-                                                                            minZoom=0.6,  maxZoom=1.2,  panningEnabled=True,   
+                                                                dbc.Row([dbc.Col([kt_network_tools("kt2", KT2_Dropdown_graphlayout),
+                                                                    cyto.Cytoscape(id='cytoscape_skt', responsive=False, autoRefreshLayout=True,
+                                                                            minZoom=0.2, maxZoom=3,  # room to zoom both ways (wheel step: assets/results_network.js)
+  panningEnabled=True,   
                                                                             # elements=get_skt_elements(),
                                                                             style={ 
                                                                                 'height': '50vh', 
@@ -708,27 +705,40 @@ def skt_layout():
                                                                                     # 'max-width': 'calc(52vw)',
                                                                                 },
                                                                     layout={'name':'circle','animate': False, 'fit':True },
-                                                                    stylesheet=get_stylesheet())
+                                                                    stylesheet=get_stylesheet()),
+                                                                    kt_class_legend("kt2"),
                                                                     ], 
                                                                     style={'border-right': '3px solid #B85042',
                                                                             'width': '50%'}),
                                                                     dbc.Col([
                                                                             dbc.Toast(
                                                                                 [
+                                                                                # both intervention files together, with one "i" explaining them
+                                                                                html.Div([html.Span('Intervention files', className='kt-files-title'),
+                                                                                          kt_info_button("intervention_files", "detailed")],
+                                                                                         className='kt-files-head'),
+                                                                                kt_fullname_upload("kt2"),
                                                                                 dcc.Upload(
-                                                                                            html.A('Upload treatments instructions',
+                                                                                            html.A('Upload a description of the interventions',
                                                                                                 className = 'treat-instruct'),
                                                                                         id='treat-instruction-upload', 
                                                                                         multiple=False,
                                                                                         style={'display': 'inline-block', 
                                                                                             'font-size': '12px', }),
-                                                                                html.Span(id ='treat-instruction-filename',
-                                                                                            style={'font-size':'12px', 
-                                                                                                   'color':'blue', 
-                                                                                                   'margin-left':'10px'}),
-                                                                                html.Br(), html.Br(),
-                                                                                html.Span('First, upload a CSV file with two columns: one for the treatment name (treatment) and one for the treatment description (description).',
-                                                                                          id='treat-instruct-span'),
+                                                                                # uploaded file: green with a tick (as the other uploads) and a Download button
+                                                                                html.Div([
+                                                                                    html.Span(id='treat-instruction-filename', className='ui-filename kt-upload-filename'),
+                                                                                    html.Button('Download', id='treat-instruction-download', n_clicks=0,
+                                                                                                className='kt-file-download', style={'display': 'none'},
+                                                                                                title='Download the uploaded description of the interventions'),
+                                                                                    dcc.Download(id='treat-instruction-download-file'),
+                                                                                ], className='kt-upload-file-row'),
+                                                                                # instructions as a red-orange note; hidden once descriptions are uploaded
+                                                                                # (toggle_treat_instruction_note in pages/knowledge_translation.py)
+                                                                                html.Div([html.Span("i", className="ui-note-icon"),
+                                                                                          html.Span('First, upload a CSV file with two columns: one for the intervention '
+                                                                                                    'name (column "treatment") and one for its description (column "description").')],
+                                                                                         id='treat-instruct-span', className="results-prompt kt-select-prompt"),
                                                                                 ],
                                                                                 style={
                                                                                     'justify-items': 'center',
@@ -737,30 +747,40 @@ def skt_layout():
                                                                                     'font-weight': 'bold'
                                                                                 }, id='toast_upload',
                                                                             ),
+                                                                            # legend of the full names: under the intervention files
+                                                                            kt_names_legend("kt2"),
                                                                             html.Span([],id='trigger_info')],
-                                                                            style={'width': '50%','align-items': 'center', 'display': 'grid'})
+                                                                            # files at the top, then the names legend, then the selection info
+                                                                            className='kt-files-col',
+                                                                            style={'width': '50%'})
                                                                         ]),
                                                                     ], className='tab3_col')               
                                                                     ], className='row_skt'),
 
                                             dbc.Row([
                                                 dbc.Col(dbc.Toast(
-                                                                    [html.Span('Overall Info', className='study_design'),
+                                                                    [html.Span('Overall info', className='study_design'),
                                                                      html.Span(className='skt_span1', id="kt_numstudies2"),
                                                                     html.Span(className='skt_span1', id="kt_int2"),
                                                                     html.Span(className='skt_span1',id="kt_par2"), 
                                                                     # html.Span(className='skt_span1',id="kt_com"),
                                                                     html.Span( className='skt_span1', id="kt_com_direct"),
                                                                     html.Span( className='skt_span1', id="kt_com_indirect"),
+                                                                    html.Span(className='skt_span1', id="kt_tau2_2"),  # network heterogeneity (tau2)
+                                                                    html.Span(className='skt_span1', id="kt_global_incons2"),
                                                                     ], className='skt_studyinfo',headerClassName='headtab1'), style={'width':'35%'}),
                                                 dbc.Col(dbc.Toast(
                                                                     [
-                                                                    html.Span('Potential effect modifiers Info',
-                                                                              className='skt_span1', style={'color': '#B85042', 'font-weight': 'bold'}),
+                                                                    html.Div([html.Span('Potential effect modifiers', className='study_design'),
+                                                                                       dcc.RadioItems(id='kt_mod_stat2', options=[{'label': 'Mean', 'value': 'mean'}, {'label': 'Median', 'value': 'median'}],
+                                                                                                      value='mean', inline=True, persistence=True, persistence_type='local',
+                                                                                                      className='kt-mod-stat')],
+                                                                                      className='kt-mod-head'),
+                                                                              html.Span('✎ Click a name to rename it', className='kt-edit-hint kt-mod-hint'),
                                                                     # html.Span('Mean age: 45.3',className='skt_span1'),
                                                                     # html.Span('Mean male percentage: 43.4%',className='skt_span1'),
                                                                     dbc.Col(id='kt_modifiers_info2'),
-                                                                    html.Button('Transitivity check', id='trans_button',className='sub-button',
+                                                                    html.Button('Transitivity assessment', id='trans_button',className='sub-button',
                                                                                                 style={'color': 'rgb(118 135 123)',
                                                                                                         'background-color':'#dedecf',
                                                                                                         'display': 'inline-block',
@@ -770,59 +790,70 @@ def skt_layout():
                                                                     ], className='skt_studyinfo',headerClassName='headtab1', bodyClassName='bodytab2'), style={'width':'15%','margin-left': '1%'}),
                     
                                                 model_transitivity,
-                                                model_fullname, 
                                                 html.Div(modal_kt2, style={'display': 'inline-block', 'font-size': '11px'}),
                                                 html.Div(modal_edges_kt2, style={'display': 'inline-block', 'font-size': '11px'}),                                  
-                                                dbc.Col(
-                                                        [dbc.Row(html.Span('Options (For the forest plots in the table)', className='option_select'), style={'display':'grid', 'padding-top':'unset'}),
-                                                            dbc.Col([dbc.Toast([
-                                                                html.Span('Enter the smallest worthwhile difference:',className='select_outcome'),
-                                                                dcc.Input(id="range_lower",
-                                                                            type="text",
-                                                                            name='risk',
-                                                                            value=0.2,
-                                                                            placeholder="e.g. 0.2", style={'width':'80px'}),
-                                                                                    ],className='skt_studyinfo2', bodyClassName='slect_body',headerClassName='headtab1'),
-                                                                dbc.Col([dcc.Checklist(options= options_effects, value= ['PI', 'direct', 'indirect'], 
-                                                                                id='checklist_effects', style={'display': 'grid', 'align-items': 'end'}),
-                                                                        ])],
-                                                                                style={'display': 'grid', 'grid-template-columns': '1fr 1fr'})
-                                                                                    ],
-                                                        style={'width':'38%','margin-left': '1%', 'border': '1px dashed rgb(184, 80, 66)','display':'grid'}),
+
                                                     
                                                                 
                                                                 ], className='row_skt'),
                                             
+                                            # options for the forest plots of the nested tables: own card under the boxes above
+                                            dbc.Row([
+                                                html.Div([
+                                                    html.Div(html.Span('Options for the forest plots in the table', className='study_design'), className='kt-options-title'),
+                                                    html.Div([
+                                                        html.Div([
+                                                            html.Div([html.Span('Smallest worthwhile difference', className='kt-option-head'),
+                                                                      kt_info_button("swd", "options")], className='kt-option-label'),
+                                                            dcc.Input(id="range_lower", type="text", name='risk', value=0.2, persistence=True, persistence_type="local",
+                                                                      placeholder="e.g. 0.2", className='kt-scale-input'),
+                                                        ], className='kt-option'),
+                                                        html.Div([
+                                                            html.Div([html.Span('Scale of the forest plots', className='kt-option-head'),
+                                                                      kt_info_button("scale", "options")], className='kt-option-label'),
+                                                            html.Div([
+                                                                html.Label([html.Span('from', className='kt-scale-label'),
+                                                                            dcc.Input(id='kt_scale_lower', type='text', placeholder='auto', persistence=True, persistence_type="local",
+                                                                                      debounce=True, className='kt-scale-input')]),
+                                                                html.Label([html.Span('to', className='kt-scale-label'),
+                                                                            dcc.Input(id='kt_scale_upper', type='text', placeholder='auto', persistence=True, persistence_type="local",
+                                                                                      debounce=True, className='kt-scale-input')]),
+                                                            ], className='kt-scale-row'),
+                                                        ], className='kt-option'),
+                                                        html.Div([
+                                                            html.Span('Size of points and lines', className='kt-option-head'),
+                                                            # applied in the browser (polishMiniForest, assets/dashAgGridComponentFunctions.js)
+                                                            dcc.Dropdown(id='kt_forest_scale',
+                                                                         options=[{"label": f"{p}%", "value": p / 100} for p in (50, 75, 100, 125, 150, 200)],
+                                                                         value=1, clearable=False, searchable=False,
+                                                                         persistence=True, persistence_type="local",
+                                                                         className='ui-dropdown kt-forest-scale'),
+                                                            dcc.Store(id='kt_forest_scale_applied'),
+                                                        ], className='kt-option'),
+                                                        html.Div([
+                                                            html.Span('Add to the forest plots', className='kt-option-head'),
+                                                            dcc.Checklist(options=options_effects, value=['PI', 'direct', 'indirect'], persistence=True, persistence_type="local",
+                                                                          id='checklist_effects', className='kt-option-checks',
+                                                                          inline=True),
+                                                        ], className='kt-option'),
+                                                    ], className='kt-options-grid'),
+                                                ], className='kt-options-card'),
+                                            ], className='row_skt kt-options-row'),
+
                                             dbc.Row([
                                                     dbc.Col([
                                                              dcc.Store(id="detail-status",data={}),
+                                                             kt_table_info("table_detailed", "Detailed report table", extra=("table_nested", "Nested tables")),
                                                              grid, 
-                                                             model_skt_stand1, 
+                                                             model_skt_stand1,
+                                                             model_incons,
                                                              model_skt_stand2,
-                                                             html.Div(id="popover-container-master"),
-                                                             html.Div(id="popover-container"),
                                                              ],className='skt_col2', id = 'grid_type'),
                                                                     ],className='skt_rowtable'),
                                             html.Br(), html.Br(),
                                             dbc.Row()
                                             ]),
-                                            dbc.Col([
-                                    dcc.Markdown('Expert Committee Members',
-                                    className="markdown_style_main",
-                                    style={
-                                            "font-size": '20px',
-                                            'text-align': 'center',
-                                            'color':'orange',
-                                            'border-bottom': '2px solid',
-                                            'font-weight': 'bold',
-                                            'height': 'fit-content',
-                                            # 'margin-left': '20px',
-                                            'width': '100%',
-                                            'margin-top': '0'
-                                            }),
-                                    dcc.Markdown('Toshi Furukawa, Isabelle Boutron, Emily Karahalios, Tianjing li, Michael Mccaul, Adriani Nikolakopoulou, Haliton Oliveira, Thodoris Papakonstantiou, Georgia Salanti, Guido Schwarzer, Ian Saldanha, Nicky Welton, Sally Yaacoub',
-                                                    className="markdown_style", style={"color": "black", 'font-size': 'large'}),
-                                    html.Br(),html.Br(),html.Br(),],style={ 'width': '95%', 'padding-left': '5%'}) 
+                                            html.Div()  # (expert committee list removed; the collaborators are on the About page) 
                                             ], style={'display':'block'}), 
                                                                     ], id='sky_expert_page')
 
@@ -830,118 +861,67 @@ def skt_layout():
 ###################################################################################################################################################################
 ####################################################################################################################################################################
 OPTIONS = [{'label': '{}'.format(col), 'value': col} for col in ['age', 'male_percentage']]
+# Transitivity window: same controls, plot and texts as the "Transitivity assessment" box of the
+# Results page (figure: tools/functions_boxplots.py). Styles: .kt-trans-* in assets/kt.css.
 model_transitivity = dbc.Modal(
-                        [dbc.ModalHeader("Transitivity Check Boxplots"),
-                         dbc.ModalBody(html.Div([html.Div([
-                             dbc.Row([
-                                  html.P("Choose effect modifier:", className="graph__title2",
-                                         style={'display': 'inline-block',
-                                                'verticalAlign':"top",
-                                                'font-size': '12px',
-                                                'margin-bottom': '-10px'}),
-                                  dcc.Dropdown(id='ddskt-trans', 
-                                            #    options=OPTIONS,
-                                               clearable=True, placeholder="",
-                                               className="tapEdgeData-fig-class",
-                                               style={'width': '150px', 'height': '30px',
-                                                      'display': 'inline-block', # 'background-color': '#40515e'
-                                                      }),
-                                  html.Div([html.P("Box plot", id='cinemaswitchlabel1_modal',
-                                                       style={'display': 'inline-block',
-                                                              'font-size': 'large',
-                                                              'padding-left': '10px'}),
-                                                daq.ToggleSwitch(id='box_kt_scatter',
-                                                                 color='', size=30,
-                                                                 labelPosition="bottom",
-                                                                 style={'display': 'inline-block',
-                                                                        'margin': 'auto',
-                                                                        'padding-left': '10px',
-                                                                        'padding-right': '10px'}),
-                                                html.P('Scatter plot', id='cinemaswitchlabel2_modal',
-                                                       style={'display': 'inline-block', 'margin': 'auto',
-                                                              'font-size': 'large',
-                                                              'padding-right': '0px'})
-                                                ], style={'float': 'right', 'padding': '5px 5px 5px 5px',
-                                                          'display': 'inline-block', 'margin-top': '-8px'}),
-                                  ])], style={'margin-top':'4px'}),
-                                  html.Div([dcc.Graph(id='boxplot_skt',
-                                                      style={'height': '98%',
-                                                             'width': '-webkit-fill-available'},
-                                  config={'editable': True,
-                                          'edits': dict(annotationPosition=True,
-                                                    annotationTail=True,
-                                                    annotationText=True, axisTitleText=True,
-                                                    colorbarPosition=True,
-                                                    colorbarTitleText=True,
-                                                    titleText=False,
-                                                    legendPosition=True, legendText=True,
-                                                    shapePosition=True),
-                                          'modeBarButtonsToRemove': ['toggleSpikelines', "pan2d",
-                                                                 "select2d", "lasso2d",
-                                                                 "autoScale2d", 'resetScale2d',
-                                                                 "hoverCompareCartesian"],
-                                          'toImageButtonOptions': {'format': 'png', # one of png, svg,
-                                                               'filename': 'custom_image',
-                                                               'scale': 5
-                                                               },
-                                          'displaylogo': False})
-                    ], style={'margin-top':'-30px', 
-                              'height':'500px',
-                              })])),
-                         dbc.ModalFooter(dbc.Button( "Close", id="close_trans", className="ms-auto", n_clicks=0)),
-                    ],id="modal_transitivity", size='lg',is_open=False, scrollable=True,contentClassName="trans_content")
-
-
-model_fullname = dbc.Modal(
     [
-        dbc.ModalHeader([html.P("Full names of all interventions")],className="skt_info_head_simple", id='modal_fullname_head'),
-        
+        dbc.ModalHeader(
+            html.Div(
+                [
+                    html.Span("NMA-KIT", className="ui-eyebrow"),
+                    html.H2("Transitivity assessment", className="nma-modal-title"),
+                ]
+            )
+        ),
         dbc.ModalBody(
             [
-                dbc.Row([
-                    dcc.Upload(
-                                html.A('Upload treatments fullnames',
-                                    className = 'treat-instruct'),
-                                id='treat-fullname-upload', 
-                                multiple=False,
-                                style={'display': 'inline-block', 
-                                    'font-size': '12px', }),
-                                html.Span(id ='treat-fullname-filename',
-                                            style={'font-size':'12px', 
-                                                   'color':'blue',
-                                                   'margin-top':'10px', 
-                                                   'margin-left':'10px'}),
-                                html.Br(), html.Br(),
-                                html.Span('Upload a CSV file with two columns: one for the treatment abbreviation (abbreviation) and one for the full treatment name (fullname).')
-                                    ]),
-                dbc.Row([modal_fullname_grid],
-                        style={'width':'95%', 'justify-self':'center',
-                               'justify-content':'center'}),
-            ],
-            className="skt_info_body_simple",
+                html.Div(
+                    [
+                        html.Label(
+                            [
+                                html.Span("Choose effect modifier:", className="kt-trans-label"),
+                                dcc.Dropdown(id="ddskt-trans", options=[], clearable=True, placeholder="",
+                                             className="ui-dropdown kt-trans-select"),
+                            ],
+                            className="kt-trans-field",
+                        ),
+                        html.Div(
+                            [
+                                two_way("box_kt_scatter", "Box plot", "Scatter plot", value=False, persistence=False),  # choice between two options
+                            ],
+                            className="kt-trans-switch",
+                        ),
+                    ],
+                    className="kt-trans-controls",
+                ),
+                dcc.Graph(
+                    id="boxplot_skt",
+                    className="kt-trans-graph",
+                    config=graph_config("transitivity", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': True, 'colorbarTitleText': True, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}),
+                ),
+            ]
         ),
-        
-        # Modal footer with close button
         dbc.ModalFooter(
-            dbc.Button(
-                "Close", 
-                id="close_fullname_simple", 
-                className="ms-auto", 
-                n_clicks=0
-            ),
-            className="skt_info_close_simple",
+            [
+                panel_action("/assets/icons/download.png", "Download", "kt-trans-download"),
+                zoom_buttons("#boxplot_skt"),
+                html.Button("Close", id="close_trans", n_clicks=0, className="ui-button"),
+            ]
         ),
     ],
-    id="skt_modal_fullname_simple",  
+    id="modal_transitivity",
+    size="xl",
     is_open=False,
     scrollable=True,
-    contentClassName="skt_modal_fullname",
+    centered=True,
+    modal_class_name="nma-modal kt-trans-modal",
 )
 
 
 model_ranking = dbc.Modal(
-                        [dbc.ModalHeader("P-score heatmap for ranking"),
-                         dbc.ModalBody(
+                        [dbc.ModalHeader(dbc.ModalTitle("Ranking (P-scores)", id="kt_rank_title")),
+                         dbc.ModalBody([
+                                  html.Div([graph_download_button("#tab-rank1", "ranking_heatmap"), zoom_buttons("#tab-rank1")], className="kt-graph-tools"),
                                   html.Div([dcc.Loading(
                                          dcc.Graph(
                                              id='tab-rank1',
@@ -952,38 +932,37 @@ model_ranking = dbc.Modal(
                                                     'margin-top': '5%',
                                                     # 'max-width': 'calc(52vw)'
                                                     },
-                                             config={'editable': True,
-                                                #     'showEditInChartStudio': True,
-                                                #     'plotlyServerURL': "https://chart-studio.plotly.com",
-                                                     'edits': dict(annotationPosition=True,
-                                                                   annotationTail=True,
-                                                                   annotationText=True, axisTitleText=True,
-                                                                   colorbarPosition=True,
-                                                                   colorbarTitleText=False,
-                                                                   titleText=False,
-                                                                   legendPosition=True, legendText=True,
-                                                                   shapePosition=True),
-                                                     'modeBarButtonsToRemove': [
-                                                         'toggleSpikelines',
-                                                         'resetScale2d',
-                                                         "pan2d",
-                                                         "select2d",
-                                                         "lasso2d",
-                                                         "autoScale2d",
-                                                         "hoverCompareCartesian"],
-                                                     'toImageButtonOptions': {
-                                                         'format': 'png',
-                                                         # one of png, svg,
-                                                         'filename': 'custom_image',
-                                                         'scale': 5
-                                                         # Multiply title/legend/axis/canvas sizes by this factor
-                                                     },
-                                                     'displaylogo': False}), style={'display':'grid', 'justify-content':'center'})
+                                             config=graph_config("ranking_heatmap", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': True, 'colorbarPosition': True, 'colorbarTitleText': False, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True})), style={'display':'grid', 'justify-content':'center'})
                     ], style={'margin-top':'-30px', 
                               'height':'500px',
-                              })),
+                              })]),
                          dbc.ModalFooter(dbc.Button( "Close", id="close_rank", className="ms-auto", n_clicks=0)),
-                    ],id="modal_ranking", size='lg',is_open=False, scrollable=True,contentClassName="trans_content")
+                    ],id="modal_ranking", size='lg',is_open=False, scrollable=True,contentClassName="trans_content", modal_class_name="nma-modal kt-window")
+
+# ranking for two outcomes (KIT summary): P-scores of two outcomes against each other, as on the Results page
+model_ranking2 = dbc.Modal(
+    [
+        dbc.ModalHeader(dbc.ModalTitle("Ranking for two outcomes")),
+        dbc.ModalBody([
+            html.Div([
+                html.Div([html.Label("Horizontal axis", className="kt-control-title"),
+                          dcc.Dropdown(id="kt_rank2_out1", options=[], clearable=False, searchable=False,
+                                       className="ui-dropdown kt-outcome-select")], className="kt-outcome-field"),
+                html.Div([html.Label("Vertical axis", className="kt-control-title"),
+                          dcc.Dropdown(id="kt_rank2_out2", options=[], clearable=False, searchable=False,
+                                       className="ui-dropdown kt-outcome-select")], className="kt-outcome-field"),
+            ], className="kt-rank2-select"),
+            html.Div([graph_download_button("#tab-rank2", "ranking_two_outcomes"), zoom_buttons("#tab-rank2")],
+                     className="kt-graph-tools"),
+            dcc.Loading(dcc.Graph(id="tab-rank2", style={"height": "60vh", "width": "100%"},
+                                  config=graph_config("ranking_two_outcomes"))),
+        ]),
+        dbc.ModalFooter(dbc.Button("Close", id="close_rank2", className="ms-auto", n_clicks=0)),
+    ],
+    id="modal_ranking2", size="lg", is_open=False, scrollable=True,
+    modal_class_name="nma-modal kt-window",
+)
+
 
 model_skt_compare_simple = dbc.Modal(
     [
@@ -1023,30 +1002,17 @@ model_skt_compare_simple = dbc.Modal(
                 dbc.Row(
                     [
                         dbc.Col(style={'margin-right': '20px'}, id= 'text_info_col'),
-                        dbc.Col(dcc.Loading(
+                        dbc.Col([html.Div([graph_download_button("#barplot_compare", "comparison"), zoom_buttons("#barplot_compare"),
+                                           # the risks as bars, or as dots (one dot = one person in 1000)
+                                           two_way("kt_modal_chart_style", "Bars", "Dots", persistence=True)],
+                                          className="kt-graph-tools kt-chart-style-tools"),
+                                 dcc.Loading(
                                     html.Div([
                                         dcc.Graph(
                                             id='barplot_compare',
                                             style={'width':'100%'},
-                                            config={'editable': True,
-                                                    'displayModeBar': False,
-                                            'edits': dict(annotationPosition=True,
-                                                        annotationTail=True,
-                                                        annotationText=True, axisTitleText=False,
-                                                        colorbarPosition=False,
-                                                        colorbarTitleText=False,
-                                                        titleText=False,
-                                                        legendPosition=True, legendText=True,
-                                                        shapePosition=True),
-                                                'toImageButtonOptions': {
-                                                    'format': 'png',
-                                                    # one of png, svg,
-                                                    'filename': 'custom_image',
-                                                    'scale': 3.5
-                                                    # Multiply title/legend/axis/canvas sizes by this factor
-                                                },
-                                                'displaylogo': False})], style={'width':'100%'})
-                                             ), id = 'barchart-col'),  # Empty column for alignment
+                                            config=graph_config("comparison", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': False, 'colorbarPosition': False, 'colorbarTitleText': False, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}))], style={'width':'100%'})
+                                             )], id = 'barchart-col'),  # Empty column for alignment
                     ], 
                     style={'display': 'grid', 
                            'grid-template-columns': '1fr 1fr', 
@@ -1055,6 +1021,8 @@ model_skt_compare_simple = dbc.Modal(
                 
                 dbc.Row([html.Span("Study Information", 
                                     className="studyinfo_simple"),
+                                    html.Div([table_download_button("kt_study_table_download"), dcc.Download(id="kt_study_table_file")],
+                                             className="kt-table-tools"),
                                     modal_compare_grid],
                         style={'width':'95%', 'justify-self':'center',
                                'justify-content':'center'}),
@@ -1077,12 +1045,36 @@ model_skt_compare_simple = dbc.Modal(
     is_open=False,
     scrollable=True,
     contentClassName="skt_modal_simple",
+    modal_class_name="nma-modal kt-window",  # same window style as the rest of the app
+)
+
+
+# click a p-value (consistency) in a nested table: direct and indirect estimates of the comparison with the
+# range of equivalence (kt_incons_plot in pages/knowledge_translation.py)
+model_incons = dbc.Modal(
+    [
+        dbc.ModalHeader(dbc.ModalTitle("Direct and indirect evidence", id="kt_incons_title")),
+        dbc.ModalBody([
+            html.P(id="kt_incons_text", className="kt-pairwise-het"),
+            html.Div([graph_download_button("#kt-incons-fig", "direct_indirect"), zoom_buttons("#kt-incons-fig")],
+                     className="kt-graph-tools"),
+            dcc.Loading(dcc.Graph(id="kt-incons-fig", style={"width": "100%"},
+                                  config=graph_config("direct_indirect", editable=True, edits={"titleText": False, "axisTitleText": True, "annotationText": True}))),
+        ]),
+        dbc.ModalFooter(dbc.Button("Close", id="close_incons", className="ms-auto", n_clicks=0)),
+    ],
+    id="modal_incons", size="lg", is_open=False, scrollable=True, centered=True,
+    modal_class_name="nma-modal kt-window",
 )
 
 
 model_skt_stand1 = dbc.Modal(
                         [dbc.ModalHeader("Pairwise Forest Plot",className='forest_head'),
-                            dbc.ModalBody([dcc.Loading(
+                            dbc.ModalBody([
+                                # heterogeneity of this pairwise meta-analysis (tau2, I2)
+                                html.P(id='kt_pairwise_het', className='kt-pairwise-het'),
+                                html.Div([graph_download_button("#forest-fig-pairwise", "pairwise_forest_plot"), zoom_buttons("#forest-fig-pairwise")], className="kt-graph-tools"),
+                                dcc.Loading(
                                     html.Div([
                                         dcc.Graph(
                                             id='forest-fig-pairwise',
@@ -1090,37 +1082,15 @@ model_skt_stand1 = dbc.Modal(
                                                 'max-height': 'calc(52vw)',
                                                 'width': '99%',
                                                 'max-width': 'calc(52vw)'},
-                                            config={'editable': True,
-                                            'edits': dict(annotationPosition=True,
-                                                        annotationTail=True,
-                                                        annotationText=True, axisTitleText=False,
-                                                        colorbarPosition=False,
-                                                        colorbarTitleText=False,
-                                                        titleText=False,
-                                                        legendPosition=True, legendText=True,
-                                                        shapePosition=True),
-                                                'modeBarButtonsToRemove': [
-                                                    'toggleSpikelines',
-                                                    "pan2d",
-                                                    "select2d",
-                                                    "lasso2d",
-                                                    "autoScale2d",
-                                                    "hoverCompareCartesian"],
-                                                'toImageButtonOptions': {
-                                                    'format': 'png',
-                                                    # one of png, svg,
-                                                    'filename': 'custom_image',
-                                                    'scale': 3.5
-                                                    # Multiply title/legend/axis/canvas sizes by this factor
-                                                },
-                                                'displaylogo': False})], 
+                                            config=graph_config("pairwise_forest_plot", editable=True, edits={'annotationPosition': True, 'annotationTail': True, 'annotationText': True, 'axisTitleText': False, 'colorbarPosition': False, 'colorbarTitleText': False, 'titleText': False, 'legendPosition': True, 'legendText': True, 'shapePosition': True}))], 
                                                 style={'height': '450px'})
                                                 ),],className='forest_body'),
                             dbc.ModalFooter(dbc.Button( "Close", id="close_forest", className="ms-auto", n_clicks=0), className='forest_close'),
-                    ],id="modal_forest", is_open=False, scrollable=True,contentClassName="forest_content")
+                    ],id="modal_forest", is_open=False, scrollable=True, size="xl",
+                        contentClassName="forest_content", modal_class_name="nma-modal kt-window")
 
 model_skt_stand2 = dbc.Modal(
-        [dbc.ModalHeader("Detail information",className='skt_info_head'),
+        [dbc.ModalHeader("Comparison details",className='skt_info_head'),
             dbc.ModalBody(
                 [
                 html.Span('',className='skt_span_info', id = 'treat_comp'),
@@ -1129,4 +1099,4 @@ model_skt_stand2 = dbc.Modal(
                 html.Span('', className='skt_span_info', id = 'mean_modif'),
                 ],className='skt_info_body'),
             dbc.ModalFooter(dbc.Button( "Close", id="close_compare", className="ms-auto", n_clicks=0), className='skt_info_close'),
-    ],id="skt_modal_copareinfo", is_open=False, scrollable=True,contentClassName="forest_content")
+    ],id="skt_modal_copareinfo", is_open=False, scrollable=True,contentClassName="forest_content", modal_class_name="nma-modal kt-window")

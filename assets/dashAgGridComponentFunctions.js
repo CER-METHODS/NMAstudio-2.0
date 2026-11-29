@@ -2,6 +2,14 @@
 
 var dagfuncs = window.dashAgGridFunctions = window.dashAgGridFunctions || {};
 
+// NMA-KIT: an intervention abbreviation shown with its full name, once the full names are uploaded
+// (window.ktFullNames is set in pages/knowledge_translation.py): the full name, or the name as in the data.
+dagfuncs.ktName = function (value) {
+    if (value === null || value === undefined) { return value; }
+    const map = window.ktFullNames || {};
+    return map[String(value).trim()] || value;
+};
+
 dagfuncs.rowSpan = function (params) {
     var Ref = params.data ? params.data.Reference : undefined;
 
@@ -37,6 +45,132 @@ dagfuncs.rowSpan = function (params) {
 
 var dagcomponentfuncs = window.dashAgGridComponentFunctions = window.dashAgGridComponentFunctions || {};
 
+// NMA-KIT nested tables: small forest plots in the cells get the app's colours (made in several
+// Python functions; restyled here in one place). Range of equivalence: soft blue; line of no effect:
+// grey; estimates: ink, prediction intervals: red-orange; markers centred in the row.
+function polishMiniForest(fig) {
+    try {
+        const f = JSON.parse(JSON.stringify(fig));
+        const COLORS = {black: '#1d2b3a', red: '#e8684a', green: '#5b6b7b'};
+        const recolor = (c) => (typeof c === 'string' && COLORS[c.toLowerCase()]) || c;
+        const layout = f.layout || {};
+        (layout.shapes || []).forEach((sh) => {
+            if (sh.type === 'rect') { sh.fillcolor = '#6fa8dc'; sh.opacity = 0.28; }  // range of equivalence: soft blue
+            if (sh.type === 'line') { sh.line = Object.assign({}, sh.line, {color: '#8a99a8', width: 1.2, dash: 'solid'}); }
+        });
+        let data = f.data || [];
+        const firstY = (data.find((t) => Array.isArray(t.y) && typeof t.y[0] === 'string') || {}).y;
+        // same look as the forest plots of the Results page (tools/forest_plot_builder.py):
+        // mixed estimate = teal square + dark CI line (no caps); prediction interval = light
+        // red-orange band behind it; direct / indirect estimates = grey squares
+        const kind = (t) => {
+            const c = String((t.marker && t.marker.color) || (t.error_x && t.error_x.color) || '').toLowerCase();
+            if (c === 'red') { return 'pi'; }
+            if (c === '#707b7c') { return 'direct'; }
+            if (c === '#abb2b9') { return 'indirect'; }
+            if (c === 'black') { return 'mixed'; }
+            return '';
+        };
+        // "Size of points and lines" in the Options box (window.ktForestScale, set by a clientside callback)
+        const sc = Number(window.ktForestScale) > 0 ? Number(window.ktForestScale) : 1;
+        data.forEach((t) => {
+            const k = kind(t);
+            if (k === 'pi') {
+                t.marker = Object.assign({}, t.marker, {size: 0, opacity: 0});
+                t.error_x = Object.assign({}, t.error_x, {color: '#f6c4b7', thickness: 8 * sc, width: 0});
+            } else if (k === 'mixed') {
+                t.marker = Object.assign({}, t.marker, {symbol: 'square', size: 9 * sc, color: '#1f8a8a', line: {color: '#156b6c', width: 1}});
+                t.error_x = Object.assign({}, t.error_x, {color: '#1d2b3a', thickness: 1.8 * sc, width: 0});
+            } else if (k === 'direct' || k === 'indirect') {
+                const g = k === 'direct' ? '#5b6b7b' : '#a3b0bc';
+                t.marker = Object.assign({}, t.marker, {symbol: 'square', size: 7 * sc, color: g});
+                t.error_x = Object.assign({}, t.error_x, {color: g, thickness: 1.4 * sc, width: 0});
+            } else {
+                if (t.marker) { t.marker.color = recolor(t.marker.color); }
+                if (t.error_x) { t.error_x.color = recolor(t.error_x.color); t.error_x.thickness = 1.6; t.error_x.width = 0; }
+            }
+            // invisible "range of equivalence" hover helper: same row as the estimates (keeps them centred)
+            if (firstY && typeof t.hovertemplate === 'string' && t.hovertemplate.indexOf('Range of equivalence') >= 0) {
+                t.y = t.x.map(() => firstY[0]);
+                // the pop-up shows both limits of the range
+                const xs = (t.x || []).map(Number).filter((v) => isFinite(v)).sort((a, b) => a - b);
+                if (xs.length >= 2) {
+                    const f = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2));
+                    t.hovertemplate = '<b>Range of equivalence</b><br>from ' + f(xs[0]) + ' to ' + f(xs[xs.length - 1]) + '<extra></extra>';
+                }
+                t.hoverlabel = {bgcolor: '#e3eefa', bordercolor: '#6fa8dc', font: {color: '#1d2b3a'}};
+            }
+        });
+        data = data.filter((t) => kind(t) === 'pi').concat(data.filter((t) => kind(t) !== 'pi'));
+        f.data = data;
+        // every forest-plot cell shows its own scale (tick labels under the plot)
+        const isPlot = data.some((t) => Array.isArray(t.x) && t.x.length && kind(t));
+        if (isPlot && layout.xaxis) {
+            const xa = layout.xaxis;
+            const log = xa.type === 'log';
+            const rng = Array.isArray(xa.range) ? xa.range.map(Number) : null;
+            let ticks = null;
+            if (log && rng && rng.every(isFinite)) {
+                const lo = Math.pow(10, rng[0]), hi = Math.pow(10, rng[1]);
+                // ticks over a wide span (not only the visible range), so they follow the plot when it is
+                // dragged left or right; the density is chosen from what is visible at first
+                const all = [];
+                for (let e = -4; e <= 4; e++) { [1, 2, 5].forEach((m) => all.push(m * Math.pow(10, e))); }
+                const visible = all.filter((t) => t >= lo && t <= hi).length;
+                ticks = visible > 7 ? all.filter((t) => Number.isInteger(Math.round(Math.log10(t) * 1e6) / 1e6)) : all;
+            }
+            Object.assign(xa, {
+                visible: true, showticklabels: true, ticks: 'outside', ticklen: 3, showline: true,
+                linecolor: '#c9d3dc', tickcolor: '#c9d3dc', showgrid: false, zeroline: false,
+                tickfont: {color: '#5b6b7b', size: 10, family: 'Inter, sans-serif'},
+            });
+            if (ticks) { xa.tickmode = 'array'; xa.tickvals = ticks; xa.ticktext = ticks.map((t) => String(+t.toPrecision(3))); }
+            layout.xaxis_visible = undefined;
+            layout.xaxis_showticklabels = undefined;
+            // an interval wider than the scale: a small arrow at the edge where it continues
+            if (rng && rng.every(isFinite)) {
+                const loB = log ? Math.pow(10, rng[0]) : rng[0], hiB = log ? Math.pow(10, rng[1]) : rng[1];
+                const pad = log ? 1.02 : (hiB - loB) * 0.01;
+                const arrows = [];
+                data.forEach((t) => {
+                    const k = kind(t);
+                    if (!k || !t.error_x || !Array.isArray(t.x) || t.x[0] == null) { return; }
+                    const x = Number(t.x[0]);
+                    const up = x + Number((t.error_x.array || [0])[0] || 0);
+                    const lo = x - Number((t.error_x.arrayminus || t.error_x.array || [0])[0] || 0);
+                    const colour = k === 'pi' ? '#e8684a' : (t.error_x.color || '#1d2b3a');
+                    const y = Array.isArray(t.y) ? t.y[0] : t.y;
+                    if (lo < loB) { arrows.push({x: log ? loB * pad : loB + pad, y: y, symbol: 'triangle-left', colour: colour}); }
+                    if (up > hiB) { arrows.push({x: log ? hiB / pad : hiB - pad, y: y, symbol: 'triangle-right', colour: colour}); }
+                });
+                arrows.forEach((a) => data.push({
+                    type: 'scatter', mode: 'markers', x: [a.x], y: [a.y], hoverinfo: 'skip', showlegend: false,
+                    marker: {symbol: a.symbol, size: 9 * sc, color: a.colour}, name: 'continues',
+                }));
+            }
+            layout.margin = Object.assign({}, layout.margin, {b: 24, t: 6});
+            layout.height = 92;  // the row is 96px: the axis labels are never cut
+            // drag left / right to see the rest of the plot (double-click: back to the start);
+            // the rows (y axis) stay fixed
+            xa.fixedrange = false;
+            layout.yaxis = Object.assign({}, layout.yaxis, {fixedrange: true});
+            layout.dragmode = 'pan';
+        }
+        ['xaxis', 'yaxis'].forEach((ax) => {
+            if (layout[ax] && layout[ax].visible !== false) {
+                layout[ax].linecolor = '#c9d3dc';
+                layout[ax].tickcolor = '#c9d3dc';
+                layout[ax].tickfont = {color: '#5b6b7b', size: 11, family: 'Inter, sans-serif'};
+            }
+        });
+        layout.font = Object.assign({family: 'Inter, sans-serif'}, layout.font || {});
+        f.layout = layout;
+        return f;
+    } catch (e) {
+        return fig;
+    }
+}
+
 dagcomponentfuncs.DCC_GraphClickData = function (props) {
     const { setData, value } = props;
     
@@ -44,17 +178,41 @@ dagcomponentfuncs.DCC_GraphClickData = function (props) {
     const isFigure = typeof value === 'object' && value.hasOwnProperty('data') && value.hasOwnProperty('layout');
     
     // If it's a figure, render the graph; otherwise, render the cell value
+    // dragging inside the plot moves it left / right; it must not start AG Grid's row dragging
+    // (rowDragEntireRow in the nested tables), so the press stops at the plot (native listener: AG Grid
+    // listens on the row, before React's own handlers would run)
+    const boxRef = React.useRef(null);
+    React.useEffect(() => {
+        const el = boxRef.current;
+        if (!el) { return undefined; }
+        const stop = (e) => e.stopPropagation();
+        el.addEventListener('mousedown', stop);
+        el.addEventListener('touchstart', stop, {passive: true});
+        el.addEventListener('dragstart', stop);
+        return () => {
+            el.removeEventListener('mousedown', stop);
+            el.removeEventListener('touchstart', stop);
+            el.removeEventListener('dragstart', stop);
+        };
+    }, [isFigure]);
+
     if (isFigure) {
-        return React.createElement(window.dash_core_components.Graph, {
-            figure: value,
-            setProps: (graphProps) => {
-                if (graphProps['clickData']) {
-                    setData(graphProps);
-                }
-            },
-            style: { height: '100%' },
-            config: { displayModeBar: false, scrollZoom : false},
-        });
+        return React.createElement(
+            "div",
+            {ref: boxRef, className: "kt-forest-pan", style: {height: '100%'},
+             title: "Drag left or right to see the rest of the plot; double-click to reset"},
+            React.createElement(window.dash_core_components.Graph, {
+                figure: polishMiniForest(value),
+                setProps: (graphProps) => {
+                    if (graphProps['clickData']) {
+                        setData(graphProps);
+                    }
+                },
+                style: { height: '100%' },
+                // wheel stays for scrolling the page / table (no wheel zoom)
+                config: { displayModeBar: false, scrollZoom: false, doubleClick: 'reset', showAxisDragHandles: false },
+            })
+        );
     } else {
         return String(value);
     }
@@ -64,89 +222,53 @@ dagcomponentfuncs.DCC_GraphClickData = function (props) {
 
 
 
-// dagcomponentfuncs.CustomTooltip = function (props) {
-//     info = [
-//         React.createElement('h4', {}, "Certainty of evidence:"+ props.data.Certainty),
-//         React.createElement('div', { style: { marginBottom: 8 } }, ''),
-//         React.createElement('div', {}, 'Risk of bias: Not serious'),
-//         React.createElement('div', {}, 'Inconsistency: Not serious'),
-//         React.createElement('div', {}, 'Publication Bias: Not serious'),
-//         React.createElement('div', {}, 'Imprecision:: Not serious'),
-//         React.createElement('div', {}, 'Intransitivity: Not serious'),
-//     ];
-//     return React.createElement(
-//         'div',
-//         {
-//             style: {
-//                 border: '1pt solid white',
-//                 backgroundColor: props.color || 'grey',
-//                 padding: 10,
-//                 lineHeight: '20px' 
-//             },
-//         },
-//         info
-//     );
-// };
-
-// dagcomponentfuncs.CustomTooltiptreat = function (props) {
-//     return React.createElement(
-//         'div',
-//         {
-//             style: {
-//                 border: '5px',
-//                 backgroundColor: props.color || 'grey',
-//                 padding: 10,
-//             },
-//         },
-//         [
-//             React.createElement('b', {}, 'Click a cell to see the details of the corresponding comparison')
-//         ]
-//     );
-// };
-
+// // NMA-KIT: tooltip of a confidence rating (CINeMA): the rating and the six domains, in the app's
+// colours (styles: .kt-tip in assets/kt.css). CustomTooltip: KIT summary (one column per outcome);
+// CustomTooltip2: nested tables of the Detailed report.
+function ktCinemaTooltip(certainty, domains) {
+    const level = (v) => {
+        const t = String(v || '').toLowerCase();
+        if (t.indexOf('major') >= 0 || t.indexOf('high risk') >= 0) { return 'major'; }
+        if (t.indexOf('some') >= 0 || t.indexOf('suspected') >= 0) { return 'some'; }
+        if (t.indexOf('no ') >= 0 || t === 'no concerns' || t.indexOf('low risk') >= 0) { return 'none'; }
+        return 'unknown';
+    };
+    const rating = String(certainty || 'Not available');
+    const ratingClass = 'kt-tip-rating kt-tip-rating-' + rating.toLowerCase().replace(/\s+/g, '-');
+    return React.createElement('div', {className: 'kt-tip'}, [
+        React.createElement('div', {key: 'head', className: 'kt-tip-head'}, [
+            React.createElement('span', {key: 't', className: 'kt-tip-title'}, 'Confidence rating'),
+            React.createElement('span', {key: 'r', className: ratingClass}, rating),
+        ]),
+        React.createElement('div', {key: 'sub', className: 'kt-tip-sub'}, 'CINeMA domains'),
+        React.createElement('div', {key: 'list', className: 'kt-tip-list'},
+            domains.map(([label, value]) => React.createElement('div', {key: label, className: 'kt-tip-row'}, [
+                React.createElement('span', {key: 'l', className: 'kt-tip-label'}, label),
+                React.createElement('span', {key: 'v', className: 'kt-tip-level kt-tip-level-' + level(value)},
+                    value == null || value === '' ? '–' : String(value)),
+            ]))
+        ),
+    ]);
+}
 
 dagcomponentfuncs.CustomTooltip = function (props) {
-    // outcomeIndex should be set depending on which outcome column is hovered
-    const outcomeIndex = props.outcomeIndex || 1; // default to 1 if not provided
-
-    const certainty = props.data[`Certainty_out${outcomeIndex}`];
-    const withinstudy = props.data[`within_study_out${outcomeIndex}`];
-    const reporting = props.data[`reporting_out${outcomeIndex}`];
-    const indirectness = props.data[`indirectness_out${outcomeIndex}`];
-    const imprecision = props.data[`imprecision_out${outcomeIndex}`];
-    const heterogeneity = props.data[`heterogeneity_out${outcomeIndex}`];
-    const incoherence = props.data[`incoherence_out${outcomeIndex}`];
-
-    const backgroundColor = getBackgroundColorForCertainty(certainty);
-
-    const info = [
-        React.createElement('h4', {}, "Certainty in evidence: " + certainty),
-        React.createElement('div', { style: { marginBottom: 8 } }, ''),
-        React.createElement('div', {}, 'Within-study bias: ' + withinstudy),
-        React.createElement('div', {}, 'Reporting bias: ' + reporting),
-        React.createElement('div', {}, 'Indirectness: ' + indirectness),
-        React.createElement('div', {}, 'Imprecision: ' + imprecision),
-        React.createElement('div', {}, 'Heterogeneity: ' + heterogeneity),
-        React.createElement('div', {}, 'Incoherence: ' + incoherence),
-    ];
-
-    return React.createElement(
-        'div',
-        {
-            style: {
-                border: '1pt solid white',
-                backgroundColor: backgroundColor,
-                padding: 10,
-                lineHeight: '20px',
-            },
-        },
-        info
-    );
+    const i = props.outcomeIndex || 1;
+    const d = props.data || {};
+    return ktCinemaTooltip(d[`Certainty_out${i}`], [
+        ['Within-study bias', d[`within_study_out${i}`]],
+        ['Reporting bias', d[`reporting_out${i}`]],
+        ['Indirectness', d[`indirectness_out${i}`]],
+        ['Imprecision', d[`imprecision_out${i}`]],
+        ['Heterogeneity', d[`heterogeneity_out${i}`]],
+        ['Incoherence', d[`incoherence_out${i}`]],
+    ]);
 };
 
-// helper function for background color
 function getBackgroundColorForCertainty(certainty) {
     switch (certainty) {
+        case 'Very low':
+        case 'Very Low':
+            return '#c4473a';
         case 'Low':
             return '#B85042';
         case 'Moderate':
@@ -160,45 +282,22 @@ function getBackgroundColorForCertainty(certainty) {
 
 
 dagcomponentfuncs.CustomTooltip2 = function (props) {
-    const certainty = props.data.Certainty;
-    const withinstudy = props.data.within_study;
-    const reporting = props.data.reporting;
-    const indirectness = props.data.indirectness;
-    const imprecision = props.data.imprecision;
-    const heterogeneity = props.data.heterogeneity;
-    const incoherence = props.data.incoherence;
-
-
-    const backgroundColor = getBackgroundColorForCertainty(certainty);
-
-    const info = [
-        React.createElement('h4', {}, "Certainty in evidence: " + certainty),
-        React.createElement('div', { style: { marginBottom: 8 } }, ''),
-        React.createElement('div', {}, 'Within-study bias: '+ withinstudy),
-        React.createElement('div', {}, 'Reporting bias: '+reporting),
-        React.createElement('div', {}, 'Indirectness: '+indirectness),
-        React.createElement('div', {}, 'Imprecision: '+imprecision),
-        React.createElement('div', {}, 'Heterogeneity: '+heterogeneity),
-        React.createElement('div', {}, 'Incoherence: '+incoherence),
-
-    ];
-
-    return React.createElement(
-        'div',
-        {
-            style: {
-                border: '1pt solid white',
-                backgroundColor: backgroundColor,
-                padding: 10,
-                lineHeight: '20px',
-            },
-        },
-        info
-    );
+    const d = props.data || {};
+    return ktCinemaTooltip(d.Certainty, [
+        ['Within-study bias', d.within_study],
+        ['Reporting bias', d.reporting],
+        ['Indirectness', d.indirectness],
+        ['Imprecision', d.imprecision],
+        ['Heterogeneity', d.heterogeneity],
+        ['Incoherence', d.incoherence],
+    ]);
 };
 
 function getBackgroundColorForCertainty(certainty) {
     switch (certainty) {
+        case 'Very low':
+        case 'Very Low':
+            return '#c4473a';
         case 'Low':
             return '#B85042';
         case 'Moderate':
@@ -295,6 +394,9 @@ function getBackgroundColorForCertainty(certainty) {
 
 function getBackgroundColorForCertainty(certainty) {
     switch (certainty) {
+        case 'Very low':
+        case 'Very Low':
+            return '#c4473a';
         case 'Low':
             return '#B85042';
         case 'Moderate':
@@ -501,6 +603,27 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
     const [hover, setHover] = React.useState(false);
     const iconId = "info-icon-" + props.column.colId;
 
+    // optional "+" / "−" (headerComponentParams.domainCols): shows / hides the CINeMA domain columns next to
+    // a confidence rating (tools/skt_data_helpers.py cinema_domain_columns)
+    const domainCols = Array.isArray(props.domainCols) ? props.domainCols : null;
+    const domainsVisible = () => {
+        if (!domainCols || !props.api || !props.api.getColumn) { return false; }
+        const c = props.api.getColumn(domainCols[0]);
+        return !!(c && c.isVisible());
+    };
+    const [domainsShown, setDomainsShown] = React.useState(domainsVisible());
+    function toggleDomains(e) {
+        e.stopPropagation();
+        e.preventDefault();
+        const show = !domainsVisible();
+        if (props.api && props.api.setColumnsVisible) {
+            props.api.setColumnsVisible(domainCols, show);
+        } else if (props.columnApi && props.columnApi.setColumnsVisible) {
+            props.columnApi.setColumnsVisible(domainCols, show);
+        }
+        setDomainsShown(show);
+    }
+
     // Function to open column menu (AG Grid standard)
     function onMenuClick(e) {
         if (typeof props.showColumnMenu === 'function') {
@@ -509,23 +632,7 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
         }
     }
 
-    // Auto-set column width based on header text + icon
-    React.useEffect(() => {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        // Match the font style used in your header
-        ctx.font = 'bold 14px Arial';
-        const textWidth = ctx.measureText(props.displayName).width;
-
-        const iconWidth = 20; // approximate width for your info icon + gap
-        const padding = 16;   // header padding/margin
-        const totalWidth = Math.ceil(textWidth + iconWidth + padding);
-
-        // Set column width dynamically
-        if (props.columnApi) {
-            props.columnApi.setColumnWidth(props.column.colId, totalWidth);
-        }
-    }, [props.displayName, props.columnApi, props.column.colId]);
+    // (column widths are set in Python: fit_header_widths in tools/utils.py; users can resize them)
 
     return React.createElement(
         "div",
@@ -553,24 +660,39 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
                 props.displayName
             ),
 
-            // Info icon
-            React.createElement(
-                "span",
+            (domainCols ? React.createElement(
+                "button",
+                {
+                    key: "domains",
+                    type: "button",
+                    className: "kt-domain-toggle" + (domainsShown ? " is-open" : ""),
+                    title: domainsShown ? "Hide the CINeMA domains" : "Show the CINeMA domains of the confidence ratings",
+                    onMouseDown: (e) => e.stopPropagation(),
+                    onClick: toggleDomains,
+                },
+                domainsShown ? "\u2212" : "+"
+            ) : null),
+
+            // optional "i" (headerComponentParams.infoKey): opens the NMA-KIT info window for that key
+            // (kt_header_info store -> open_kt_info in pages/knowledge_translation.py)
+            (props.infoKey ? React.createElement(
+                "button",
                 {
                     key: "info",
-                    id: iconId,
-                    onMouseEnter: () => setHover(true),
-                    onMouseLeave: () => setHover(false),
-                    style: {
-                        cursor: "pointer",
-                        fontSize: "16px",
-                        color: hover ? "rgb(228, 28, 2)" : "rgb(184, 80, 67)",
-                        fontWeight: hover ? "bolder" : "bold",
-                        marginLeft: "4px"
+                    type: "button",
+                    className: "nma-help-button kt-info-button kt-header-info",
+                    title: "More information",
+                    onMouseDown: (e) => e.stopPropagation(),
+                    onClick: (e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        if (window.dash_clientside && window.dash_clientside.set_props) {
+                            window.dash_clientside.set_props("kt_header_info", {data: {key: props.infoKey, t: Date.now()}});
+                        }
                     },
                 },
-                "ⓘ"
-            ),
+                "i"
+            ) : null),
 
             // Menu button (optional, based on AG Grid suppressHeaderMenuButton)
             (!props.suppressHeaderMenuButton ? React.createElement(
@@ -593,3 +715,47 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
     );
 };
 
+
+
+// NMA-KIT Detailed report: reference treatment + a clear button that opens / closes its nested
+// table (instead of AG Grid's small arrow). Used as cellRenderer "NestedToggle" in
+// tools/skt_data_helpers.py. Styles: .kt-nested-* in assets/kt.css.
+dagcomponentfuncs.NestedToggle = function (props) {
+    const node = props.node;
+    const [open, setOpen] = React.useState(!!(node && node.expanded));
+
+    React.useEffect(() => {
+        if (!node) { return undefined; }
+        const update = () => setOpen(!!node.expanded);
+        node.addEventListener('expandedChanged', update);
+        return () => node.removeEventListener('expandedChanged', update);
+    }, [node]);
+
+    if (!node || node.detail) {
+        return props.valueFormatted || props.value;
+    }
+
+    return React.createElement(
+        "div",
+        { className: "kt-nested-cell" },
+        [
+            React.createElement("span", { key: "name", className: "kt-nested-name" }, props.valueFormatted || props.value),
+            React.createElement(
+                "button",
+                {
+                    key: "toggle",
+                    type: "button",
+                    className: "kt-nested-toggle" + (open ? " is-open" : ""),
+                    title: open
+                        ? "Hide the comparisons with " + props.value
+                        : "Show every intervention compared with " + props.value,
+                    onClick: (e) => { e.stopPropagation(); node.setExpanded(!node.expanded); },
+                },
+                [
+                    React.createElement("span", { key: "label" }, open ? "Hide comparisons" : "Show comparisons"),
+                    React.createElement("span", { key: "icon", className: "kt-nested-icon", "aria-hidden": "true" }, open ? "▴" : "▾"),
+                ]
+            ),
+        ]
+    );
+};
