@@ -1463,3 +1463,109 @@
 .nma-results a.panel-action-upload {
     margin-left: 0.6em !important;
 }
+
+/* "Setup new analysis": at the end of the "Choose which results to see" row */
+.nma-results .results-choose .results-new-analysis {
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+/* "See R code": at the right end of the Downloads row */
+.nma-results .results-downloads #statsettings {
+    margin-left: auto;
+}
+
+/* the outcome of all the results, next to "Choose which results to see" */
+.nma-results .results-outcome-field {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+}
+.nma-results .results-outcome-label {
+    margin: 0;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+.nma-results .results-outcome-field #_outcome_select {
+    margin-left: 0;
+    width: 14em !important;
+    min-width: 12em;
+}
+/* the section and outcome drop-downs a bit narrower, so the row (with "Setup new analysis") fits on one line */
+.nma-results .results-choose .results-select {
+    width: 15em !important;
+    min-width: 13em;
+    flex: 0 0 auto;
+}
+.nma-results .results-outcome-field #_outcome_select {
+    width: 11em !important;
+    min-width: 10em;
+}
+
+/* league table for two outcomes: the lower triangle shows the page's outcome (read-only) */
+.nma-results .league-both-fixed {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.2em;
+    padding: 0.25em 0.9em;
+    font-weight: 600;
+    color: var(--c-ink);
+    background: var(--c-canvas, #f6f8fa);
+    border: 1px solid var(--c-border, #dfe6ec);
+    border-radius: 8px;
+}
+
+/* "Second outcome" of the two-outcome forest plot and P-score scatter plot: same look as the league table's */
+.nma-results .second-outcome-label {
+    margin-right: 0.5em;
+    white-space: nowrap;
+}
+.nma-results #ranking_outcome_select2,
+.nma-results #biforest_outcome_select2 {
+    width: 12em !important;
+    min-width: 11em;
+}
+
+/* P-score scatter plot: scrolls inside its box when the box is shorter than the plot */
+.nma-results .ranking-scatter-scroll {
+    max-height: 100%;
+    overflow: auto;
+}
+
+/* league tables: how to read the cells */
+.nma-results .league-direction {
+    margin: 0.2em 0 0.5em;
+    font-size: 0.9em;
+    color: var(--c-ink-muted);
+    text-align: center;
+}
+.nma-results .league-direction b {
+    color: var(--c-ink);
+}
+
+/* a link in a graph message, e.g. "Change this choice" (uploaded results: back to Import existing results) */
+:is(.nma-results, .nma-kt, .kt-trans-modal) .results-prompt .results-prompt-link {
+    display: inline-block;
+    margin-top: 6px;
+    font-weight: 600;
+    color: var(--c-primary-dark, #136f6f);
+    text-decoration: underline;
+    pointer-events: auto;
+}
+
+/* uploaded results without consistency p-values (pages/results.py consistency_upload_note) */
+.nma-results .results-not-available {
+    display: flex;
+    gap: 0.75em;
+    margin: 0.75em 0 0;
+    padding: 0.9em 1.1em;
+    background: var(--c-accent-soft, #fdeee9);
+    border-radius: 10px;
+    color: var(--c-ink, #1d2b3a);
+    text-align: left;
+}
+.nma-results .results-change-link {
+    font-weight: 600;
+    color: var(--c-primary-dark, #136f6f) !important;
+    text-decoration: underline;
+}

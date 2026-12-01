@@ -92,6 +92,10 @@ STORAGE_SCHEMA = {
     # the choices of the last import (Setup, "Submit and setup analysis"): format, columns, outcomes, effect
     # modifiers... used by "Import new data" (Results) to reopen Setup with them filled in
     "import_settings_STORAGE": "dict",
+    # where the results come from: {} = the analysis of NMAstudio; uploaded results (Setup, "Import existing results"):
+    # {"results": "uploaded", "ranking": {k: score type}, "consistency": {k: "uploaded" |
+    # "nmastudio" | "none"}, "pairwise": bool, "rankograms": bool, "failed": [...]}
+    "results_source_STORAGE": "dict",
 }
 
 EMPTY_STORAGE = {
@@ -125,6 +129,7 @@ EMPTY_STORAGE = {
     "treat_instruction_STORAGE": [],  # Treatment instructions data
     "treat_instruction_filename_STORAGE": "",  # Uploaded filename for treatment instructions
     "import_settings_STORAGE": {},  # choices of the last import (see STORAGE_SCHEMA)
+    "results_source_STORAGE": {},  # {} = results of NMAstudio (see STORAGE_SCHEMA)
 }
 
 
@@ -199,6 +204,7 @@ def __empty_project():
         dcc.Store(id="treat_instruction_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="treat_instruction_filename_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="import_settings_STORAGE", data=None, storage_type=SESSION_TYPE),
+        dcc.Store(id="results_source_STORAGE", data=None, storage_type=SESSION_TYPE),
     ]
 
 

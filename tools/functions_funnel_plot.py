@@ -56,7 +56,7 @@ def _funnel_figure(df, x_col, se_col, center, x_title, note):
     fig.update_layout(
         paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", font=dict(color=_INK),
         hovermode="closest", clickmode="event+select", autosize=True,
-        margin=dict(l=70, r=20, t=34, b=40),
+        margin=dict(l=70, r=20, t=54 if "<br>" in note else 34, b=40),  # (room for a two-line note)
         xaxis=dict(title=dict(text=x_title, standoff=8), range=xr, autorange=False, showgrid=True,
                    gridcolor="#eef2f6", zeroline=False, showline=True, linecolor=_LINE, ticks="outside",
                    tickcolor=_LINE, tickfont=dict(color=_MUTED)),
@@ -102,9 +102,11 @@ def __Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
         return empty_prompt_figure(prompt)
     df = data[data.treat2 == treatment].copy()
     df["Comparison"] = (df["treat1"].astype(str) + " vs " + df["treat2"].astype(str))
-    # comparisons with one study only always lie on the centre line: left out
-    df = df[df["Comparison"].map(df["Comparison"].value_counts()) > 1]
     df = df.dropna(subset=["TE_adj", "seTE"])
+    # only comparisons with at least two studies: a comparison with one study always lies on the centre line
+    counts = df["Comparison"].map(df["Comparison"].value_counts())
+    single = df[counts < 2]
+    df = df[counts >= 2]
     if df.empty:
         return empty_prompt_figure(f"No comparison with {treatment} has two or more studies<br>"
                                    "Click another intervention (node) in the network graph")
@@ -112,6 +114,11 @@ def __Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
     df["studlab"] = _named(df["studlab"], net_data)
     note = ("Each dot: a study, centred at the pooled effect of its comparison · shaded: 95% region · "
             "dotted: 99% limits")
+    if len(single):
+        k = single["Comparison"].nunique()
+        note += (f"<br><b>Not shown:</b> {len(single)} {'study' if len(single) == 1 else 'studies'} of {k} "
+                 f"comparison{'' if k == 1 else 's'} with a single study "
+                 f"({', '.join(sorted(single['Comparison'].unique())[:4])}{', …' if k > 4 else ''})")
     return _funnel_figure(df, "TE_adj", "seTE", 0.0,
                           f"{_log_name(effect_size)}, centred at the comparison-specific pooled effect", note)
 
@@ -119,7 +126,7 @@ def __Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
 def __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data):
     """Standard funnel plot of the comparison (edge) clicked in the network graph, centred at its pooled effect."""
     k = int(outcome_idx) + 1 if outcome_idx else 1
-    prompt = ("Click a comparison (edge) with at least two studies<br>in the network graph to see its "
+    prompt = ("Click a comparison (edge) with at least five studies<br>in the network graph to see its "
               "funnel plot")
     if not edge or len(edge) != 1 or not net_data:
         return empty_prompt_figure(prompt)
@@ -133,8 +140,8 @@ def __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data):
     if te not in df.columns or se not in df.columns:
         return empty_prompt_figure(prompt)
     df = df.dropna(subset=[te, se])
-    if len(df) < 2:
-        return empty_prompt_figure(f"{src} vs {trg} has fewer than two studies for this outcome<br>"
+    if len(df) < 5:  # too few studies for a funnel plot to be meaningful
+        return empty_prompt_figure(f"{src} vs {trg} has fewer than five studies for this outcome<br>"
                                    "Click another comparison (edge) in the network graph")
     # every study in the same direction (treat1 vs treat2 of the first study)
     t1, t2 = df.iloc[0]["treat1"], df.iloc[0]["treat2"]

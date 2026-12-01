@@ -1,6 +1,7 @@
 """Set up the analysis (/setup-analysis): opened by "Submit and setup analysis" at the end of the import
 (pages/setup.py). The analysis options are coming; for now "Run default analysis" opens the analysis
-window (modal_data_checks in app.py), whose steps and "Go to the results" are in pages/setup.py."""
+window (modal_data_checks in app.py), whose steps and "Go to the results" are in pages/setup.py.
+(Results of an analysis run outside NMAstudio: "Import existing results", pages/import_results.py.)"""
 
 import dash
 from dash import html, dcc, Input, Output, State, callback
@@ -9,6 +10,7 @@ from dash.exceptions import PreventUpdate
 dash.register_page(__name__, path="/setup-analysis", name="Set up analysis")
 
 
+# example files (psoriasis demo), one per outcome and kind: assets/templates/
 layout = html.Div(
     [
         # "Go to the results" in the analysis window navigates with this (finalize_analysis, pages/setup.py)
@@ -60,7 +62,8 @@ _STEPS = ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-da
 @callback(
     [Output("modal_data_checks", "is_open", allow_duplicate=True)]
     + [Output(s, "data", allow_duplicate=True) for s in _STEPS]
-    + [Output(s + "-modal", "children", allow_duplicate=True) for s in _STEPS],
+    + [Output(s + "-modal", "children", allow_duplicate=True) for s in _STEPS]
+    + [Output("results_source_STORAGE", "data", allow_duplicate=True)],
     Input("run_default_analysis", "n_clicks"),
     State("net_data_STORAGE", "data"),
     prevent_initial_call=True,
@@ -71,4 +74,4 @@ def run_default_analysis(n, net_data):
     run is cleared first."""
     if not n or not net_data:
         raise PreventUpdate
-    return [True] + [None] * len(_STEPS) + [None] * len(_STEPS)
+    return [True] + [None] * len(_STEPS) + [None] * len(_STEPS) + [{}]  # results of NMAstudio

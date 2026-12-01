@@ -189,9 +189,6 @@ layout = html.Div(
                                    className="ui-button-secondary results-analysis-link",
                                    title="Add outcomes, optional variables or effect modifiers to the imported "
                                          "data, without starting from the beginning"),
-                            html.A("Setup new analysis", href="/setup-analysis",
-                                     className="ui-button-secondary results-analysis-link",
-                                     title="Run a new analysis of the imported dataset (no need to import it again)"),
                             saveload_modal,
                         ], className="ui-hero-actions"),
                     ],
@@ -229,6 +226,29 @@ layout = html.Div(
                                     id="result_selected",
                                     className="ui-dropdown results-select",
                                 ),
+                                # the outcome of all the results shown (the two-outcome results also choose a second outcome
+                                # in their own boxes)
+                                html.Div(
+                                    [
+                                        html.Label("Outcome", htmlFor="_outcome_select",
+                                                   className="results-outcome-label"),
+                                        dcc.Dropdown(
+                                            id="_outcome_select",
+                                            searchable=False,
+                                            placeholder="...",
+                                            clearable=False,
+                                            value=0,
+                                            className="ui-dropdown results-outcome-select",
+                                        ),
+                                    ],
+                                    className="results-outcome-field",
+                                ),
+                                # a new analysis of the imported dataset (pages/setup_analysis.py); here rather than in
+                                # the title box, to leave room for the title. A full page load (as the header links):
+                                # after an in-page switch from Results, Dash did not start the analysis steps
+                                html.A("Setup new analysis", href="/setup-analysis",
+                                       className="ui-button-secondary results-analysis-link results-new-analysis",
+                                       title="Run a new analysis of the imported dataset (no need to import it again)"),
                             ],
                             className="results-choose",
                         ),
@@ -375,6 +395,7 @@ layout = html.Div(
                                             name="Font size",
                                             placeholder="e.g. 30px",
                                             className="network-field-input",
+
                                         ),
                                     ],
                                     className="network-field",
@@ -499,52 +520,8 @@ layout = html.Div(
                             ],
                             className="info__container",
                         ),
-                        # NOTE: Results Selection Dropdown moved to header section above
-                        # Outcome Selection Dropdown
-                        html.Div(
-                            dbc.Col(
-                                [
-                                    html.Span(
-                                        f"Select outcome",
-                                        className="selectbox",
-                                        style={
-                                            "display": "inline-block",
-                                            "text-align": "right",
-                                            "font-weight": "bold",
-                                            "margin-right": "0px",
-                                            "margin-left": "0px",
-                                            "font-size": "large",
-                                            "white-space": "nowrap",
-                                            "color": "#5c7780",
-                                        },
-                                    ),
-                                    dcc.Dropdown(
-                                        id="_outcome_select",
-                                        searchable=True,
-                                        placeholder="...",
-                                        className="box",
-                                        clearable=False,
-                                        value=0,
-                                        style={
-                                            "width": "100px",  # 'height': '30px',
-                                            "height": "30px",
-                                            "vertical-align": "middle",
-                                            "font-family": "sans-serif",
-                                            "margin-bottom": "2px",
-                                            "display": "inline-block",
-                                            "color": "black",
-                                            "font-size": "large",
-                                        },
-                                    ),
-                                ],
-                                style={
-                                    "display": "flex",
-                                    "align-items": "center",
-                                    "justify-content": "space-around",
-                                },
-                            ),
-                            style={"display": "inline-block", "margin-left": "20px"},
-                        ),
+                        # (the outcome is chosen in the "Choose which results to see" box above, for every section;
+                        # the second outcome of the two-outcome results is chosen in their own boxes)
                         html.Div(
                             id="all-control-tabs",
                             style={"background-color": "white"},
@@ -965,6 +942,38 @@ layout = html.Div(
                                                 children=[tab_funnel],
                                             ),
                                         ),
+                                        # Rankograms (Ranking section): probability of each rank, netmeta::rankogram
+                                        dcc.Tab(
+                                            id="rankogram_tab",
+                                            value="rankogram_tab",
+                                            style={
+                                                "color": "grey",
+                                                "display": "none",
+                                                "width": "auto",
+                                                "justify-content": "center",
+                                                "align-items": "center",
+                                            },
+                                            selected_style={
+                                                "color": "grey",
+                                                "display": "flex",
+                                                "justify-content": "center",
+                                                "font-size": "large",
+                                                "width": "auto",
+                                                "background-color": "#f5c198",
+                                                "align-items": "center",
+                                            },
+                                            label="Rankograms",
+                                            children=html.Div(
+                                                className="control-tab",
+                                                children=[
+                                                    dcc.Loading(dcc.Graph(
+                                                        id="rankogram-fig",
+                                                        style={"width": "100%"},
+                                                        config=graph_config("rankograms"),
+                                                    ), type="circle", color="#1f8a8a"),
+                                                ],
+                                            ),
+                                        ),
                                     ],
                                     colors={
                                         "border": "grey",
@@ -1248,23 +1257,31 @@ def generate_stylesheet(
 
 
 ### ----- save network plot (format: "Download as" > Figures) ------ ###
-@callback(
+# with the legend of the class colours when the nodes are coloured by class (assets/graph_download.js);
+# otherwise the plain download of dash-cytoscape (white background)
+clientside_callback(
+    """
+    function(nMain, nModal, figureFormat) {
+        var trig = (window.dash_clientside.callback_context.triggered[0] || {}).prop_id || '';
+        var nu = window.dash_clientside.no_update;
+        if (!trig || !(trig.indexOf('btn-get-png-modal') === 0 ? nModal : nMain)) { return [nu, nu]; }
+        var modal = trig.indexOf('btn-get-png-modal') === 0;
+        var graph = modal ? 'modal-cytoscape' : 'cytoscape';
+        if (window.nmaDownloadNetworkWithLegend &&
+            window.nmaDownloadNetworkWithLegend(graph, 'network-class-legend', figureFormat, 'network')) {
+            return [nu, nu];
+        }
+        var fmt = {svg: 'svg', jpeg: 'jpg'}[figureFormat] || 'png';
+        var image = {type: fmt, action: 'download', options: {scale: 3, bg: '#ffffff'}, filename: 'network'};
+        // only the visible graph (main page or expanded window) downloads
+        return modal ? [nu, image] : [image, nu];
+    }
+    """,
     [Output("cytoscape", "generateImage"), Output("modal-cytoscape", "generateImage")],
     [Input("btn-get-png", "n_clicks"), Input("btn-get-png-modal", "n_clicks")],
     State("download-figure-format", "value"),
     prevent_initial_call=True,
 )
-def get_image(btn_clicks, btn_modal_clicks, figure_format):
-    """Download the network graph in the figure format chosen under "Download as"."""
-    trig = ctx.triggered_id
-    if not ctx.triggered or not ctx.triggered[0]["value"]:
-        return no_update, no_update
-    fmt = {"svg": "svg", "jpeg": "jpg"}.get(figure_format, "png")
-    image = {"type": fmt, "action": "download", "options": {"scale": 3, "bg": "#ffffff"}, "filename": "network"}  # white background
-    # only the visible graph (main page or expanded window) downloads
-    if trig == "btn-get-png-modal":
-        return no_update, image
-    return image, no_update
 
 
 # ## ----- Update layout with slider ------ ###
@@ -1415,6 +1432,25 @@ def TapEdgeData(edge):
         )
 
 
+# back to "Import existing results" to change what NMAstudio produces (pages/import_results.py, change card)
+CHANGE_CHOICE_LINK = '<a href="/import-results?change=1">Change this choice</a>'
+
+
+def _not_computed(source, what="pairwise"):
+    """Uploaded results ("Import existing results", pages/import_results.py) without the pairwise meta-analyses
+    forest plots (what="pairwise") or the funnel plots ("funnel") of NMAstudio (older projects: one choice)."""
+    if not (isinstance(source, dict) and source.get("results") == "uploaded"):
+        return False
+    return not source.get(what, source.get("pairwise"))
+
+
+def _not_computed_figure(what):
+    from tools.plot_prompt import empty_prompt_figure
+    return empty_prompt_figure(f"The {what} are not available: the results were uploaded<br>"
+                               "and NMAstudio was not asked to produce them (Import existing results)<br>"
+                               + CHANGE_CHOICE_LINK)
+
+
 ### ----- display forest plot on node click ------ ###
 @callback(
     Output("tapNodeData-fig", "figure"),
@@ -1471,10 +1507,13 @@ def TapNodeData_fig_bidim(
         Input("tapEdgeData-fig-pairwise", "style"),
     ],
     State("net_data_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
 )
 def update_forest_pairwise(
-    edge, outcome_idx, forest_data_prws, style_pair, net_storage
+    edge, outcome_idx, forest_data_prws, style_pair, net_storage, source=None
 ):
+    if _not_computed(source):
+        return _not_computed_figure("pairwise meta-analyses forest plots"), style_pair
     return __update_forest_pairwise(
         edge, outcome_idx, forest_data_prws, style_pair, net_storage
     )
@@ -1662,12 +1701,16 @@ def update_league_table(
             net_data_df[["treat1", "treat2"]].dropna().values.flatten()
         )
 
+        # the order of the full table: the CINeMA ratings are placed in its lower triangle
+        full_order = [str(t) for t in leaguetable.index]
+
         # Handle node selection filtering
         if store_node and any("id" in nd for nd in store_node):
-            slctd_trmnts = [nd["id"] for nd in store_node]
-            if len(slctd_trmnts) > 0:
-                # Filter selected treatments to only include those present in the league table
-                slctd_trmnts = [t for t in slctd_trmnts if t in leaguetable.index]
+            selected = {nd["id"] for nd in store_node if "id" in nd}
+            if len(selected) > 0:
+                # the selected interventions in the order of the full table (not of the clicks), so each
+                # cell stays in its triangle and keeps its colour
+                slctd_trmnts = [t for t in leaguetable.index if t in selected]
                 if len(slctd_trmnts) >= 2:
                     # Enough treatments to show comparisons - apply filtering
                     # Filter to selected treatments (before adding Treatment column)
@@ -1721,47 +1764,26 @@ def update_league_table(
                     k: n for n, k in enumerate(["very low", "low", "moderate", "high"])
                 }
 
-                # Parse comparisons from CINeMA data
-                comparisons1 = cinema_df.Comparison.str.split(":", expand=True)
-                confidence1 = (
-                    cinema_df["Confidence rating"].str.lower().map(confidence_map)
-                )
-
-                # Set up comparison matrices
-                comparisons2 = comparisons1.copy()
-                comprs_conf_ut = comparisons2.copy()  # Upper triangle
-                comparisons1.columns = [1, 0]  # To get lower triangle
-                comprs_conf_lt = comparisons1.copy()  # Lower triangle
-
-                # Process downgrading reasons if available
-                if "Reason(s) for downgrading" in cinema_df.columns:
-                    downgrading1 = cinema_df["Reason(s) for downgrading"]
-                    comprs_downgrade_lt = comprs_conf_lt.copy()
-                    comprs_downgrade_ut = comprs_conf_ut.copy()
-                    comprs_downgrade_lt["Downgrading"] = downgrading1
-                    comprs_downgrade_ut["Downgrading"] = pd.Series(
-                        np.array([np.nan] * len(downgrading1)), copy=False
-                    )
-                    comprs_downgrade = pd.concat(
-                        [comprs_downgrade_ut, comprs_downgrade_lt]
-                    )
-                    comprs_downgrade = comprs_downgrade.pivot(
-                        index=0, columns=1, values="Downgrading"
-                    )
-
-                # Build confidence pivot table
-                comprs_conf_lt["Confidence"] = confidence1
-                comprs_conf_ut["Confidence"] = pd.Series(
-                    np.array([np.nan] * len(confidence1)), copy=False
-                )
-                comprs_conf = pd.concat([comprs_conf_ut, comprs_conf_lt])
-                comprs_conf = comprs_conf.pivot(index=0, columns=1, values="Confidence")
-
-                # Mask upper triangle
-                ut = np.triu(np.ones(comprs_conf.shape), 1).astype(bool)
-                comprs_conf = comprs_conf.where(ut == False, np.nan)
-
-                robs = comprs_conf
+                # each rating in the lower triangle of the table (row after column in the table's order), by
+                # the names of the two interventions ("A:B" or "B:A" in the CINeMA file): it used to be placed
+                # by position, which assumed alphabetical order and lost the colours after filtering
+                pos = {t: i for i, t in enumerate(full_order)}
+                comprs_conf = pd.DataFrame(np.nan, index=full_order, columns=full_order)
+                comprs_downgrade = pd.DataFrame(np.nan, index=full_order, columns=full_order, dtype=object)
+                for _, r in cinema_df.iterrows():
+                    parts = str(r.get("Comparison", "")).split(":")
+                    if len(parts) != 2:
+                        continue
+                    a, b = parts[0].strip(), parts[1].strip()
+                    if a not in pos or b not in pos or a == b:
+                        continue
+                    row, col = (a, b) if pos[a] > pos[b] else (b, a)
+                    comprs_conf.loc[row, col] = confidence_map.get(
+                        str(r.get("Confidence rating", "")).strip().lower(), np.nan)
+                    if "Reason(s) for downgrading" in cinema_df.columns:
+                        comprs_downgrade.loc[row, col] = r.get("Reason(s) for downgrading")
+                # the (filtered) table's interventions
+                robs = comprs_conf.reindex(index=list(treatments), columns=list(treatments))
             except Exception as e:
                 print(f"Error processing CINeMA data: {e}")
                 # Fall back to ROB if CINeMA processing fails
@@ -2039,9 +2061,38 @@ def update_cinema_display_both_outcomes(league_table_data, cinema_data, cinema_f
         Input("net_split_data_STORAGE", "data"),
         Input("consistency_data_STORAGE", "data"),
     ],
+    State("outcome_names_STORAGE", "data"),
+    State("net_split_ALL_data_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
 )
-def netsplit(edges, outcome_idx, net_split_data, consistency_data):
-    return __netsplit(edges, outcome_idx, net_split_data, consistency_data)
+def netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_names=None, net_split_all=None,
+             source=None):
+    return __netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_names, net_split_all, source)
+
+
+@callback(
+    Output("consistency_upload_note", "children"),
+    Input("_outcome_select", "value"),
+    Input("results_source_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+)
+def consistency_upload_note(outcome_idx, source, outcome_names):
+    """Uploaded results without consistency p-values (and NMAstudio not asked to evaluate the consistency):
+    a message, with a link to change this choice (Import existing results)."""
+    if not (isinstance(source, dict) and source.get("results") == "uploaded"):
+        return None
+    k = int(outcome_idx or 0)
+    names = outcome_names if isinstance(outcome_names, list) else []
+    name = names[k] if k < len(names) else None
+    if (source.get("consistency") or {}).get(str(k)) != "none" or name not in (source.get("missing_p") or []):
+        return None
+    return html.Div(
+        [html.Span("i", className="ui-note-icon"),
+         html.Span(["The consistency evaluation is not available: no consistency p-values were uploaded for "
+                    f"{name} and NMAstudio was not asked to evaluate the consistency (Import existing results). ",
+                    html.A("Change this choice", href="/import-results?change=1", className="results-change-link")])],
+        className="ui-note results-not-available",
+    )
 
 
 ### ----- upload CINeMA data file 1 ------ ###
@@ -2175,9 +2226,12 @@ def netsplit(edges, outcome_idx, net_split_data, consistency_data):
         Input("_outcome_select", "value"),
         Input("funnel_data_STORAGE", "data"),
         State("net_data_STORAGE", "data"),  # study names
+        State("results_source_STORAGE", "data"),
     ],
 )
-def Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
+def Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None, source=None):
+    if _not_computed(source, "funnel"):
+        return _not_computed_figure("funnel plots")
     return __Tap_funnelplot(node, outcome_idx, funnel_data, net_data)
 
 
@@ -2190,8 +2244,16 @@ def Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
         Input("net_data_STORAGE", "data"),
         Input("forest_data_prws_STORAGE", "data"),
     ],
+    State("results_source_STORAGE", "data"),
+    State("forest_data_STORAGE", "data"),
 )
-def Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data):
+def Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data, source=None, forest_data=None):
+    if _not_computed(source, "funnel"):
+        return _not_computed_figure("funnel plots")
+    if isinstance(source, dict) and source.get("results") == "uploaded" and not pw_data:
+        # uploaded results without the pairwise meta-analyses: centred on the uploaded direct estimates
+        from tools.upload_results import direct_as_pairwise
+        pw_data = direct_as_pairwise(forest_data)
     return __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data)
 
 
@@ -2236,6 +2298,28 @@ def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data
         out_idx1 = 0
     if out_idx2 is None:
         out_idx2 = 1 if out_number and out_number >= 2 else 0
+
+    # uploaded results without ranking ("Import existing results", pages/import_results.py): say so
+    from tools.plot_prompt import empty_prompt_figure
+
+    def _no_scores(k):
+        import io
+        try:
+            sc = pd.read_json(io.StringIO(ranking_data[int(k)]), orient="split")["pscore"]
+            return pd.to_numeric(sc, errors="coerce").isna().all()
+        except (IndexError, KeyError, ValueError, TypeError):
+            return False
+
+    msg = "No ranking results were uploaded for this outcome"
+    if _no_scores(out_idx1):
+        return empty_prompt_figure(msg), empty_prompt_figure(msg)
+    if _no_scores(out_idx2):
+        try:
+            from tools.functions_ranking_plots import __ranking_plot
+            heat = __ranking_plot(ranking_data, out_number, out_idx1, options, out_idx1, net_data)[0]
+        except Exception:
+            heat = empty_prompt_figure(msg)
+        return heat, empty_prompt_figure("No ranking results were uploaded for the second outcome")
 
     try:
         from tools.functions_ranking_plots import __ranking_plot
@@ -2288,6 +2372,10 @@ def toggle_ranking_subtabs(selected_tab):
     prevent_initial_call=True,
 )
 def which_dd_nds_size(default_t, default_v, tot_rnd_t, tot_rnd_v):
+    # only a click (or closing the custom colour window) changes the choice: the menu items' labels can change
+    # on their own (e.g. "Grouping by class" when there are no classes), which used to reset it to "Default"
+    if ctx.triggered_id and str(ctx.triggered[0]["prop_id"]).endswith(".children"):
+        raise exceptions.PreventUpdate
     # fixed internal values (the menu labels can change freely)
     values = ["Default", "Tot randomized"]
     dd_nds = [default_t or 0, tot_rnd_t or 0]
@@ -2306,6 +2394,10 @@ def which_dd_nds_size(default_t, default_v, tot_rnd_t, tot_rnd_v):
     prevent_initial_call=True,
 )
 def which_dd_egs(default_t, default_v, nstud_t, nstud_v):
+    # only a click (or closing the custom colour window) changes the choice: the menu items' labels can change
+    # on their own (e.g. "Grouping by class" when there are no classes), which used to reset it to "Default"
+    if ctx.triggered_id and str(ctx.triggered[0]["prop_id"]).endswith(".children"):
+        raise exceptions.PreventUpdate
     values = ["No size", "Number of studies"]
     dd_egs = [default_t or 0, nstud_t or 0]
     which = dd_egs.index(max(dd_egs))
@@ -2332,6 +2424,10 @@ def which_dd_egs(default_t, default_v, nstud_t, nstud_v):
 def which_dd_nds_color(
     default_t, default_v, rob_t, rob_v, class_t, class_v, closing_modal
 ):
+    # only a click (or closing the custom colour window) changes the choice: the menu items' labels can change
+    # on their own (e.g. "Grouping by class" when there are no classes), which used to reset it to "Default"
+    if ctx.triggered_id and str(ctx.triggered[0]["prop_id"]).endswith(".children"):
+        raise exceptions.PreventUpdate
     values = ["Default", "Risk of Bias", "By class"]
     dd_nclr = [default_t or 0, rob_t or 0, class_t or 0]
     which = dd_nclr.index(max(dd_nclr))
@@ -2354,6 +2450,10 @@ def which_dd_nds_color(
     prevent_initial_call=True,
 )
 def which_dd_edges(default_t, default_v, eclr_t, eclr_v, closing_modal):
+    # only a click (or closing the custom colour window) changes the choice: the menu items' labels can change
+    # on their own (e.g. "Grouping by class" when there are no classes), which used to reset it to "Default"
+    if ctx.triggered_id and str(ctx.triggered[0]["prop_id"]).endswith(".children"):
+        raise exceptions.PreventUpdate
     values = ["Default", "Add label"]
     dd_eclr = [default_t or 0, eclr_t or 0]
     which = dd_eclr.index(max(dd_eclr))
@@ -3227,7 +3327,7 @@ def results_display(selected):
             style_no_display,  # funnel_tab
             style_display,  # ranking_tab
             "ranking_tab",  # results_tabs value
-            "",  # results_tabs2 value (empty to hide)
+            "rankogram_tab",  # results_tabs2 value: the rankograms in the lower box
         )
 
     # Option 4: Consistency & Reporting bias
@@ -3732,26 +3832,35 @@ def show_league_cinema_upload(selected):
 
 
 # ---------- league table for two outcomes: any two outcomes ----------
+_LEAGUE_BOTH_CACHE = {}  # (data, outcome 1, outcome 2) -> table made in R
 @callback(
     Output("league_both_out1", "options"),
     Output("league_both_out2", "options"),
     Output("league_both_out1", "value"),
     Output("league_both_out2", "value"),
+    Output("league_both_lower_name", "children"),
     Input("league_table_data_STORAGE", "data"),
     Input("outcome_names_STORAGE", "data"),
+    Input("_outcome_select", "value"),
     State("number_outcomes_STORAGE", "data"),
 )
-def league_both_outcome_options(league_data, outcome_names, num_outcomes):
+def league_both_outcome_options(league_data, outcome_names, page_outcome, num_outcomes):
+    """Lower triangle: the outcome of the whole page; upper triangle: chosen here (another outcome)."""
     n = int(num_outcomes or (len(outcome_names) if isinstance(outcome_names, list) else 0) or 0)
     names = outcome_names if isinstance(outcome_names, list) else []
-    options = [{"label": names[k] if k < len(names) and names[k] else f"Outcome {k + 1}", "value": k}
-               for k in range(n)]
+    label = lambda k: names[k] if k < len(names) and names[k] else f"Outcome {k + 1}"
+    a = int(page_outcome or 0)
+    if n and a >= n:
+        a = 0
     idx = []
     if isinstance(league_data, dict):
         idx = (league_data.get("compared_outcomes") or {}).get("indices") or []
-    a = int(idx[0]) if len(idx) >= 1 else 0
     b = int(idx[1]) if len(idx) >= 2 else (1 if n > 1 else 0)
-    return options, options, a, b
+    if b == a or b >= n:  # the upper triangle needs another outcome
+        b = next((k for k in range(n) if k != a), a)
+    options = [{"label": label(k), "value": k} for k in range(n)]
+    upper = [{"label": label(k), "value": k, "disabled": k == a} for k in range(n)]
+    return options, upper, a, b, label(a)
 
 
 @callback(
@@ -3759,16 +3868,23 @@ def league_both_outcome_options(league_data, outcome_names, num_outcomes):
     Output("league_both_status", "children"),
     Input("league_both_out1", "value"),
     Input("league_both_out2", "value"),
+    Input("result_selected", "value"),
     State("league_table_data_STORAGE", "data"),
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
+    State("forest_data_STORAGE", "data"),
     prevent_initial_call=True,
     # the dropdowns are locked while R makes the table (a new choice cannot overtake it)
     running=[(Output("league_both_out1", "disabled"), True, False),
              (Output("league_both_out2", "disabled"), True, False)],
 )
-def choose_league_both_outcomes(a, b, league_data, net_data, outcome_names):
-    """Make the league table for two outcomes again (R, league_both) for the chosen pair."""
+def choose_league_both_outcomes(a, b, section, league_data, net_data, outcome_names, source=None,
+                                forest_data=None):
+    """Make the league table for two outcomes again (R, league_both) for the chosen pair: only when the league
+    tables are shown (R takes a while; the pair changes with the page's outcome), and kept per pair."""
+    if section != 2:
+        raise PreventUpdate
     if a is None or b is None or not isinstance(league_data, dict) or not net_data:
         raise PreventUpdate
     a, b = int(a), int(b)
@@ -3778,13 +3894,34 @@ def choose_league_both_outcomes(a, b, league_data, net_data, outcome_names):
     if a == b:
         return no_update, "Choose two different outcomes."
     from tools.utils import generate_league_table_both, get_net_data_json
-    try:
-        df = pd.read_json(get_net_data_json(net_data), orient="split")
-        table = generate_league_table_both(df, a, b)
-    except Exception as e:
-        return no_update, f"The table could not be made for these outcomes: {e}"
+    import hashlib
     names = outcome_names if isinstance(outcome_names, list) else []
     label = lambda k: names[k] if k < len(names) and names[k] else f"Outcome {k + 1}"
+    if isinstance(source, dict) and source.get("results") == "uploaded":
+        # uploaded results: the table is made from the uploaded network estimates (no R)
+        from tools.upload_results import league_both_from_forest
+        try:
+            table = league_both_from_forest(forest_data, a, b)
+        except Exception as e:
+            return no_update, f"The table could not be made for these outcomes: {e}"
+        new = dict(league_data)
+        new["compared_outcomes"] = {"indices": [a, b], "names": [label(a), label(b)],
+                                    "league_table": table.to_json(orient="split")}
+        return new, ""
+    try:
+        net_json = get_net_data_json(net_data)
+        data_key = hashlib.md5(net_json.encode("utf-8")).hexdigest()
+        # the table shown now (e.g. made by the analysis) is kept too, so going back to it is immediate
+        shown = (league_data.get("compared_outcomes") or {}).get("league_table")
+        if shown and len(current) == 2 and (data_key, int(current[0]), int(current[1])) not in _LEAGUE_BOTH_CACHE:
+            _LEAGUE_BOTH_CACHE[(data_key, int(current[0]), int(current[1]))] = pd.read_json(shown, orient="split")
+        key = (data_key, a, b)
+        table = _LEAGUE_BOTH_CACHE.get(key)
+        if table is None:
+            table = generate_league_table_both(pd.read_json(net_json, orient="split"), a, b)
+            _LEAGUE_BOTH_CACHE[key] = table
+    except Exception as e:
+        return no_update, f"The table could not be made for these outcomes: {e}"
     new = dict(league_data)
     new["compared_outcomes"] = {"indices": [a, b], "names": [label(a), label(b)],
                                 "league_table": table.to_json(orient="split")}
@@ -3830,3 +3967,58 @@ clientside_callback(
     Output("slider-year-value", "children"),
     Input("slider-year", "value"),
 )
+
+
+
+# Graph Options, font size and node & edge size: kept across pages and shared with the NMA-KIT graphs
+from tools.graph_settings import register_graph_settings, results_holders
+register_graph_settings("cytoscape", results_holders())
+
+
+
+# Rankograms (Ranking section, lower box): shown with the Ranking section only
+@callback(
+    Output("rankogram_tab", "style"),
+    Input("result_selected", "value"),
+)
+def show_rankogram_tab(selected):
+    base = {"color": "grey", "width": "auto", "justify-content": "center", "align-items": "center"}
+    return {**base, "display": "flex" if selected == 3 else "none"}
+
+
+@callback(
+    Output("rankogram-fig", "figure"),
+    Input("result_selected", "value"),
+    Input("_outcome_select", "value"),
+    Input("cytoscape", "selectedNodeData"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
+)
+def update_rankograms(selected, outcome_idx, nodes, net_data, outcome_names, source=None):
+    """Probability of each rank (netmeta::rankogram) for the outcome chosen above; only the interventions
+    selected in the network graph when some are."""
+    if selected != 3:
+        raise exceptions.PreventUpdate
+    from tools.functions_rankogram import compute_rankogram, rankogram_figure, rankogram_prompt
+    if not net_data:
+        return rankogram_prompt("No analysis results yet")
+    k = int(outcome_idx or 0)
+    net_json = get_net_data_json(net_data)
+    names = outcome_names if isinstance(outcome_names, list) else []
+    name = names[k] if k < len(names) and names[k] else f"outcome {k + 1}"
+    selected_treats = {n.get("id") for n in (nodes or []) if isinstance(n, dict)}
+    if isinstance(source, dict) and source.get("results") == "uploaded" and not source.get("rankograms"):
+        # uploaded results: the rankograms only when NMAstudio was asked to compute them (from the study data)
+        return rankogram_prompt("The rankograms are not available: the results were uploaded<br>"
+                                "and NMAstudio was not asked to produce them (Import existing results)<br>"
+                                + CHANGE_CHOICE_LINK)
+    try:
+        nd = pd.read_json(net_json, orient="split")
+        dcol = f"outcome{k + 1}_direction"
+        direction = str(nd[dcol].dropna().iloc[0]) if dcol in nd.columns and nd[dcol].notna().any() else "beneficial"
+        res = compute_rankogram(net_json, k, direction)
+    except Exception as e:  # e.g. too few interventions or an R error
+        print(f"[rankograms] {type(e).__name__}: {e}")
+        return rankogram_prompt("The rankograms could not be computed for this outcome")
+    return rankogram_figure(res, name, selected_treats)

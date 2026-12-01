@@ -289,35 +289,9 @@ def __ranking_scatter(
 
         fig2 = _ranking_scatter_figure(df, p1, p2, o1, o2, n_t)
 
-    else:  # Empty scatter
-        df = pd.DataFrame([[0] * 2], columns=["pscore1", "pscore2"])
-        fig2 = px.scatter(df, x="pscore1", y="pscore2")
-        fig2.update_shapes(dict(xref="x", yref="y"))
-        fig2.update_xaxes(tickvals=[], ticktext=[], visible=False, zeroline=False)
-        fig2.update_yaxes(tickvals=[], ticktext=[], visible=False, zeroline=False)
-        (
-            fig2.update_layout(
-                margin=dict(l=100, r=100, t=12, b=80),
-                xaxis=dict(showgrid=False, title=""),
-                modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
-                yaxis=dict(showgrid=False, title=""),
-                showlegend=False,
-                coloraxis_showscale=False,
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-                autosize=True,
-                annotations=[
-                    {
-                        "text": prompt_text("The P-scores scatter plot needs a second outcome:<br>add one in Setup to see it"),
-                        **PROMPT_STYLE,
-                        "xref": "paper",
-                        "yref": "paper",
-                        "showarrow": False,
-                    },
-                ],
-            ),
-        )
-        fig2.update_annotations(align="center")
+    else:  # one outcome only: no scatter
+        from tools.plot_prompt import empty_prompt_figure
+        fig2 = empty_prompt_figure("The P-scores scatter plot needs a second outcome:<br>add one in Setup to see it")
     return fig2
 
 

@@ -95,6 +95,9 @@ tab_league = html.Div(
                 "padding": "5px 5px 5px 5px",
             },
         ),
+        # how to read the cells (checked against the network estimates: lower = column vs row)
+        html.P(["Lower triangle: ", html.B("column vs row"), " (network estimates) \u00b7 Upper triangle: ",
+                html.B("row vs column"), " (direct estimates)"], className="league-direction"),
         html.Div(id="league_table"),
         html.Div(id="img_div"),
     ]
@@ -178,10 +181,14 @@ tab_league_both = html.Div(
         html.Div(
             [
                 # which outcome is shown in which triangle of the table
+                # lower triangle: the outcome chosen for the whole page ("Outcome", next to "Choose which
+                # results to see"); its value is kept in the hidden dropdown below
                 html.Div([
                     html.Span("Lower triangle", className="league-both-label"),
+                    html.Span(id="league_both_lower_name", className="league-both-fixed",
+                              title="The outcome chosen for the whole page (\u201cOutcome\u201d at the top)"),
                     dcc.Dropdown(id="league_both_out1", options=[], clearable=False, searchable=False,
-                                 className="ui-dropdown league-both-dd"),
+                                 className="ui-dropdown league-both-dd", style={"display": "none"}),
                 ], className="league-both-field"),
                 html.Div([
                     html.Span("Upper triangle", className="league-both-label"),
@@ -202,6 +209,8 @@ tab_league_both = html.Div(
                 "padding": "5px 5px 5px 5px",
             },
         ),
+        html.P(["Lower triangle (first outcome): ", html.B("column vs row"),
+                " \u00b7 Upper triangle (second outcome): ", html.B("row vs column")], className="league-direction"),
         html.Div(id="league_table_both"),
         html.Div(id="img_div_both"),
     ]

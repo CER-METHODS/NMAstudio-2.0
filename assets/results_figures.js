@@ -82,7 +82,11 @@
             if (overlay) { overlay.remove(); }
             return;
         }
-        var text = String(anns[idx].text || '')
+        var raw = String(anns[idx].text || '');
+        // one link in the message (e.g. "Change this choice"): shown as a link under the text
+        var link = /<a\s+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i.exec(raw);
+        if (link) { raw = raw.replace(link[0], ''); }
+        var text = raw
             .replace(/<span[^>]*>[\s\S]*?<\/span>\s*/, '')
             .split(/<br\s*\/?>/i)
             .map(function (t) { return t.replace(/<[^>]+>/g, '').trim(); })
@@ -101,6 +105,14 @@
             if (i) { body.appendChild(document.createElement('br')); }
             body.appendChild(document.createTextNode(t));
         });
+        if (link) {
+            var a = document.createElement('a');
+            a.href = link[1];
+            a.textContent = link[2].replace(/<[^>]+>/g, '');
+            a.className = 'results-prompt-link';
+            body.appendChild(document.createElement('br'));
+            body.appendChild(a);
+        }
         overlay.appendChild(icon);
         overlay.appendChild(body);
         if (anns[idx].visible !== false) {

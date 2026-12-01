@@ -1129,148 +1129,21 @@ def __update_output_bothout(
             comprs_downgrade = down_m
             robs = comprs_conf
 
-    # Filter according to cytoscape selection
-
-    if store_node and any("id" in nd for nd in store_node):
-        slctd_trmnts = [nd["id"] for nd in store_node]
-        if len(slctd_trmnts) > 0:
-            forest_data1 = pd.read_json(forest_data[outcome_idx1], orient="split")
-            net_data = pd.read_json(net_storage_data, orient="split")
-            forest_data_out2 = pd.read_json(forest_data[outcome_idx2], orient="split")
-            dataselectors = []
-            dataselectors += [
-                forest_data1.columns[1],
-                net_data["outcome1_direction"].iloc[1],
-            ]
-            dataselectors += [
-                forest_data_out2.columns[1],
-                net_data["outcome2_direction"].iloc[1],
-            ]
-
-            # Filter selected treatments to only include those present in the league table
-            # (league table for "both" outcomes may have fewer treatments than the network)
-            slctd_trmnts = [t for t in slctd_trmnts if t in leaguetable.index]
-            if len(slctd_trmnts) >= 2:
-                # Enough treatments to show comparisons - apply filtering
-                leaguetable = leaguetable.loc[slctd_trmnts, slctd_trmnts]
-                robs_slct = robs.loc[slctd_trmnts, slctd_trmnts]
-                leaguetable_bool = pd.DataFrame(
-                    np.triu(np.ones(leaguetable.shape)).astype(bool),
-                    columns=slctd_trmnts,
-                    index=slctd_trmnts,
-                )  # define upper and lower triangle
-
-                ### pick correct comparison from FOREST_DATA and FOREST_DATA_OUT2
-                for treat_c in slctd_trmnts:
-                    for treat_r in slctd_trmnts:
-                        if treat_c != treat_r:
-                            if not leaguetable_bool.loc[treat_r][treat_c]:
-                                effcsze = round(
-                                    forest_data1[dataselectors[0]][
-                                        (forest_data1.Treatment == treat_c)
-                                        & (forest_data1.Reference == treat_r)
-                                    ].values[0],
-                                    2,
-                                )
-                                ci_lower = round(
-                                    forest_data1["CI_lower"][
-                                        (forest_data1.Treatment == treat_c)
-                                        & (forest_data1.Reference == treat_r)
-                                    ].values[0],
-                                    2,
-                                )
-                                ci_upper = round(
-                                    forest_data1["CI_upper"][
-                                        (forest_data1.Treatment == treat_c)
-                                        & (forest_data1.Reference == treat_r)
-                                    ].values[0],
-                                    2,
-                                )
-                                leaguetable.loc[treat_r][treat_c] = (
-                                    f"{effcsze}\n{ci_lower, ci_upper}"
-                                )
-                            else:
-                                pass
-
-                            effcsze2 = round(
-                                forest_data_out2[dataselectors[2]][
-                                    (forest_data_out2.Treatment == treat_r)
-                                    & (forest_data_out2.Reference == treat_c)
-                                ].values[0],
-                                2,
-                            )
-                            ci_lower2 = round(
-                                forest_data_out2["CI_lower"][
-                                    (forest_data_out2.Treatment == treat_r)
-                                    & (forest_data_out2.Reference == treat_c)
-                                ].values[0],
-                                2,
-                            )
-                            ci_upper2 = round(
-                                forest_data_out2["CI_upper"][
-                                    (forest_data_out2.Treatment == treat_r)
-                                    & (forest_data_out2.Reference == treat_c)
-                                ].values[0],
-                                2,
-                            )
-
-                            if leaguetable_bool.loc[treat_r][treat_c]:
-                                leaguetable.loc[treat_r][treat_c] = (
-                                    f"{effcsze2}\n{ci_lower2, ci_upper2}"
-                                )
-                                if toggle_cinema:
-                                    robs_slct.loc[treat_r][treat_c] = comprs_conf_ut[
-                                        "Confidence"
-                                    ][
-                                        (comprs_conf_ut[0] == treat_c)
-                                        & (comprs_conf_ut[1] == treat_r)
-                                        | (comprs_conf_ut[0] == treat_r)
-                                        & (comprs_conf_ut[1] == treat_c)
-                                    ].values[0]
-                                else:
-                                    robs_slct.loc[treat_r][treat_c] = (
-                                        robs_slct[treat_r][treat_c]
-                                        if not np.isnan(robs_slct[treat_r][treat_c])
-                                        else robs_slct[treat_c][treat_r]
-                                    )
-
-                            else:
-                                if toggle_cinema:
-                                    robs_slct.loc[treat_r][treat_c] = comprs_conf_lt[
-                                        "Confidence"
-                                    ][
-                                        (comprs_conf_lt[0] == treat_c)
-                                        & (comprs_conf_lt[1] == treat_r)
-                                        | (comprs_conf_lt[0] == treat_r)
-                                        & (comprs_conf_lt[1] == treat_c)
-                                    ].values[0]
-                                else:
-                                    robs_slct.loc[treat_r][treat_c] = (
-                                        robs_slct[treat_r][treat_c]
-                                        if not np.isnan(robs_slct[treat_r][treat_c])
-                                        else robs_slct[treat_c][treat_r]
-                                    )
-
-                leaguetable.replace(0, np.nan)  # inplace
-
-                tril_order = pd.DataFrame(
-                    np.tril(np.ones(leaguetable.shape)),
-                    columns=leaguetable.columns,
-                    index=leaguetable.columns,
-                )
-                tril_order = tril_order.loc[slctd_trmnts, slctd_trmnts]
-                filter = np.tril(tril_order == 0)
-                filter += filter.T  # inverting of rows and columns common in meta-analysis visualissation
-
-                robs = robs.loc[slctd_trmnts, slctd_trmnts]
-                robs_values = robs.values
-                # robs_values[filter] = robs_values.T[filter]
-                robs = pd.DataFrame(
-                    robs_values, columns=robs.columns, index=robs.columns
-                )
-
-                treatments = slctd_trmnts
-            # else: Not enough selected treatments in league table - skip filtering, use default table
+    # Filter according to the network graph selection (interventions, or the two ends of selected comparisons).
+    # The selected interventions keep the order of the full table, so every cell stays in its triangle
+    # (outcome 1 below the diagonal, outcome 2 above) and keeps its colour (risk of bias or CINeMA rating,
+    # both looked up by the row and column intervention). It used to rebuild the cells in the order of the
+    # clicks, which no longer worked (e.g. with CINeMA ratings).
+    selected = {nd["id"] for nd in (store_node or []) if isinstance(nd, dict) and "id" in nd}
+    for ed in store_edge or []:
+        if isinstance(ed, dict):
+            selected |= {ed.get("source"), ed.get("target")}
+    slctd_trmnts = [t for t in leaguetable.index if t in selected]
+    if len(slctd_trmnts) >= 2:
+        leaguetable = leaguetable.loc[slctd_trmnts, slctd_trmnts]
+        robs = robs.reindex(index=slctd_trmnts, columns=slctd_trmnts)
+        treatments = slctd_trmnts
+    robs_slct = robs
 
     #####   Add style colouring and legend
     N_BINS = 3 if not toggle_cinema else 4

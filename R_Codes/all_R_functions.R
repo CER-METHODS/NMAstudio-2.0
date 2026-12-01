@@ -1034,3 +1034,28 @@ get_pairwise_data_contrast_new <- function(dat, num_outcome=1){
 
     return(final_dat1)
 }
+#--------------------------------------- Rankograms (Results, Ranking) ---------------------------------------#
+# Probability of each rank for every intervention (netmeta::rankogram, resampling), outcome i (0-based), with
+# the same data handling as run_NetMeta_new. small_values: "desirable" (small effects are good, e.g. a harmful
+# outcome) or "undesirable". Long table: treatment, rank, probability, sucra.
+run_rankogram <- function(dat, i, small_values = "undesirable", nsim = 1000){
+  sm <- dat[[paste0("effect_size", i+1)]][1]
+  TE_col <- paste0("TE", i+1)
+  seTE_col <- paste0("seTE", i+1)
+  dat <- dat %>%
+    filter_at(vars(!!as.name(TE_col), !!as.name(seTE_col)), all_vars(!is.na(.))) %>%
+    filter(!!as.name(seTE_col) != 0)
+  tabnarms <- table(dat$studlab)
+  sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
+  if (sum(sel.narms) >= 1){dat <- dat %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
+  nma <- netmeta(dat[[TE_col]], dat[[seTE_col]], dat$treat1, dat$treat2, dat$studlab,
+                 sm = sm, common = FALSE, random = TRUE)
+  set.seed(2026)  # the same probabilities each time
+  rg <- rankogram(nma, nsim = nsim, common = FALSE, random = TRUE, small.values = small_values)
+  m <- rg$ranking.matrix.random
+  out <- data.frame(treatment = rep(rownames(m), ncol(m)),
+                    rank = rep(seq_len(ncol(m)), each = nrow(m)),
+                    probability = as.vector(m))
+  out$sucra <- as.numeric(rg$ranking.random[out$treatment])
+  out
+}

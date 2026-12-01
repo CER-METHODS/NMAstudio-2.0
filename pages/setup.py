@@ -487,11 +487,24 @@ layout = html.Div(
                 html.Div(
                     [
                         html.Div(id="setup_treatment_preview", className="setup-treatments"),
-                        html.Button(
-                            "Submit and setup analysis",
-                            id="upload_modal_data2",
-                            disabled=True,
-                            className="ui-button ui-button-accent setup-run-button",
+                        html.Div(
+                            [
+                                html.Button(
+                                    "Submit and setup analysis",
+                                    id="upload_modal_data2",
+                                    disabled=True,
+                                    className="ui-button ui-button-accent setup-run-button",
+                                ),
+                                html.Span("or", className="setup-run-or"),
+                                # results of an analysis run outside NMAstudio (pages/import_results.py)
+                                html.Button(
+                                    "Import existing results",
+                                    id="import_results_button",
+                                    disabled=True,
+                                    className="ui-button ui-button-secondary setup-run-button",
+                                ),
+                            ],
+                            className="setup-run-choices",
                         ),
                     ],
                     className="setup-run",
@@ -561,6 +574,7 @@ def display_confirm(value):
     STORAGEOUTPUT
     + [
         Output("treatment_fullnames_SKT", "data", allow_duplicate=True),
+        Output("graph_settings_STORAGE", "data", allow_duplicate=True),  # network graph options (app.py)
         Output("reset_done_RUN", "data"),
     ],
     [Input("confirm-reset", "submit_n_clicks")],
@@ -570,21 +584,28 @@ def display_confirm(value):
 def empty_stt(_nclicks, storagium):
     # Guard: only proceed if user actually clicked (not on initial page load)
     if not _nclicks or _nclicks == 0:
-        return [dash.no_update] * (len(STORAGEOUTPUT) + 2)
+        return [dash.no_update] * (len(STORAGEOUTPUT) + 3)
     res = __load_project(storagium, EMPTY_STORAGE)
     idx = __get_state_of("results_ready_STORAGE")
     print(f"[DEBUG] empty_stt (reset): results_ready at index {idx} = {res[idx]}")
-    # Also clear SKT storage; the reset signal reloads the page (see clientside callback below)
-    return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], time.time()]
+    # Also clear SKT storage and the network graph options; the reset signal reloads the page (see clientside
+    # callback below, which also forgets the dragged node positions)
+    return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], {}, time.time()]
 
 
 # After a reset, reload the setup page so the upload box and all selections are cleared too
 # (they are page components, not stored data). The short delay lets the cleared stores
-# be written to localStorage before the reload.
+# be written to localStorage before the reload. The dragged node positions of the network graphs
+# (assets/graph_memory.js) are forgotten too.
 dash.clientside_callback(
     """
     function(resetDone) {
         if (resetDone) {
+            try {
+                Object.keys(window.localStorage)
+                    .filter(function(k) { return k.indexOf('nma_graph_pos::') === 0; })
+                    .forEach(function(k) { window.localStorage.removeItem(k); });
+            } catch (e) {}
             setTimeout(function() { window.location.reload(); }, 400);
         }
         return window.dash_clientside.no_update;
@@ -868,6 +889,43 @@ def update_variable_selection(
     )
 
 
+@callback(
+    Output({"type": "variableselectors", "index": ALL}, "value", allow_duplicate=True),
+    Input({"type": "nameoutcomes", "index": ALL}, "value"),
+    State({"type": "variableselectors", "index": ALL}, "value"),
+    State({"type": "outcometype", "index": ALL}, "value"),
+    State("radio-format", "value"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("import_edit_RUN", "data"),
+    prevent_initial_call=True,
+)
+def guess_variables_from_names(names, values, outcometype, data_format, contents, filename, editing):
+    """An outcome name typed after its variables appeared: its empty variable fields are filled with the
+    columns named after it (e.g. rPASI90, nPASI90). Fields already chosen are never changed."""
+    from tools.functions_project_setup import guess_outcome_variables
+    from tools.utils import parse_contents
+    ids = [o["id"] for o in dash.callback_context.outputs_list]
+    if not ids or not contents or editing or not any(v in (None, "") for v in values):
+        raise PreventUpdate
+    columns = list(parse_contents(contents, filename).columns)
+    out, k_of, cache = [], {}, {}
+    for id_, v in zip(ids, values):
+        i = int(id_["index"])
+        k = k_of.get(i, 0)
+        k_of[i] = k + 1
+        if v not in (None, ""):
+            out.append(dash.no_update)
+            continue
+        if i not in cache:
+            name = names[i] if i < len(names) else None
+            otype = outcometype[i] if i < len(outcometype or []) else None
+            cache[i] = guess_outcome_variables(columns, data_format, otype, name, len(names) == 1) if name else []
+        g = cache[i][k] if k < len(cache[i]) else None
+        out.append(g if g is not None else dash.no_update)
+    return out
+
+
 # Step 8 opens once every outcome has a type and the league-table choice is made
 @callback(
     [
@@ -907,6 +965,16 @@ def _outcome_variable_groups(variables, outcometype, data_format):
     return groups
 
 
+def _overall_clash(columns, overall):
+    """Columns of an outcome that are already chosen as overall variables (study ID, intervention...)."""
+    used = {c for c in (overall or []) if c not in (None, "")}
+    out = []
+    for c in columns:
+        if c in used and c not in out:
+            out.append(c)
+    return out
+
+
 def _duplicates(columns):
     seen, dup = set(), []
     for c in columns:
@@ -921,20 +989,28 @@ def _duplicates(columns):
 @callback(
     Output({"type": "outcomedup", "index": ALL}, "children"),
     Input({"type": "variableselectors", "index": ALL}, "value"),
+    Input({"type": "dataselectors_1", "index": ALL}, "value"),
     State({"type": "outcometype", "index": ALL}, "value"),
     State("radio-format", "value"),
     State("number-outcomes", "value"),
 )
-def outcome_duplicate_message(variables, outcometype, data_format, number_outcomes):
-    """The same column for two variables of one outcome (e.g. events and participants): a message; the
-    outcome cannot be completed until it is fixed. The same column for different outcomes is fine."""
-    n = int(number_outcomes or 0)
+def outcome_duplicate_message(variables, overall, outcometype, data_format, number_outcomes):
+    """The same column for two variables of one outcome (e.g. events and participants), or a column already
+    chosen in the overall variables (e.g. the study ID): a message; the outcome cannot be completed until it is
+    fixed. The same column for different outcomes is fine."""
     groups = _outcome_variable_groups(variables, outcometype, data_format)
     out = []
     for i in range(len(dash.callback_context.outputs_list)):
         dup = _duplicates(groups[i]) if i < len(groups) else []
-        out.append(__note(f"The column \"{', '.join(dup)}\" is selected for two different variables of this "
-                          "outcome. Choose a different column for each variable to continue.") if dup else None)
+        clash = _overall_clash(groups[i], overall) if i < len(groups) else []
+        msgs = []
+        if dup:
+            msgs.append(f"The column \"{', '.join(dup)}\" is selected for two different variables of this "
+                        "outcome. Choose a different column for each variable to continue.")
+        if clash:
+            msgs.append(f"The column \"{', '.join(clash)}\" is already selected in the overall variables "
+                        "(step \u201cSelect overall variables\u201d). Choose a different column to continue.")
+        out.append(__note(" ".join(msgs)) if msgs else None)
     return out
 
 
@@ -944,13 +1020,16 @@ def outcome_duplicate_message(variables, outcometype, data_format, number_outcom
     Input({"type": "effectselectors", "index": ALL}, "value"),
     Input({"type": "directionselectors", "index": ALL}, "value"),
     Input({"type": "variableselectors", "index": ALL}, "value"),
+    Input({"type": "dataselectors_1", "index": ALL}, "value"),
     State({"type": "outcometype", "index": ALL}, "value"),
     State("radio-format", "value"),
 )
 def next_outcome(
-    number_outcomes, effect, direction, variables, outcometype, data_format
+    number_outcomes, effect, direction, variables, overall, outcometype, data_format
 ):
-    groups_dup = [_duplicates(g) for g in _outcome_variable_groups(variables, outcometype, data_format)]
+    # a column twice in one outcome, or already an overall variable: the outcome is not complete
+    groups_dup = [_duplicates(g) + _overall_clash(g, overall)
+                  for g in _outcome_variable_groups(variables, outcometype, data_format)]
     # one value per "Next" button on the page: right after the number of outcomes changes, the page
     # still has the buttons of the previous number
     n_out = len(dash.callback_context.outputs_list)
@@ -1197,15 +1276,17 @@ def update_effect_modifier_options(
     Input({"type": "variableselectors", "index": ALL}, "value"),
     Input({"type": "effectselectors", "index": ALL}, "value"),
     Input({"type": "directionselectors", "index": ALL}, "value"),
+    Input({"type": "dataselectors_1", "index": ALL}, "value"),
     State({"type": "outcometype", "index": ALL}, "value"),
     State("radio-format", "value"),
 )
-def show_effect_modifier_section(variableselectors, effectselectors, directionselectors, outcometype, data_format):
+def show_effect_modifier_section(variableselectors, effectselectors, directionselectors, overall, outcometype,
+                                 data_format):
     def complete(values):
         return len(values) > 0 and all(v not in (None, "") for v in values)
 
     groups = _outcome_variable_groups(variableselectors, outcometype, data_format)
-    no_dup = not any(_duplicates(g) for g in groups)
+    no_dup = not any(_duplicates(g) or _overall_clash(g, overall) for g in groups)
     # inverse variance: the numbers of participants (3rd and 4th columns) are optional
     required = [v for g in groups for v in (g[:2] if data_format == "iv" else g)] if groups else variableselectors
     if complete(required) and complete(effectselectors) and complete(directionselectors) and no_dup:
@@ -1220,6 +1301,7 @@ def show_effect_modifier_section(variableselectors, effectselectors, directionse
 
 @callback(
     Output("upload_modal_data2", "disabled"),
+    Output("import_results_button", "disabled"),
     Output("run_button", "style"),
     Output("arrow_step4", "style"),
     Input("effect_modifier_checkbox", "value"),
@@ -1229,11 +1311,13 @@ def enable_run_analysis_button(effect_mod, no_effect_mod):
     if effect_mod or no_effect_mod:
         return (
             False,
+            False,
             {"display": "grid", "justifyContent": "center"},
             {"display": "grid", "justifyContent": "center"},
         )
     else:
         return (
+            True,
             True,
             {"display": "none", "justifyContent": "center"},
             {"display": "none", "justifyContent": "center"},
@@ -1389,6 +1473,7 @@ def __treatment_names_display(treatment_options):
     ],
     [
         Input("upload_modal_data2", "n_clicks"),
+        Input("import_results_button", "n_clicks"),
     ],
     [
         State("radio-format", "value"),
@@ -1413,6 +1498,7 @@ def __treatment_names_display(treatment_options):
 )
 def data_trans(
     upload,
+    import_results,
     search_value_format,
     overall_variables,
     number_outcomes,
@@ -1431,12 +1517,17 @@ def data_trans(
     robselectors=None,
     league_outcomes=None,
 ):
+    # "Submit and setup analysis" -> /setup-analysis; "Import existing results" -> /import-results (the same import)
+    to_results = dash.ctx.triggered_id == "import_results_button"
+    upload = import_results if to_results else upload
     # Guard: Check if this is a genuine button click (not from persisted session state)
     if not upload or upload == 0:
         return [dash.no_update] * 13
 
     # Guard: Check if file has been uploaded
     if contents is None:
+        return [dash.no_update] * 13
+    if not number_outcomes:  # (the import is not complete)
         return [dash.no_update] * 13
 
     try:
@@ -1489,6 +1580,7 @@ def data_trans(
             raw_data_STORAGE,
             False,  # results_ready - not set here anymore
             robselectors=robselectors,
+            button_id="upload_modal_data2",
         )
         # Prepare outcome names storage
         # outcome_names_input is a list of outcome names from the input fields
@@ -1503,7 +1595,10 @@ def data_trans(
                 pass
 
         if outcome_names_input and len(outcome_names_input) > 0:
-            # Filter out empty names and replace with defaults
+            # Filter out empty names and replace with defaults; only the outcomes chosen (fields left over from
+            # a previous choice of more outcomes are ignored)
+            if number_outcomes_int > 0:
+                outcome_names_input = list(outcome_names_input)[:number_outcomes_int]
             outcome_names_list = []
             for i, name in enumerate(outcome_names_input):
                 if name and name.strip():
@@ -1540,7 +1635,7 @@ def data_trans(
             result[2],
             result[4],
             result[5],
-            "/setup-analysis" if converted else dash.no_update,
+            ("/import-results" if to_results else "/setup-analysis") if converted else dash.no_update,
             league_outcomes or [],
             effect_modifiers_data,
             outcome_names_list,

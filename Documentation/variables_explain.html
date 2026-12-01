@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NMAstudio – the demonstration dataset</title>
+<!-- Source of Documentation/variables_explain.pdf (home page: "See an explanation of the included variables").
+     To make the PDF again:
+     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer \
+        --print-to-pdf=Documentation/variables_explain.pdf Documentation/variables_explain.html -->
+<style>
+  @page { size: A4; margin: 13mm 15mm 12mm 15mm; }
+  :root { --ink: #1d2b3a; --muted: #5b6b7b; --teal: #1f8a8a; --teal-dark: #136f6f; --teal-soft: #e6f4f3;
+          --accent: #f2836b; --accent-soft: #fdeee9; --line: #d5e2e1; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); font-size: 9.2pt; line-height: 1.4; }
+  header { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 3px solid var(--teal);
+           margin-bottom: 12px; }
+  header img { height: 46px; }
+  h1 { margin: 0; font-size: 17pt; letter-spacing: -0.01em; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 9.5pt; }
+  h2 { font-size: 11.5pt; margin: 13px 0 5px; color: var(--teal-dark); }
+  p { margin: 0 0 6px; }
+  .facts { display: flex; gap: 8px; margin: 10px 0 4px; }
+  .fact { flex: 1; background: var(--teal-soft); border-radius: 8px; padding: 5px 10px; }
+  .fact b { display: block; font-size: 13pt; color: var(--teal-dark); }
+  .fact span { color: var(--muted); font-size: 8.6pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4px 0 2px; }
+  th { text-align: left; font-size: 8.4pt; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+       border-bottom: 1.5px solid var(--teal); padding: 4px 6px; }
+  td { border-bottom: 1px solid var(--line); padding: 3px 6px; vertical-align: top; }
+  td.var { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.8pt; font-weight: 600; white-space: nowrap;
+           color: var(--teal-dark); width: 19%; }
+  td.use { width: 25%; color: var(--muted); font-size: 8.8pt; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: 7.6pt; font-weight: 700;
+         letter-spacing: 0.03em; text-transform: uppercase; vertical-align: 1px; margin-left: 4px; }
+  .req { background: var(--accent-soft); color: #b5432c; }
+  .opt { background: #eef2f6; color: var(--muted); }
+  .note { background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 6px; padding: 7px 10px;
+          margin: 8px 0; }
+  .cols { display: flex; gap: 14px; }
+  .cols > div { flex: 1; }
+  .abbr td { padding: 2px 6px; font-size: 8.8pt; }
+  .abbr td:nth-child(odd) { font-family: "SF Mono", Menlo, Consolas, monospace; font-weight: 600; color: var(--teal-dark);
+                            width: 16%; }
+  ol { margin: 4px 0 6px; padding-left: 18px; }
+  li { margin-bottom: 3px; }
+  code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.8pt; background: #f1f5f8; padding: 0 3px;
+         border-radius: 3px; }
+  a { color: var(--teal-dark); }
+  h2 { break-after: avoid; }
+  table, .cols, .note, ol, .keep { break-inside: avoid; }
+  footer { margin-top: 8px; color: var(--muted); font-size: 8pt; border-top: 1px solid var(--line); padding-top: 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <img src="../assets/logos/NMAstudio_bold.png" alt="NMAstudio">
+  <div>
+    <h1>The demonstration dataset and its variables</h1>
+    <p class="sub">File <code>psoriasis_long_complete.csv</code> (home page: “Download a demonstration dataset”)</p>
+  </div>
+</header>
+
+<p>The dataset comes from the Cochrane review <i>Systemic pharmacological treatments for chronic plaque psoriasis:
+a network meta-analysis</i> (protocol and review:
+<a href="https://www.cochranelibrary.com/cdsr/doi/10.1002/14651858.CD011535/full">doi.org/10.1002/14651858.CD011535</a>).
+It is in <b>long format</b>: one row per <b>arm</b> of each study (a study with three arms has three rows).</p>
+
+<div class="facts">
+  <div class="fact"><b>104</b><span>randomised trials</span></div>
+  <div class="fact"><b>223</b><span>rows (study arms)</span></div>
+  <div class="fact"><b>20</b><span>interventions, incl. placebo</span></div>
+  <div class="fact"><b>15</b><span>three-arm trials</span></div>
+  <div class="fact"><b>4</b><span>outcomes</span></div>
+</div>
+
+<h2>Study and intervention variables</h2>
+<table>
+  <tr><th>Column</th><th>What it contains</th><th>In Setup</th></tr>
+  <tr><td class="var">name</td><td>Study name (first author / trial name and year, e.g. <code>ACCEPT_2010</code>); the same
+      for all arms of a study.</td><td class="use">Study ID <span class="tag req">required</span></td></tr>
+  <tr><td class="var">unique_id</td><td>A number for each study (1, 2, …): an alternative study ID.</td>
+      <td class="use">Study ID, or not used</td></tr>
+  <tr><td class="var">treat</td><td>The intervention of the arm (abbreviations below).</td>
+      <td class="use">Intervention <span class="tag req">required</span></td></tr>
+  <tr><td class="var">treat_class</td><td>The class of the intervention (abbreviations below): used to colour the network
+      graph by class.</td><td class="use">Intervention class <span class="tag opt">optional</span></td></tr>
+  <tr><td class="var">year</td><td>Publication year of the study (1963–2021): used by the year slider of the Results
+      page.</td><td class="use">Publication year <span class="tag opt">optional</span></td></tr>
+  <tr><td class="var">bias</td><td>Overall risk of bias of the study: <code>L</code> low, <code>M</code> moderate (some
+      concerns), <code>H</code> high. Used to colour the network graph and the league tables.</td>
+      <td class="use">Risk of bias of each outcome <span class="tag opt">optional</span></td></tr>
+</table>
+
+<h2>Outcomes</h2>
+<p>Each outcome has its own columns. For a binary outcome NMAstudio needs the number of events and the number of
+participants in each arm; for a continuous outcome the mean, the standard deviation and the number of participants.</p>
+<table>
+  <tr><th>Column</th><th>What it contains</th><th>In Setup</th></tr>
+  <tr><td class="var">rPASI90<br>nPASI90</td><td><b>PASI90</b> (efficacy): number of participants reaching a 90%
+      improvement of the Psoriasis Area and Severity Index, and number of participants in the arm. More is better.</td>
+      <td class="use">Binary outcome: no. of events, no. of participants; direction <i>beneficial</i></td></tr>
+  <tr><td class="var">rSAE<br>nSAE</td><td><b>SAE</b> (safety): number of participants with at least one serious adverse
+      event, and number of participants. Fewer is better.</td>
+      <td class="use">Binary outcome; direction <i>harmful</i></td></tr>
+  <tr><td class="var">rAE<br>nAE</td><td><b>AE</b> (safety): number of participants with at least one adverse event, and
+      number of participants. Fewer is better.</td><td class="use">Binary outcome; direction <i>harmful</i></td></tr>
+  <tr><td class="var">dlqi<br>sddlqi<br>ndlqi</td><td><b>DLQI</b> (quality of life, Dermatology Life Quality Index):
+      mean, standard deviation and number of participants. The standard deviation is missing for about half of the
+      arms, so this outcome is best left out when trying NMAstudio.</td>
+      <td class="use">Continuous outcome: mean, SD, no. of participants</td></tr>
+</table>
+<div class="note">The psoriasis demo project of NMAstudio (Setup: “Load Psoriasis demo project”) uses <b>PASI90</b> and
+<b>SAE</b>, with the risk ratio (RR) as effect measure.</div>
+
+<div class="keep">
+<h2>Potential effect modifiers <span class="tag opt">optional</span></h2>
+<p>Study characteristics (the same value in all arms of a study) used to check transitivity: box plots and scatter
+plots across comparisons (Results: “Data &amp; Transitivity”) and the NMA-KIT tables. Some studies do not report
+them (empty cells).</p>
+<table>
+  <tr><th>Column</th><th>What it contains</th><th>Missing</th></tr>
+  <tr><td class="var">age</td><td>Mean age of the participants (years).</td><td class="use">10 rows</td></tr>
+  <tr><td class="var">male</td><td>Number of male participants in the study.</td><td class="use">6 rows</td></tr>
+  <tr><td class="var">weight</td><td>Mean body weight (kg).</td><td class="use">64 rows</td></tr>
+  <tr><td class="var">pasi_score</td><td>Mean PASI score at baseline (severity of psoriasis before treatment).</td>
+      <td class="use">18 rows</td></tr>
+</table>
+</div>
+
+<h2>Abbreviations</h2>
+<div class="cols">
+  <div>
+    <p><b>Interventions</b> (<code>treat</code>)</p>
+    <table class="abbr">
+      <tr><td>ADA</td><td>Adalimumab</td><td>IFX</td><td>Infliximab</td></tr>
+      <tr><td>APRE</td><td>Apremilast</td><td>IXE</td><td>Ixekizumab</td></tr>
+      <tr><td>BIME</td><td>Bimekizumab</td><td>MTX</td><td>Methotrexate</td></tr>
+      <tr><td>BRODA</td><td>Brodalumab</td><td>NETA</td><td>Netakimab</td></tr>
+      <tr><td>CERTO</td><td>Certolizumab</td><td>PBO</td><td>Placebo</td></tr>
+      <tr><td>CICLO</td><td>Ciclosporin</td><td>RISAN</td><td>Risankizumab</td></tr>
+      <tr><td>DEUCRAVA</td><td>Deucravacitinib</td><td>SECU</td><td>Secukinumab</td></tr>
+      <tr><td>ETA</td><td>Etanercept</td><td>SONELO</td><td>Sonelokimab</td></tr>
+      <tr><td>FUM</td><td>Fumaric acid esters</td><td>TILDRA</td><td>Tildrakizumab</td></tr>
+      <tr><td>GUSEL</td><td>Guselkumab</td><td>USK</td><td>Ustekinumab</td></tr>
+    </table>
+  </div>
+  <div style="flex: 0.75">
+    <p><b>Classes</b> (<code>treat_class</code>)</p>
+    <table class="abbr">
+      <tr><td>ATA</td><td>Anti-TNF alpha</td></tr>
+      <tr><td>AIL17</td><td>Anti-IL17</td></tr>
+      <tr><td>AIL23</td><td>Anti-IL23</td></tr>
+      <tr><td>AIL1223</td><td>Anti-IL12/23</td></tr>
+      <tr><td>SM</td><td>Small molecules</td></tr>
+      <tr><td>CSA</td><td>Conventional systemic agents</td></tr>
+      <tr><td>PBO</td><td>Placebo</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2>Trying it in NMAstudio</h2>
+<ol>
+  <li><b>Setup</b>: upload <code>psoriasis_long_complete.csv</code> and choose the <b>long</b> format.</li>
+  <li><b>Overall variables</b>: Study ID <code>name</code>, Intervention <code>treat</code>; optionally Intervention class
+      <code>treat_class</code> and Publication year <code>year</code>. (NMAstudio suggests these columns from their
+      names; check them.)</li>
+  <li><b>Outcomes</b>: e.g. 2 outcomes, both binary: <b>PASI90</b> (<code>rPASI90</code>, <code>nPASI90</code>, RR,
+      beneficial) and <b>SAE</b> (<code>rSAE</code>, <code>nSAE</code>, RR, harmful); risk of bias <code>bias</code>.</li>
+  <li><b>Effect modifiers</b>: e.g. <code>age</code>, <code>weight</code>, <code>pasi_score</code>, or “Skip”.</li>
+  <li>Then either <b>Submit and setup analysis</b> (NMAstudio runs the analysis) <b>or Import existing results</b> (results
+      of an analysis run elsewhere: example results of this dataset are on that page).</li>
+</ol>
+
+<h2>Your own data</h2>
+<p>Your dataset can have any column names: in Setup you choose which column is each variable. It can be in one of
+three formats:</p>
+<table>
+  <tr><th>Format</th><th>One row per</th><th>Columns for each outcome</th></tr>
+  <tr><td><b>Long</b> (as this dataset)</td><td>arm of a study</td><td>binary: events, participants;
+      continuous: mean, SD, participants</td></tr>
+  <tr><td><b>Contrast</b></td><td>comparison of two arms (intervention 1 vs 2)</td><td>the same, for each of the two
+      arms</td></tr>
+  <tr><td><b>Inverse variance</b></td><td>comparison of two arms</td><td>treatment effect (e.g. log RR, log HR, MD) and
+      its standard error; participants optional</td></tr>
+</table>
+<p>In every format: a study ID and the intervention(s) are required; class, year, risk of bias and effect modifiers
+are optional. A study with more than two arms needs all its arms (long format) or all its comparisons (contrast and
+inverse variance formats).</p>
+
+<footer>NMAstudio 2.1 &amp; NMA-KIT 1.1 · the demonstration dataset and its variables</footer>
+</body>
+</html>

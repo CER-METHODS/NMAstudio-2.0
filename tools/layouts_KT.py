@@ -559,7 +559,7 @@ def skt_nonexpert():
                                                                                             className='sub-button kt-ranking-button'),
                                                                                 html.Button('Click to see the ranking for two outcomes', id='ranking_button2',
                                                                                             className='sub-button kt-ranking-button'),
-                                                                            ], className='kt-ranking-buttons'),
+                                                                            ], id='kt_ranking_buttons', className='kt-ranking-buttons'),
                                                                             # html.Button('Upload CINeMA files', id='cinema_button',className='sub-button',
                                                                             #                                 style={'color': 'rgb(118 135 123)',
                                                                             #                                     'background-color':'#dedecf',
@@ -1099,4 +1099,5 @@ model_skt_stand2 = dbc.Modal(
                 html.Span('', className='skt_span_info', id = 'mean_modif'),
                 ],className='skt_info_body'),
             dbc.ModalFooter(dbc.Button( "Close", id="close_compare", className="ms-auto", n_clicks=0), className='skt_info_close'),
-    ],id="skt_modal_copareinfo", is_open=False, scrollable=True,contentClassName="forest_content", modal_class_name="nma-modal kt-window")
+    ],id="skt_modal_copareinfo", is_open=False, scrollable=True, size="lg",  # (it was the narrow default)
+    contentClassName="forest_content", modal_class_name="nma-modal kt-window kt-compare-info")

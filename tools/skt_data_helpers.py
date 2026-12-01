@@ -859,7 +859,7 @@ def Generate_advanced_detailColumnDefs(effect_size):
 
         {"field": "Graph", "cellRenderer": "DCC_GraphClickData", "headerName": "Forest plot",
          "headerComponent": "HeaderWithIcon", "width": 300, "resizable": True,
-         "headerComponentParams": {"infoKey": "Graph"},  # "i" in the column title (how to read / drag the plots)
+         "headerComponentParams": {"infoKey": "Graph", "infoLeft": True},  # "i" in the column title (how to read / drag the plots)
          'cellStyle': {'border-left': 'solid 0.8px', ''
          'border-right': 'solid 0.8px', 
         #  'background-color': 'white'

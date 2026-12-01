@@ -12,6 +12,8 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
     consistency_data["p-value"] = consistency_data["p-value"].round(3)
     return html.Div(
         [
+            # uploaded results without consistency p-values (pages/results.py consistency_upload_note)
+            html.Div(id="consistency_upload_note"),
             html.Div(
                 [
                     html.Br(),

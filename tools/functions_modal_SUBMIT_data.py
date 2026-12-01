@@ -619,9 +619,12 @@ def __data_trans(
     raw_data_STORAGE,
     results_ready_STORAGE,
     robselectors=None,
+    button_id=None,  # (given when another button does the same import, e.g. "Import existing results")
 ):
     ctx = dash.callback_context
-    if not ctx.triggered:
+    if button_id is not None:
+        pass
+    elif not ctx.triggered:
         button_id = "No clicks yet"
     else:
         button_id = ctx.triggered[0]["prop_id"].split(".")[0]

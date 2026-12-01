@@ -566,6 +566,88 @@ def _preset_value(preset, key, i, allowed=None):
     return v if allowed is None or v in allowed else None
 
 
+# ---------- column names guessed on a fresh import (the user can change every choice) ----------
+def _key(c):
+    return "".join(ch for ch in str(c).lower() if ch.isalnum())
+
+
+def _guess(columns, candidates, taken=()):
+    """The first column whose name (ignoring case, spaces, "_", "-", ".") is one of the candidates, not taken."""
+    keys = {}
+    for c in columns:
+        keys.setdefault(_key(c), c)
+    for cand in candidates:
+        c = keys.get(_key(cand))
+        if c is not None and c not in taken:
+            return c
+    return None
+
+
+_OVERALL_NAMES = {
+    "study ID": ["studlab", "study_id", "studyid", "study", "trial", "trial_id", "name", "studyname", "author"],
+    "studlab": ["studlab", "study_id", "studyid", "study", "trial", "trial_id", "name", "studyname", "author"],
+    "study name (optional)": [],
+    "treat": ["treat", "treatment", "intervention", "trt", "arm", "drug"],
+    "treat 1": ["treat1", "treatment1", "intervention1", "trt1", "t1", "treat_a", "treatment_a"],
+    "treat 2": ["treat2", "treatment2", "intervention2", "trt2", "t2", "treat_b", "treatment_b"],
+    "class (optional)": ["treat_class", "class", "treatment_class", "drug_class", "intervention_class"],
+    "class 1 (optional)": ["treat_class1", "class1", "treatment_class1"],
+    "class 2 (optional)": ["treat_class2", "class2", "treatment_class2"],
+    "year (optional)": ["year", "pub_year", "publication_year", "pubyear"],
+}
+
+
+def guess_overall(columns, fields):
+    """Columns guessed for the overall variables (in the order of fields); each column used once."""
+    out, taken = [], set()
+    for f in fields:
+        c = _guess(columns, _OVERALL_NAMES.get(f, []), taken)
+        if c is not None:
+            taken.add(c)
+        out.append(c)
+    return out
+
+
+def _outcome_candidates(kind, o, arm=""):
+    """Usual column names of one outcome variable; o: the outcome name typed in Setup ("" = no name)."""
+    a = arm
+    pats = {
+        "events": ["r{a}{o}", "r{o}{a}", "{o}r{a}", "event{a}{o}", "events{a}{o}", "{o}event{a}", "{o}events{a}",
+                   "e{a}{o}", "event{o}{a}", "events{o}{a}"],
+        "n": ["n{a}{o}", "n{o}{a}", "{o}n{a}", "total{a}{o}", "{o}total{a}", "N{a}{o}"],
+        "mean": ["y{a}{o}", "y{o}{a}", "mean{a}{o}", "mean{o}{a}", "{o}mean{a}", "{o}{a}", "m{a}{o}"],
+        "sd": ["sd{a}{o}", "sd{o}{a}", "{o}sd{a}", "s{a}{o}"],
+        "te": ["te{o}", "{o}te", "logrr{o}", "logor{o}", "loghr{o}", "lnhr{o}", "md{o}", "smd{o}"],
+        "sete": ["sete{o}", "{o}sete", "se{o}", "{o}se"],
+    }[kind]
+    return [p.format(a=a, o=o) for p in pats]
+
+
+def guess_outcome_variables(columns, data_format, outcome_type, name, single):
+    """Columns guessed for the variables of one outcome (in the order of the fields), or None each.
+    single: only one outcome, so generic names (e.g. "r", "n") are also tried."""
+    o = str(name or "").strip()
+    if data_format == "long":
+        kinds = [("mean", ""), ("sd", ""), ("n", "")] if outcome_type == "continuous" else [("events", ""), ("n", "")]
+    elif data_format == "contrast":
+        kinds = ([("mean", "1"), ("sd", "1"), ("mean", "2"), ("sd", "2"), ("n", "1"), ("n", "2")]
+                 if outcome_type == "continuous" else [("events", "1"), ("n", "1"), ("events", "2"), ("n", "2")])
+    elif data_format == "iv":
+        kinds = [("te", ""), ("sete", ""), ("n", "1"), ("n", "2")]
+    else:
+        return []
+    out, taken = [], set()
+    for kind, arm in kinds:
+        cands = _outcome_candidates(kind, o, arm) if o else []
+        if single or not o:
+            cands += _outcome_candidates(kind, "", arm)
+        c = _guess(columns, cands, taken)
+        if c is not None:
+            taken.add(c)
+        out.append(c)
+    return out
+
+
 def __selectbox1_options(search_value_format, contents, filename, preset=None):
     if search_value_format is None:
         return (
@@ -613,6 +695,8 @@ def __selectbox1_options(search_value_format, contents, filename, preset=None):
         "class 1 (optional)": "Intervention 1 class (optional)",
         "class 2 (optional)": "Intervention 2 class (optional)",
     }
+    # a fresh import: the columns guessed from their names
+    guessed = guess_overall(columns, col_vars[0]) if preset is None else []
     col_vars = [[display_labels.get(c, c) for c in col_vars[0]]]
 
     # step title lives in pages/setup.py
@@ -627,7 +711,8 @@ def __selectbox1_options(search_value_format, contents, filename, preset=None):
                             "type": "dataselectors_1",
                             "index": f"dropdown-{var_name}",
                         },
-                        value=_preset_value(preset, "overall", j, columns),
+                        value=_preset_value(preset, "overall", j, columns) if preset is not None
+                        else (guessed[j] if j < len(guessed) else None),
                         options=options_var,
                         searchable=True,
                         placeholder="Select column...",
@@ -884,7 +969,16 @@ def __variable_selection(
     def same(i):
         return preset is not None and _preset_value(preset, "types", i) == outcometype[i]
 
+    guesses = {}
+
     def var_value(i, k):
+        if preset is None:  # a fresh import: the columns guessed from their names
+            if i not in guesses:
+                guesses[i] = guess_outcome_variables(columns, data_format, outcometype[i],
+                                                     (outcome_names or [None] * (i + 1))[i]
+                                                     if i < len(outcome_names or []) else None,
+                                                     number_outcomes == 1)
+            return guesses[i][k] if k < len(guesses[i]) else None
         if not same(i):
             return None
         try:

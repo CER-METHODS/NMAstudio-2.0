@@ -25,7 +25,8 @@ def __TapNodeData_fig(
     outcome_direction = False
 
     # Guard: Check if data exists and lists are not empty
-    if not data or not forest_data or not pw_forest_data:
+    # (the pairwise meta-analyses are optional: uploaded results may come without them)
+    if not data or not forest_data:
         # Return empty figure if no data
         fig = go.Figure()
         fig.update_layout(
@@ -36,7 +37,7 @@ def __TapNodeData_fig(
         return fig, style
 
     # Additional guard: check lists have elements
-    if len(forest_data) == 0 or len(pw_forest_data) == 0:
+    if len(forest_data) == 0:
         fig = go.Figure()
         fig.update_layout(
             paper_bgcolor="rgba(0,0,0,0)",
@@ -54,13 +55,15 @@ def __TapNodeData_fig(
             i = 0
 
         # Guard: Check if index is valid - must be within bounds
-        if i < 0 or i >= len(forest_data) or i >= len(pw_forest_data):
+        if i < 0 or i >= len(forest_data):
             i = 0
 
         # Try to parse the forest data, handle invalid JSON gracefully
         try:
             forest_data_df = pd.read_json(forest_data[i], orient="split")
-            pw_forest_data_df = pd.read_json(pw_forest_data[i], orient="split")
+            pw_forest_data_df = (pd.read_json(pw_forest_data[i], orient="split")
+                                 if pw_forest_data and i < len(pw_forest_data) and pw_forest_data[i]
+                                 else pd.DataFrame(columns=["treat1", "treat2", "tau2"]))
         except (ValueError, TypeError, KeyError) as e:
             print(f"[ERROR] Failed to parse forest data: {e}")
             fig = go.Figure()
@@ -91,9 +94,8 @@ def __TapNodeData_fig(
         df["key"] = df.apply(
             lambda x: tuple(sorted([x["Treatment"], x["Reference"]])), axis=1
         )
-        pw_forest_data["key"] = pw_forest_data.apply(
-            lambda x: tuple(sorted([x["treat1"], x["treat2"]])), axis=1
-        )
+        pw_forest_data["key"] = [tuple(sorted([a, b])) for a, b in
+                                 zip(pw_forest_data["treat1"], pw_forest_data["treat2"])]
 
         # Step 2: Drop duplicates in data2 since tau2 is same for each pair
         # Guard: Check if 'tau2' column exists in pw_forest_data

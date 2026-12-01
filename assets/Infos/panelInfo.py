@@ -65,6 +65,18 @@ def _upper(selected):
     return "Data", [__section("Network over time", year_info)]
 
 
+rankogram_info = html.Div([
+    html.P("A rankogram shows, for each intervention, the probability of being ranked first, second, and so on "
+           "for the outcome chosen in the box above (rank 1 = best, taking into account whether the outcome is "
+           "beneficial or harmful). The darker bar is the most likely rank."),
+    html.P("The probabilities come from resampling the network meta-analysis results (1000 samples, "
+           "netmeta::rankogram). SUCRA, shown above each plot, summarises them in one number between 0 and 1 "
+           "(1 = certain to be the best) and is close to the P-score. The plots are ordered by SUCRA."),
+    html.P("Click interventions in the network graph to show only those. Rank probabilities should be read with "
+           "the effect estimates and their uncertainty, not on their own."),
+])
+
+
 def _lower(selected):
     if selected == 1:
         return "Forest plots for direct estimates", [
@@ -76,6 +88,8 @@ def _lower(selected):
             __section("Risk of bias colouring", rob_info),
             __section("CINeMA rating colouring", cinema_info),
         ]
+    if selected == 3:
+        return "Rankograms", [__section("Rankograms", rankogram_info)]
     if selected == 4:
         return "Funnel plots", [
             __section("Comparison-adjusted funnel plot", funnel_info),

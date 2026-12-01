@@ -160,11 +160,30 @@ def _two_outcomes(league_storage, n):
     return None
 
 
-def build_r_script(df, num_outcomes, outcome_names, league_storage, title):
+def _uploaded_steps(source, n):
+    """Uploaded results ("Import existing results", pages/import_results.py): the steps NMAstudio ran itself, per
+    outcome: pairwise meta-analyses and funnel plots when asked for, and the consistency evaluation
+    (league_rank_new) for the outcomes whose p-values it computed."""
+    cons = source.get("consistency") or {}
+    out = {}
+    for i in range(n):
+        steps = [s for s in STEPS if (s[1] == "pairwise" and source.get("pairwise"))
+                 or (s[1] == "funnel" and source.get("funnel", source.get("pairwise")))]
+        if cons.get(str(i)) == "nmastudio":
+            steps.append(("league_rank_new", "consistency", "consistency evaluation: global test and side-splitting"))
+        if source.get("rankograms"):
+            steps.append(("run_rankogram", "rankogram", "rankogram: probability of each rank"))
+        out[i] = steps
+    return out
+
+
+def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None):
     src = _r_source()
     r_version, netmeta_v, meta_v = _versions()
     n = max(1, int(num_outcomes or 1))
-    both = _two_outcomes(league_storage, n)
+    uploaded = isinstance(source, dict) and source.get("results") == "uploaded"
+    both = None if uploaded else _two_outcomes(league_storage, n)
+    steps_by_outcome = _uploaded_steps(source, n) if uploaded else {i: STEPS for i in range(n)}
     today = datetime.date.today().isoformat()
 
     lines = [
@@ -176,6 +195,19 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title):
     lines.append(f"# Created: {today}")
     if r_version:
         lines.append(f"# {r_version}; netmeta {netmeta_v}; meta {meta_v}")
+    if uploaded:
+        lines += [
+            "#",
+            "# NOTE: the results of this project were obtained OUTSIDE NMAstudio and uploaded",
+            "# (Setup, \"Import existing results\"): the network meta-analysis, league tables"
+            + (" and ranking" if source.get("ranking") else "") + " come from the uploaded files,",
+            "# not from this code.",
+        ]
+        if not any(steps_by_outcome.values()):
+            lines += ["# NMAstudio did not run any analysis in R for this project.",
+                      "# =========================================================================================="]
+            return "\n".join(lines) + "\n"
+        lines += ["# The code below is what NMAstudio ran itself from your study data."]
     lines += [
         "#",
         "# To reproduce the results:",
@@ -197,7 +229,8 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title):
         "",
         "# ---------- NMAstudio functions (R_Codes/all_R_functions.R) ----------",
     ]
-    names = ["iswhole"] + [s[0] for s in STEPS] + (["league_both"] if both else [])
+    used = list(dict.fromkeys(x[0] for st in steps_by_outcome.values() for x in st))
+    names = ["iswhole"] + used + (["league_both"] if both else [])
     for name in names:
         code = _function_source(src, name) if name != "iswhole" else next(
             (ln for ln in src.splitlines() if ln.startswith("iswhole <- function")), None)
@@ -208,10 +241,19 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title):
     for i in range(n):
         label, sm = _outcome_label(i, outcome_names, df)
         lines += ["", f"# Outcome {i + 1}: {label}" + (f" ({sm}, random-effects model)" if sm else "")]
-        width = max(len(f"{short}_{i + 1}") for _, short, _ in STEPS)
-        for func, short, what in STEPS:
+        steps = steps_by_outcome.get(i) or []
+        if not steps:
+            lines.append("# (results uploaded; nothing run by NMAstudio)")
+            continue
+        width = max(len(f"{short}_{i + 1}") for _, short, _ in steps)
+        for func, short, what in steps:
             var = f"{short}_{i + 1}".ljust(width)
-            lines.append(f"{var} <- {func}(dat, i = {i})  # {what}")
+            extra = ""
+            if func == "run_rankogram":  # larger effects are better unless the outcome is harmful
+                col = f"outcome{i + 1}_direction"
+                harmful = col in df.columns and df[col].notna().any() and str(df[col].dropna().iloc[0]) == "harmful"
+                extra = f', small_values = "{"desirable" if harmful else "undesirable"}"'
+            lines.append(f"{var} <- {func}(dat, i = {i}{extra})  # {what}")
     if both:
         a, b = both
         la, _ = _outcome_label(a, outcome_names, df)
@@ -235,9 +277,10 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title):
     State("outcome_names_STORAGE", "data"),
     State("league_table_data_STORAGE", "data"),
     State("project_title_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
     prevent_initial_call=True,
 )
-def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_names, league, title):
+def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_names, league, title, source=None):
     if ctx.triggered_id == "r-code-close":
         return False, no_update, no_update
     if not n_open:
@@ -246,9 +289,15 @@ def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_n
         return True, "", "Run the analysis first (Setup page): the R code of your analysis appears here."
     try:
         df = _analysis_data(net_data)
-        code = build_r_script(df, num_outcomes, outcome_names, league, title)
+        code = build_r_script(df, num_outcomes, outcome_names, league, title, source)
     except Exception as e:  # never leave the window empty
         return True, "", f"The R code could not be put together: {e}"
+    if isinstance(source, dict) and source.get("results") == "uploaded":
+        intro = ("The results of this project were obtained outside NMAstudio and uploaded, so there is no R "
+                 "code of NMAstudio for them. "
+                 + ("Below is the R code of the parts NMAstudio computed from your study data."
+                    if "<- " in code.split("analyses run for this project")[-1] else ""))
+        return True, code, intro
     intro = ("This is the exact R code that NMAstudio ran for your project: the NMAstudio functions, "
              "which call the R packages netmeta and meta, and the calls made for each outcome. "
              "To rerun it in R, download the R script and the analysis data and keep them in the same folder.")

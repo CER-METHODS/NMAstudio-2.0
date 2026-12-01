@@ -26,7 +26,7 @@ funnel_info2 = html.P(
     "and more precise studies cluster toward the top with narrower spread. If the plot shows "
     "asymmetry or missing points at the bottom, it may indicate publication bias, where "
     "studies with non-significant or unfavorable results are less likely to be published. "
-    "Users can select a comparison that includes at least two studies in the network graph "
+    "Users can select a comparison that includes at least five studies in the network graph "
     "to generate the plot, and at least ten studies are required to assess potential asymmetry.",
     className="infoModal",
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},

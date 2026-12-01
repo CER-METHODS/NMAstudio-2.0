@@ -74,15 +74,22 @@ def _finish(fig, df, value, any_selected, kind):
             f"dashed line: mean of all studies ({mean:.2f})")
     if any_selected:
         note += " · <span style='color:%s'><b>highlighted</b></span>: selected in the network graph" % HIGHLIGHT
+    # bottom margin from the longest comparison name (Plotly measuring every rotated label to fit the
+    # margin itself made drawing slow)
+    longest = max((len(c) for c in df["Comparison"].unique()), default=10)
+    rotate = n_comp > 6
+    bottom = (60 + int(longest * 5.2)) if rotate else 60
     fig.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
+        # styled here as assets/results_figures.js would, and marked as done, so it is drawn once only
+        paper_bgcolor="#ffffff",
+        plot_bgcolor="#ffffff",
         font=dict(family=FONT, color=INK, size=12),
+        meta={"nmaPolished": True, "nmaFontSize": 12, "nmaFixedFont": 12},
         showlegend=False,
         autosize=True,
         clickmode="event+select",
         hovermode="closest",
-        margin=dict(l=70, r=24, t=44, b=40),
+        margin=dict(l=70, r=24, t=44, b=min(bottom, 240)),
         modebar=dict(orientation="h", bgcolor="rgba(255,255,255,0.7)", color=MUTED),
         hoverlabel=dict(bgcolor="#fff", bordercolor=LINE, font=dict(family=FONT, color=INK)),
         annotations=[dict(text=note, x=0, y=1.02, xref="paper", yref="paper", xanchor="left", yanchor="bottom",
@@ -90,9 +97,9 @@ def _finish(fig, df, value, any_selected, kind):
     )
     fig.update_xaxes(
         type="category", categoryorder="array", categoryarray=sorted(df["Comparison"].unique()),
-        title=dict(text="Comparison", standoff=8), tickangle=-45 if n_comp > 6 else 0,
+        title=dict(text="Comparison", standoff=8), tickangle=-45 if rotate else 0,
         showgrid=False, showline=True, linecolor=LINE, ticks="outside", tickcolor=LINE, ticklen=4,
-        tickfont=dict(size=11, color=MUTED), automargin=True,
+        tickfont=dict(size=11, color=MUTED), automargin=False, ticklabeloverflow="allow",
     )
     fig.update_yaxes(
         title=dict(text=_label(value), standoff=8), range=[lo - pad, hi + pad], autorange=False,
@@ -127,26 +134,34 @@ def __update_boxplot(value, edges, net_data):
     if df is None:
         return _empty("box")
     sel = _selected(edges)
-    fig = go.Figure()
-    for comp, group in df.groupby("Comparison", sort=True):
-        on = comp in sel
-        fig.add_trace(go.Box(
-            y=group["value"], x=[comp] * len(group), name=comp,
+    # three traces in all (it used to be two per comparison, slow to draw): the boxes, the boxes of the
+    # comparisons selected in the network graph, and one invisible point per comparison for its pop-up
+    traces = []
+    on = df["Comparison"].isin(sel)
+    for part, colour, dark, fill in ((df[~on], TEAL, TEAL_DARK, TEAL_FILL),
+                                     (df[on], HIGHLIGHT, HIGHLIGHT, HIGHLIGHT_FILL)):
+        if part.empty:
+            continue
+        traces.append(go.Box(
+            y=part["value"], x=part["Comparison"],
             boxpoints="all", jitter=0.35, pointpos=0, quartilemethod="inclusive",
-            fillcolor=HIGHLIGHT_FILL if on else TEAL_FILL,
-            line=dict(color=HIGHLIGHT if on else TEAL, width=1.6),
-            marker=dict(color=HIGHLIGHT if on else TEAL_DARK, size=6, opacity=0.8,
-                        line=dict(color="#fff", width=0.8)),
+            fillcolor=fill, line=dict(color=colour, width=1.6),
+            marker=dict(color=dark, size=6, opacity=0.8, line=dict(color="#fff", width=0.8)),
             hoverinfo="skip",  # one summary pop-up per comparison instead (below)
         ))
-        # one pop-up per comparison: hovering anywhere over its box shows the comparison, the statistics
-        # and the studies (an invisible point at the median; hovermode "x" picks it for the whole column)
-        fig.add_trace(go.Scatter(
-            x=[comp], y=[float(group["value"].median())], mode="markers",
-            marker=dict(size=1, opacity=0), showlegend=False, name=comp,
-            hovertemplate=_box_summary(comp, group, value) + "<extra></extra>",
-            hoverlabel=dict(bgcolor="#fff", bordercolor=HIGHLIGHT if on else TEAL, align="left"),
-        ))
+    # one pop-up per comparison: hovering anywhere over its box shows the comparison, the statistics and the
+    # studies (an invisible point at the median; hovermode "x" picks it for the whole column)
+    groups = list(df.groupby("Comparison", sort=True))
+    traces.append(go.Scatter(
+        x=[c for c, _ in groups], y=[float(g["value"].median()) for _, g in groups], mode="markers",
+        marker=dict(size=1, opacity=0), showlegend=False,
+        customdata=[_box_summary(c, g, value) for c, g in groups],
+        hovertemplate="%{customdata}<extra></extra>",
+        hoverlabel=dict(bgcolor="#fff", bordercolor=[HIGHLIGHT if c in sel else TEAL for c, _ in groups],
+                        align="left"),
+    ))
+    fig = go.Figure(data=traces)
+    fig.update_layout(boxmode="overlay")  # the two box traces share the comparison positions
     fig = _finish(fig, df, value, bool(sel & set(df["Comparison"])), "box")
     fig.update_layout(hovermode="x", hoverdistance=25)  # only the comparison under the mouse
     return fig

@@ -52,10 +52,14 @@ heatmap_content = html.Div(
     style={"display": "block"},  # Visible by default
 )
 
+# the scatter plot: a fixed height (it used to follow the window height and was cut at the bottom of the
+# box on short screens), in a container that scrolls like the other graphs (.ranking-scatter-scroll)
+scatter_graph_style = {"height": "560px", "width": "100%"}
+
 # Scatter plot content (Tab 2)
 scatter_content = html.Div(
     id="ranking-scatter-container",
-    className="needs-two-outcomes",
+    className="needs-two-outcomes ranking-scatter-scroll",
     children=[
         html.Div(
             [html.Span("i", className="ui-note-icon"),
@@ -65,35 +69,15 @@ scatter_content = html.Div(
         dbc.Col(
             dbc.Row(
                 [
-                    html.P(
-                        f"Select outcome 2",
-                        className="selectbox",
-                        style={
-                            "display": "inline-block",
-                            "text-align": "right",
-                            "margin-left": "0px",
-                            "font-size": "15px",
-                            "font-weight": "bold",
-                        },
-                    ),
+                    html.Span("Second outcome", className="league-both-label second-outcome-label"),
                     dcc.Dropdown(
                         id="ranking_outcome_select2",
                         searchable=True,
                         placeholder="...",
-                        className="box",
+                        className="ui-dropdown league-both-dd second-outcome-dd",
                         value=1,
                         clearable=False,
-                        style={
-                            "width": "80px",
-                            "height": "30px",
-                            "vertical-align": "middle",
-                            "font-family": "sans-serif",
-                            "margin-bottom": "2px",
-                            "display": "inline-block",
-                            "color": "black",
-                            "font-size": "13px",
-                            "margin-left": "-7px",
-                        },
+                        
                     ),
                 ]
             ),
@@ -106,7 +90,7 @@ scatter_content = html.Div(
         dcc.Loading(
             dcc.Graph(
                 id="graph-rank2",
-                style=graph_style,
+                style=scatter_graph_style,
                 config=graph_config,
             ),
             style={"display": "grid", "justify-content": "center"},

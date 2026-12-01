@@ -123,6 +123,9 @@ def get_new_layout():
                     # the outcomes of the two-outcome league table chosen in Setup (box 7), kept for the
                     # analysis run on the next page
                     dcc.Store(id="league_outcomes_RUN", storage_type="local"),
+                    # the network graph options, shared by all graphs and kept across pages
+                    # (tools/graph_settings.py)
+                    dcc.Store(id="graph_settings_STORAGE", storage_type="local"),
                 ],
                 style={"display": "none"},
             ),

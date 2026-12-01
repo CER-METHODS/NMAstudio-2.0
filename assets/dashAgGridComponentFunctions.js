@@ -634,6 +634,27 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
 
     // (column widths are set in Python: fit_header_widths in tools/utils.py; users can resize them)
 
+    function infoButton() {
+        return React.createElement(
+            "button",
+            {
+                key: "info",
+                type: "button",
+                className: "nma-help-button kt-info-button kt-header-info",
+                title: "More information",
+                onMouseDown: (e) => e.stopPropagation(),
+                onClick: (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    if (window.dash_clientside && window.dash_clientside.set_props) {
+                        window.dash_clientside.set_props("kt_header_info", {data: {key: props.infoKey, t: Date.now()}});
+                    }
+                },
+            },
+            "i"
+        );
+    }
+
     return React.createElement(
         "div",
         {
@@ -647,15 +668,18 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
             }
         },
         [
+            // the "i" before the title (headerComponentParams.infoLeft): the title stays in the middle
+            (props.infoKey && props.infoLeft ? infoButton() : null),
+
             // Header label
             React.createElement(
                 "span",
                 {
                     key: "label",
-                    style: {
+                    style: Object.assign({
                         textAlign: 'center',
                         whiteSpace: 'pre', 
-                    }
+                    }, props.infoLeft ? {flex: '1 1 auto'} : {})
                 },
                 props.displayName
             ),
@@ -675,24 +699,7 @@ dagcomponentfuncs.HeaderWithIcon = function (props) {
 
             // optional "i" (headerComponentParams.infoKey): opens the NMA-KIT info window for that key
             // (kt_header_info store -> open_kt_info in pages/knowledge_translation.py)
-            (props.infoKey ? React.createElement(
-                "button",
-                {
-                    key: "info",
-                    type: "button",
-                    className: "nma-help-button kt-info-button kt-header-info",
-                    title: "More information",
-                    onMouseDown: (e) => e.stopPropagation(),
-                    onClick: (e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        if (window.dash_clientside && window.dash_clientside.set_props) {
-                            window.dash_clientside.set_props("kt_header_info", {data: {key: props.infoKey, t: Date.now()}});
-                        }
-                    },
-                },
-                "i"
-            ) : null),
+            (props.infoKey && !props.infoLeft ? infoButton() : null),
 
             // Menu button (optional, based on AG Grid suppressHeaderMenuButton)
             (!props.suppressHeaderMenuButton ? React.createElement(

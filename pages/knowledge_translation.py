@@ -208,15 +208,26 @@ from tools.functions_show_forest_plot import __show_forest_plot
     State('forest_data_prws_STORAGE', 'data'),
     State("quickstart-grid", "rowData"),
     State("net_data_STORAGE", "data"),
-    State("sktdropdown-out", "value")
+    State("sktdropdown-out", "value"),
+    State("results_source_STORAGE", "data"),
     ]
 )
 
-def show_forest_plot(cell, style_pair, forest_data_storage, rowData, net_data, out_idx):
+def show_forest_plot(cell, style_pair, forest_data_storage, rowData, net_data, out_idx, source=None):
     """Pairwise forest plot of a comparison (click a "Direct effect" cell of a nested table): the same
     plot as on the Results page (tools/functions_pairwise_plots.py)."""
     if not cell or cell.get("colId") != "direct" or not cell.get("value") or not rowData:
         raise PreventUpdate
+    if isinstance(source, dict) and source.get("results") == "uploaded" and not source.get("pairwise"):
+        # uploaded results ("Import existing results") without the pairwise meta-analyses: say so
+        import plotly.graph_objects as go
+        note = html.Div(
+            [html.Span("i", className="ui-note-icon"),
+             html.Span(["The pairwise meta-analyses forest plots are not available: the results were uploaded and "
+                        "NMAstudio was not asked to produce them (Import existing results). ",
+                        html.A("Change this choice", href="/import-results?change=1", className="kt-change-link")])],
+            className="ui-note kt-not-available")
+        return go.Figure(), dict(style_pair or {}, display="none"), note
     out_idx = int(out_idx or 0)
     # nested row id "detail_<comparator> - <position in the nested table>"; the position counts the
     # hidden scale row, so it is used instead of the row index shown on screen
@@ -237,7 +248,7 @@ def show_forest_plot(cell, style_pair, forest_data_storage, rowData, net_data, o
     from tools.functions_pairwise_plots import __update_forest_pairwise, pairwise_heterogeneity
     fig, style = __update_forest_pairwise([{"source": src, "target": trgt}], out_idx,
                                           forest_data_storage, dict(style_pair or {}), net_data)
-    style.update({"width": "100%"})
+    style.update({"width": "100%", "display": "block"})
     return fig, style, pairwise_heterogeneity(src, trgt, out_idx, forest_data_storage)
 
 
@@ -568,15 +579,23 @@ for prefix, graph_id in KT_GRAPHS.items():
         prevent_initial_call=True,
     )
 
-    @callback(
+    # PNG with a white background; with the legend of the class colours when the nodes are coloured by class
+    # (assets/graph_download.js)
+    clientside_callback(
+        """
+        function(n) {
+            if (!n) { return window.dash_clientside.no_update; }
+            if (window.nmaDownloadNetworkWithLegend &&
+                window.nmaDownloadNetworkWithLegend('%s', '%s-class-legend', 'png', 'network')) {
+                return window.dash_clientside.no_update;
+            }
+            return {type: 'png', action: 'download', options: {scale: 3, bg: '#ffffff'}, filename: 'network'};
+        }
+        """ % (graph_id, prefix),
         Output(graph_id, "generateImage"),
         Input(f"{prefix}-network-download", "n_clicks"),
         prevent_initial_call=True,
     )
-    def kt_graph_download(n_clicks):
-        if not n_clicks:
-            raise PreventUpdate
-        return {"type": "png", "action": "download", "options": {"scale": 3, "bg": "#ffffff"}, "filename": "network"}  # white background
 
     # "Grouping by class" only when intervention classes were provided in setup
     @callback(
@@ -965,14 +984,44 @@ from tools.functions_ranking_plots import __ranking_plot_skt, __ranking_plot
               State('ranking_data_STORAGE', 'data'),
               State('net_data_STORAGE', 'data'),
               State('outcome_names_STORAGE', 'data'),
+              State('results_source_STORAGE', 'data'),
               )
-def update_boxplot(cell, out_idx, ranking_data, net_data, outcome_names):
+def update_boxplot(cell, out_idx, ranking_data, net_data, outcome_names, source=None):
     if not ranking_data or not net_data:
         raise PreventUpdate
     k = int(out_idx or 0)
     names = outcome_names if isinstance(outcome_names, list) else []
     name = names[k] if k < len(names) and names[k] else f"Outcome {k + 1}"
-    return __ranking_plot_skt(ranking_data, net_data, outcome_names, indices=[k]), f"Ranking (P-scores): {name}"
+    score = "P-scores"
+    if isinstance(source, dict) and source.get("results") == "uploaded":
+        from tools.plot_prompt import empty_prompt_figure
+        if not _has_ranking(ranking_data, k):
+            return empty_prompt_figure("No ranking results were uploaded for this outcome"), f"Ranking: {name}"
+        score = str((source.get("ranking") or {}).get(str(k)) or "scores")
+    return __ranking_plot_skt(ranking_data, net_data, outcome_names, indices=[k]), f"Ranking ({score}): {name}"
+
+
+def _has_ranking(ranking_data, k):
+    """Uploaded results may come without ranking (all scores missing)."""
+    try:
+        sc = pd.read_json(io.StringIO(ranking_data[int(k)]), orient="split")["pscore"]
+        return pd.to_numeric(sc, errors="coerce").notna().any()
+    except (IndexError, KeyError, ValueError, TypeError):
+        return True
+
+
+@callback(
+    Output("kt_ranking_buttons", "style"),
+    Input("kt_page_location", "pathname"),
+    State("ranking_data_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
+)
+def ranking_buttons_shown(_path, ranking_data, source):
+    """Uploaded results without any ranking: no ranking buttons."""
+    if isinstance(source, dict) and source.get("results") == "uploaded" and ranking_data and not any(
+            _has_ranking(ranking_data, k) for k in range(len(ranking_data))):
+        return {"display": "none"}
+    return {}
 
 
 # "Click to see the ranking for two outcomes": the window, its outcomes and the plot (as on the Results page)
@@ -1028,6 +1077,8 @@ def ranking2_figure(a, b, is_open, ranking_data, net_data, outcome_names):
         return empty_prompt_figure("The ranking for two outcomes needs at least two outcomes")
     if a == b:
         return empty_prompt_figure("Choose two different outcomes")
+    if not _has_ranking(ranking_data, a) or not _has_ranking(ranking_data, b):
+        return empty_prompt_figure("No ranking results were uploaded for one of these outcomes")
     names = outcome_names if isinstance(outcome_names, list) else []
     options = [{"label": n or f"Outcome {i + 1}"} for i, n in enumerate(names)]
     _heat, scatter = __ranking_plot(ranking_data, len(ranking_data), int(a), options, int(b), net_data)
@@ -1627,7 +1678,7 @@ def _kt_fingerprint(*parts):
     h = hashlib.md5()
     # version of the way the tables are built: changing it makes saved tables be built again once
     # (2: forest plots in the cells drawn from unrounded values)
-    h.update(b"kt-table-v7|")  # 7: absolute differences (risk at most 1000 per 1000), CINeMA domains
+    h.update(b"kt-table-v8|")  # 7: absolute differences (risk at most 1000 per 1000), CINeMA domains; 8: "i" left of the forest plot title
     for part in parts:
         h.update(_json.dumps(part, sort_keys=True, default=str).encode("utf-8"))
         h.update(b"|")
@@ -1810,8 +1861,11 @@ def generate_kt_advanced_data(
     ).round(3)
 
     effect_size = net_df[f"effect_size{out_idx+1}"].iloc[0]
+    # the outcome's direction (the forest plots' "favours" title)
+    dcol = f"outcome{out_idx + 1}_direction"
+    direction = str(net_df[dcol].dropna().iloc[0]) if dcol in net_df.columns and net_df[dcol].notna().any() else "beneficial"
     if reuse:
-        columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size)
+        columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction)
         return no_update, no_update, stored_rows, columnDefs, detailCellRendererParams
 
     consistency_data = pd.read_json(
@@ -1844,15 +1898,24 @@ def generate_kt_advanced_data(
     data["index"] = data.index
 
     records = data.to_dict("records")
-    columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size)
+    columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction)
     return records, key, records, columnDefs, detailCellRendererParams
 
 
-def _kt_advanced_grid_defs(effect_size):
+def _kt_advanced_grid_defs(effect_size, direction="beneficial"):
     """Columns and nested-table settings of the Detailed report table."""
+    detail = Generate_advanced_detailColumnDefs(effect_size)
+    # direction of the forest plots in the column title: each plot shows the row's intervention vs the
+    # comparator of the nested table; values to the right favour the intervention for a beneficial outcome,
+    # the comparator for a harmful one
+    sides = (("comparator", "intervention") if str(direction or "beneficial") == "beneficial"
+             else ("intervention", "comparator"))
+    for col in detail:
+        if col.get("field") == "Graph":
+            col["headerName"] = f"Forest plot\n\u2190 favours {sides[0]} | favours {sides[1]} \u2192"
     # columns start at least as wide as their names (tools/utils.py)
     columnDefs = fit_header_widths(Generate_advanced_columnDefs(effect_size))
-    detailColumnDefs = fit_header_widths(Generate_advanced_detailColumnDefs(effect_size))
+    detailColumnDefs = fit_header_widths(detail)
     getRowStyle = {
         "styleConditions": [
             {
@@ -1989,10 +2052,11 @@ def update_kt_plots(value_effect, value_change, lower, scale_lower, scale_upper,
     State("outcome_names_STORAGE", "data"),
     State("consistency_data_STORAGE", "data"),
     State("forest_data_STORAGE", "data"),
+    State("results_source_STORAGE", "data"),
     prevent_initial_call= True,
 )
 def infor_overall(curr_path, out_summary, out_detailed, net_data, outcome_names, consistency_data,
-                  forest_data):
+                  forest_data, source=None):
     if not net_data:
         raise PreventUpdate
     
@@ -2048,6 +2112,14 @@ def infor_overall(curr_path, out_summary, out_detailed, net_data, outcome_names,
             p, q, dfq = float(row["p-value"]), float(row["Q"]), row.get("df(Q)")
         except (TypeError, IndexError, KeyError, ValueError):
             return ""
+        # uploaded results ("Import existing results", pages/import_results.py) without the global test
+        if pd.isna(p) and isinstance(source, dict) and source.get("results") == "uploaded":
+            name = names[k] if k < len(names) else None
+            change = ([" \u00b7 ", html.A("Change this choice", href="/import-results?change=1",
+                                           className="kt-change-link")]
+                      if name in (source.get("missing_p") or []) else [])
+            return html.Span([kt_stat("Global inconsistency", "not provided"),
+                              html.Span(["Not included in the uploaded results"] + change, className="kt-stat-note")])
         # no closed loop in the network (e.g. two interventions): nothing to assess (R gives df = 0 and a
         # missing value, which arrived as -2147483648)
         if pd.isna(p) or dfq is None or pd.isna(dfq) or float(dfq) <= 0 or q < -1e9:
@@ -2331,11 +2403,32 @@ def update_skt_title_input(project_title):
     State("net_split_ALL_data_STORAGE", "data"),
     State("net_data_STORAGE", "data"),
     State("range_lower", "value"),
+    State("results_source_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
     prevent_initial_call=True,
 )
-def kt_incons_plot(cell, _close, rowData, out_idx, netsplit_all, net_data, lower):
+def kt_incons_plot(cell, _close, rowData, out_idx, netsplit_all, net_data, lower, source=None, outcome_names=None):
     if ctx.triggered_id == "close_incons":
         return False, no_update, no_update, no_update
+    if cell and cell.get("colId") == "p-value" and cell.get("value") in (None, "") and isinstance(source, dict) \
+            and source.get("results") == "uploaded":
+        # uploaded results without consistency p-values: say so (with a link to change this choice)
+        k = int(out_idx or 0)
+        names = outcome_names if isinstance(outcome_names, list) else []
+        name = names[k] if k < len(names) else None
+        if (source.get("consistency") or {}).get(str(k)) == "none" and name in (source.get("missing_p") or []):
+            import plotly.graph_objects as go
+            note = html.Div(
+                [html.Span("i", className="ui-note-icon"),
+                 html.Span(["The consistency evaluation is not available: no consistency p-values were uploaded "
+                            "and NMAstudio was not asked to evaluate the consistency (Import existing results). ",
+                            html.A("Change this choice", href="/import-results?change=1",
+                                   className="kt-change-link")])],
+                className="ui-note kt-not-available")
+            empty = go.Figure()
+            empty.update_layout(height=10, margin=dict(l=0, r=0, t=0, b=0), xaxis=dict(visible=False),
+                                yaxis=dict(visible=False), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+            return True, "Direct and indirect evidence", note, empty
     if not cell or cell.get("colId") != "p-value" or cell.get("value") in (None, ""):
         raise PreventUpdate
     if "Global" in str(cell.get("value")):
@@ -2439,3 +2532,10 @@ def kt_effect_modifier_warning(_path, effect_modifiers, results_ready):
         return None
     from pages.results import effect_modifier_warning
     return effect_modifier_warning(effect_modifiers)
+
+
+
+# Graph Options, font size and node & edge size: kept across pages and shared with the Results graph
+from tools.graph_settings import register_graph_settings, kt_holders
+for _prefix, _graph_id in KT_GRAPHS.items():
+    register_graph_settings(_graph_id, kt_holders(_prefix))

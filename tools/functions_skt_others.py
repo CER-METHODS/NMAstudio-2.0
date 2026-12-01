@@ -585,6 +585,22 @@ def get_skt_elements(net_data, out_idx):
             }
         })
 
+    # intervention classes (for "Grouping by class" and its legend): the same as the Results graph
+    # (tools/utils.py get_network_new; the class columns are treat_class1 / treat_class2)
+    if "treat_class1" in net_data.columns and "treat_class2" in net_data.columns:
+        try:
+            from tools.utils import get_network_new
+            by_id = {el["data"]["id"]: el for el in get_network_new(net_data, i) if "source" not in el.get("data", {})}
+            for node in cy_nodes:
+                ref = by_id.get(node["data"]["id"])
+                if ref and ref.get("classes"):
+                    node["classes"] = ref["classes"]
+                    for key in ("n_class", "class_name"):
+                        if key in ref["data"]:
+                            node["data"][key] = ref["data"][key]
+        except Exception as e:  # the graph is still shown, without classes
+            print(f"[KT graph] classes: {type(e).__name__}: {e}")
+
     return cy_edges + cy_nodes
 
 
