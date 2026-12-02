@@ -862,6 +862,13 @@
     background: rgba(255, 255, 255, 0.85);
 }
 
+/* Detailed report: the table is tall (all rows shown), so the message sits near its top, under the column
+   titles, where it is seen when the outcome is changed */
+.nma-kt #quickstart-grid .ag-overlay-loading-wrapper {
+    align-items: flex-start;
+    padding-top: 90px;
+}
+
 .nma-kt .kt-table-loading {
     display: flex;
     align-items: center;

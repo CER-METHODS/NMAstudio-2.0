@@ -1805,6 +1805,47 @@ def generate_kt_diagram_data(curr_path, out_idx,results_ready, net_data):
 
 
 
+# Detailed report: building the table of another outcome takes a few seconds; the grid shows its
+# "Preparing the NMA-KIT table…" message (overlayLoadingTemplate, tools/kt_table_advance.py) from the change
+# of outcome until the new rows arrive
+clientside_callback(
+    """
+    function(outcome) {
+        function api() {
+            try { return window.dash_ag_grid && dash_ag_grid.getApi('quickstart-grid'); } catch (e) { return null; }
+        }
+        var a = api();
+        if (a) {
+            a.showLoadingOverlay();
+            // never left on (e.g. no table could be built): taken off after a while in any case
+            clearTimeout(window.__ktLoadingTimer);
+            window.__ktLoadingTimer = setTimeout(function () { var b = api(); if (b) { b.hideOverlay(); } }, 60000);
+        }
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("sktdropdown-out", "className"),
+    Input("sktdropdown-out", "value"),
+    prevent_initial_call=True,
+)
+
+clientside_callback(
+    """
+    function(rows) {
+        clearTimeout(window.__ktLoadingTimer);
+        // after the new rows are drawn
+        setTimeout(function () {
+            try { var a = dash_ag_grid.getApi('quickstart-grid'); if (a) { a.hideOverlay(); } } catch (e) {}
+        }, 0);
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("quickstart-grid", "className", allow_duplicate=True),
+    Input("quickstart-grid", "rowData"),
+    prevent_initial_call=True,
+)
+
+
 @callback(
     Output("KT_advanced_data_STORAGE", "data"),
     Output("KT_advanced_key_SKT", "data"),
