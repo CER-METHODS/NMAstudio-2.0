@@ -1678,7 +1678,7 @@ def _kt_fingerprint(*parts):
     h = hashlib.md5()
     # version of the way the tables are built: changing it makes saved tables be built again once
     # (2: forest plots in the cells drawn from unrounded values)
-    h.update(b"kt-table-v8|")  # 7: absolute differences (risk at most 1000 per 1000), CINeMA domains; 8: "i" left of the forest plot title
+    h.update(b"kt-table-v10|")  # 7: absolute differences (risk at most 1000 per 1000), CINeMA domains; 8: "i" left of the forest plot title; 9: absolute differences of the switched comparison; 10: indirect estimates plotted without direct evidence
     for part in parts:
         h.update(_json.dumps(part, sort_keys=True, default=str).encode("utf-8"))
         h.update(b"|")

@@ -943,10 +943,25 @@ def risk_per_1000(base_per_1000, eff, measure):
     r = treated_risk(float(base_per_1000) / 1000.0, eff, measure)
     return None if r is None else int(round(r * 1000))
     
+def _changed_row(df, change):
+    """Position in rowData of the edited row. The grid's rowIndex is the position on screen, which differs
+    from rowData once the rows are sorted, filtered or dragged: the row is found by its comparator
+    (getRowId: Reference) instead."""
+    ref = (change.get("data") or {}).get("Reference")
+    if ref is not None and "Reference" in df.columns:
+        hits = df.index[df["Reference"] == ref]
+        if len(hits):
+            return int(hits[0])
+    return change.get("rowIndex")
+
+
 def _change_abs_diff(change, rowData, effect_size):
     df = pd.DataFrame(rowData).reset_index(drop=True)
-    row_idx = change["rowIndex"]
-    base_risk = int(change["value"])
+    row_idx = _changed_row(df, change)
+    base_risk = _first_number(change.get("value"))
+    if row_idx is None or base_risk is None or not 0 <= base_risk <= 1000:
+        return rowData  # not a risk per 1000
+    base_risk = int(round(base_risk))
 
     df.at[row_idx, "risk"] = base_risk
     treatments = pd.DataFrame(df.at[row_idx, "Treatments"])
@@ -993,10 +1008,9 @@ def _change_abs_diff(change, rowData, effect_size):
 import plotly.express as px, plotly.graph_objects as go
 
 def update_indirect_direct(row):
-    if pd.isna(row["direct"]):
-        row["indirect"] = pd.NA
-    elif pd.isna(row["indirect"]):
-        row["direct"] = pd.NA
+    """Estimates of the forest plot of a comparison: the direct and the indirect estimate are both drawn
+    whenever they exist, as in the Direct / Indirect columns of the table. (They used to be drawn only when
+    both existed: an indirect estimate without direct evidence was not plotted.)"""
     return row
 
 
@@ -1045,7 +1059,9 @@ def update_kt_plots_scale(value_effect, value_change, lower, rowData, effect_siz
     # 2. scale cell changed → update ONLY that row
     # --------------------------------------------------
     elif triggered == "quickstart-grid" and value_change and value_change[0]['colId']!= 'risk' and value_change[0]["value"] is not None:
-        row_idx = value_change[0]["rowIndex"]
+        row_idx = _changed_row(df.reset_index(drop=True), value_change[0])
+        if row_idx is None:
+            return df.to_dict("records")
         col_id = value_change[0]["colId"]
 
         row = df.iloc[row_idx]
@@ -1305,9 +1321,12 @@ def add_absolute_labels(df, net_df, num_outcomes, effect_sizes):
         except (KeyError, ValueError):
             means = {}
 
-        def one(row):
-            base = means.get(row["Reference"])
+        def one(row, swapped=False):
+            base = means.get(row["Treatment"] if swapped else row["Reference"])
             eff, lo, hi = row.get(col), row.get(lo_c), row.get(hi_c)
+            if swapped:  # the comparison the other way round: the intervention becomes the comparator
+                inv = lambda x: 1.0 / float(x) if pd.notna(x) and float(x) != 0 else np.nan
+                eff, lo, hi = inv(eff), inv(hi), inv(lo)
             if base is None or pd.isna(base) or pd.isna(eff):
                 return ""
             p0 = float(base) / 1000.0
@@ -1325,6 +1344,8 @@ def add_absolute_labels(df, net_df, num_outcomes, effect_sizes):
             return text
 
         df[label] = df.apply(one, axis=1)
+        # used by the "switch" button of the row (assets/dashAgGridComponentFunctions.js, DMC_Button)
+        df[label + "_swap"] = df.apply(lambda r: one(r, swapped=True), axis=1)
     return df
 
 

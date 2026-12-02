@@ -27,7 +27,7 @@ from assets.storage import (  # type: ignore
     __load_project,
     __get_state_of,
 )
-from assets.skt_storage import SKT_EMPTY_STORAGE  # type: ignore
+from assets.skt_storage import SKT_EMPTY_STORAGE, SKT_STORAGE_KEYS  # type: ignore
 from assets.psoriasisDemo import PSORIASIS_DATA  # type: ignore
 from assets.Tabs.saveload_modal_button import saveload_modal  # type: ignore
 from assets.modal_values import options_format  # type: ignore
@@ -171,7 +171,7 @@ layout = html.Div(
                                     src="/assets/icons/reset.png",
                                     className="setup-reset-icon",
                                 ),
-                                "Reset",
+                                "Reset data",
                             ],
                             id="reset_project",
                             href="#",
@@ -230,7 +230,7 @@ layout = html.Div(
             style={"display": "none"},
         ),
         html.Div(
-            __note("To upload a new dataset, first reset the project with the Reset button above. To run a new "
+            __note("To upload a new dataset, first reset the project with the Reset data button above. To run a new "
                    "analysis of the dataset already imported, use ", html.A("Setup new analysis", href="/setup-analysis"),
                    "."),
             id="uploader-hidden-message",
@@ -572,8 +572,10 @@ def display_confirm(value):
 
 @callback(
     STORAGEOUTPUT
+    # NMA-KIT: full names and the saved tables with the user's edits (risks, rationale...), so loading the
+    # same data again starts from fresh tables
+    + [Output(k, "data", allow_duplicate=True) for k in SKT_STORAGE_KEYS]
     + [
-        Output("treatment_fullnames_SKT", "data", allow_duplicate=True),
         Output("graph_settings_STORAGE", "data", allow_duplicate=True),  # network graph options (app.py)
         Output("reset_done_RUN", "data"),
     ],
@@ -584,13 +586,13 @@ def display_confirm(value):
 def empty_stt(_nclicks, storagium):
     # Guard: only proceed if user actually clicked (not on initial page load)
     if not _nclicks or _nclicks == 0:
-        return [dash.no_update] * (len(STORAGEOUTPUT) + 3)
+        return [dash.no_update] * (len(STORAGEOUTPUT) + len(SKT_STORAGE_KEYS) + 2)
     res = __load_project(storagium, EMPTY_STORAGE)
     idx = __get_state_of("results_ready_STORAGE")
     print(f"[DEBUG] empty_stt (reset): results_ready at index {idx} = {res[idx]}")
     # Also clear SKT storage and the network graph options; the reset signal reloads the page (see clientside
     # callback below, which also forgets the dragged node positions)
-    return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], {}, time.time()]
+    return res + [SKT_EMPTY_STORAGE[k] for k in SKT_STORAGE_KEYS] + [{}, time.time()]
 
 
 # After a reset, reload the setup page so the upload box and all selections are cleared too

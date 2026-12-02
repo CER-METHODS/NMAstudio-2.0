@@ -4,10 +4,9 @@ import numpy as np
 
 
 def update_indirect_direct(row):
-    if pd.isna(row["direct"]):
-        row["indirect"] = pd.NA
-    elif pd.isna(row["indirect"]):
-        row["direct"] = pd.NA
+    """Estimates of the forest plot of a comparison: the direct and the indirect estimate are both drawn
+    whenever they exist, as in the Direct / Indirect columns of the table. (They used to be drawn only when
+    both existed: an indirect estimate without direct evidence was not plotted.)"""
     return row
 
 

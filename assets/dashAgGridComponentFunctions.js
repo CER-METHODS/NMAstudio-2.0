@@ -421,10 +421,10 @@ dagcomponentfuncs.DMC_Button = function (props) {
 
         data = props.node.data;
 
-        // find all outcomes: RR_outX, OR_outX, MD_outX, SMD_outX
+        // find all outcomes: RR_outX, OR_outX, HR_outX, MD_outX, SMD_outX
         const outcomes = [];
         Object.keys(data).forEach(k => {
-            const m = k.match(/^(RR|OR|MD|SMD)_out(\d+)$/);
+            const m = k.match(/^(RR|OR|HR|MD|SMD)_out(\d+)$/);
             if (m) outcomes.push({ type: m[1], index: m[2] });
         });
 
@@ -438,11 +438,13 @@ dagcomponentfuncs.DMC_Button = function (props) {
             let lo = parseFloat(data[loKey]);
             let hi = parseFloat(data[hiKey]);
 
-            if (type === "RR" || type === "OR") {
-                // invert
+            if (type === "RR" || type === "OR" || type === "HR") {
+                // invert (the lower limit becomes 1 / the upper one)
+                const newLo = 1 / hi;
+                const newHi = 1 / lo;
                 main = 1 / main;
-                lo = 1 / lo;
-                hi = 1 / hi;
+                lo = newLo;
+                hi = newHi;
             } else {
                 // flip sign MD / SMD
                 const newLo = -hi;
@@ -459,6 +461,15 @@ dagcomponentfuncs.DMC_Button = function (props) {
 
             props.node.data[labelKey] =
                 `${main.toFixed(2)} \n(${lo.toFixed(2)}, ${hi.toFixed(2)})`;
+
+            // absolute differences ("Absolute differences" view): the other direction was computed with
+            // the table (tools/skt_data_helpers.py add_absolute_labels)
+            const absKey = `abs_out${index}_label`;
+            if (absKey in data && (absKey + '_swap') in data) {
+                const t = data[absKey];
+                props.node.data[absKey] = data[absKey + '_swap'];
+                props.node.data[absKey + '_swap'] = t;
+            }
         });
 
         // refresh the grid row
