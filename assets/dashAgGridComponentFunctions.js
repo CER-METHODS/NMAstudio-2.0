@@ -211,7 +211,16 @@ dagcomponentfuncs.DCC_GraphClickData = function (props) {
                 style: { height: '100%' },
                 // wheel stays for scrolling the page / table (no wheel zoom)
                 config: { displayModeBar: false, scrollZoom: false, doubleClick: 'reset', showAxisDragHandles: false },
-            })
+            }),
+            // "Enlarge": the plot in a large window with the values of the estimates. The click goes on to
+            // AG Grid (cellClicked); the time marks it as this button, not a click in the plot
+            // (pages/knowledge_translation.py: kt_forest_big)
+            props.data && props.data.Treatment ? React.createElement("button", {
+                key: "big", type: "button", className: "kt-forest-expand",
+                title: "Enlarge: the forest plot with the values of the estimates",
+                "aria-label": "Enlarge the forest plot",
+                onClick: () => { window.__ktForestExpandAt = Date.now(); },
+            }, "\u2922") : null
         );
     } else {
         return String(value);

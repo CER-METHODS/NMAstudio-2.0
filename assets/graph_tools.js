@@ -100,3 +100,49 @@
         .observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class']});
     document.addEventListener('DOMContentLoaded', syncBoxButtons);
 })();
+
+
+// Double-click on a graph of a pop-up window (e.g. NMA-KIT: the large forest plot, direct and indirect
+// evidence): back to the view the graph opened with. These figures set their axis ranges themselves
+// (room for the value columns, the range of equivalence...); Plotly's own reset found no starting view
+// after a zoom or a drag and autoscaled them instead, cutting parts off. The ranges of each new figure are
+// kept and put back right after Plotly's double-click.
+(function () {
+    var AXES = ['xaxis', 'yaxis'];
+
+    function remember(gd) {
+        // a new figure from the server comes with a new layout object (zooming changes the same one)
+        if (gd.__nmaViewLayout === gd.layout) { return; }
+        gd.__nmaViewLayout = gd.layout;
+        var view = {};
+        AXES.forEach(function (k) {
+            var ax = gd._fullLayout && gd._fullLayout[k];
+            var own = gd.layout && gd.layout[k];
+            // only axes with a range set by the figure (not autoscaled)
+            if (ax && own && Array.isArray(own.range) && own.autorange !== true) {
+                view[k + '.range'] = ax.range.slice();
+                view[k + '.autorange'] = false;
+            }
+        });
+        gd.__nmaView = Object.keys(view).length ? view : null;
+    }
+
+    function hook(gd) {
+        if (gd.__nmaViewHooked || !gd.on) { return; }
+        gd.__nmaViewHooked = true;
+        gd.on('plotly_afterplot', function () { remember(gd); });
+        gd.on('plotly_doubleclick', function () {
+            if (!gd.__nmaView || !window.Plotly) { return; }
+            var view = JSON.parse(JSON.stringify(gd.__nmaView));
+            setTimeout(function () { window.Plotly.relayout(gd, view); }, 0);
+        });
+        if (gd._fullLayout) { remember(gd); }
+    }
+
+    function scan() {
+        document.querySelectorAll('.nma-modal .js-plotly-plot').forEach(function (gd) {
+            if (!gd.closest('.ag-cell')) { hook(gd); }
+        });
+    }
+    setInterval(scan, 700);
+})();

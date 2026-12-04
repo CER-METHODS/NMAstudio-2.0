@@ -25,6 +25,7 @@ ROW_PX = 24          # height of one row
 FONT_PX = 13         # fixed font size (assets/results_figures.js keeps it: meta.nmaFixedFont)
 CHAR_PX = 7.9        # approximate width of one character at FONT_PX (for margins and column widths)
 NAME_GAP = 14        # space between the row names and the plot
+BADGE_R = 9          # radius (px) of the coloured circles of a symbol column (e.g. risk of bias)
 
 
 def _finite(v):
@@ -63,7 +64,10 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
     """Build a forest plot.
 
     rows: list of dicts with label, est, lo, hi and optionally weight, pi_lo, pi_hi (top to bottom).
-    columns: list of (header, row_values, summary_value) shown to the right of the plot.
+    columns: list of (header, row_values, summary_value) shown to the right of the plot; an optional fourth
+    item gives a colour per row, and an optional fifth a symbol per row: the row is then drawn as a coloured
+    circle with the symbol (e.g. the risk of bias: green "+", amber "−", red "×"), and an optional sixth item,
+    a list of (symbol, colour, label), is the key shown under the column.
     summary: optional dict with label, est, lo, hi and optionally pi_lo, pi_hi (diamond row).
     left_label / right_label: text under the axis on each side of the line of no effect.
     ref_line: optional x value of a dashed vertical line (e.g. the pooled estimate).
@@ -175,16 +179,48 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
 
     # ---------- value columns (right) ----------
     widths = []
-    for header, values, sum_value in columns:
+    for header, values, sum_value, *_ in columns:
         texts = [header] + [str(v) for v in values] + ([str(sum_value)] if summary and sum_value else [])
         widths.append((max(len(t) for t in texts) + 2) * CHAR_PX)
     x_shift = 16
-    for (header, values, sum_value), w in zip(columns, widths):
+    for (header, values, sum_value, *more), w in zip(columns, widths):
+        colours = more[0] if more else None
+        symbols = more[1] if len(more) > 1 else None
+        if symbols:
+            # coloured circles with a symbol, centred under the column title (pixel positions next to the plot)
+            cx = x_shift + max(len(header) * CHAR_PX * 0.9, 2 * BADGE_R) / 2
+            ann.append(dict(x=1, y=1, xref="paper", yref="paper", xanchor="center", yanchor="bottom",
+                            xshift=cx, yshift=4, text=f"<b>{header}</b>", showarrow=False))
+            for i, y in enumerate(y_rows[:len(values)]):
+                sym = symbols[i] if i < len(symbols) else None
+                colour = colours[i] if colours and i < len(colours) else None
+                if not sym or not colour:
+                    ann.append(dict(x=1, y=y, xref="paper", yref="y", xanchor="center", yanchor="middle",
+                                    xshift=cx, text="–", showarrow=False, font=dict(color=MUTED)))
+                    continue
+                shapes.append(dict(type="circle", xref="paper", yref="y", xsizemode="pixel", ysizemode="pixel",
+                                   xanchor=1, yanchor=y, x0=cx - BADGE_R, x1=cx + BADGE_R,
+                                   y0=-BADGE_R, y1=BADGE_R, fillcolor=colour, line=dict(color="#ffffff", width=1),
+                                   layer="above"))
+                ann.append(dict(x=1, y=y, xref="paper", yref="y", xanchor="center", yanchor="middle",
+                                xshift=cx, yshift=1, text=f"<b>{sym}</b>", showarrow=False,
+                                font=dict(color="#ffffff", size=13)))
+            key = more[2] if len(more) > 2 else None
+            if key:
+                ann.append(dict(x=1, y=0, xref="paper", yref="paper", xanchor="left", yanchor="top",
+                                xshift=x_shift, yshift=-8, align="left", showarrow=False,
+                                font=dict(color=MUTED, size=11),
+                                text="<br>".join(f"<span style='color:{c}'><b>{s}</b></span> {lab}"
+                                                 for s, c, lab in key)))
+            x_shift += w
+            continue
         ann.append(dict(x=1, y=1, xref="paper", yref="paper", xanchor="left", yanchor="bottom",
                         xshift=x_shift, yshift=4, text=f"<b>{header}</b>", showarrow=False))
-        for v, y in zip(values, y_rows):
+        for i, (v, y) in enumerate(zip(values, y_rows)):
+            colour = colours[i] if colours and i < len(colours) and colours[i] else None
             ann.append(dict(x=1, y=y, xref="paper", yref="y", xanchor="left", yanchor="middle",
-                            xshift=x_shift, text=str(v), showarrow=False))
+                            xshift=x_shift, text=f"<b>{v}</b>" if colour else str(v), showarrow=False,
+                            **({"font": dict(color=colour)} if colour else {})))
         if summary and sum_value:
             ann.append(dict(x=1, y=y_sum, xref="paper", yref="y", xanchor="left", yanchor="middle",
                             xshift=x_shift, text=f"<b>{sum_value}</b>", showarrow=False))

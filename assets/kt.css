@@ -2337,6 +2337,39 @@
     cursor: ew-resize !important;
 }
 
+/* "Enlarge" button in the corner of a forest plot cell: the plot in a large window with the values */
+.nma-kt .kt-forest-pan {
+    position: relative;
+}
+.nma-kt .kt-forest-expand {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 2;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid #c9d3dd;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #1f8a8a;
+    font-size: 14px;
+    line-height: 20px;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0.55;
+    transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+.nma-kt .ag-row:hover .kt-forest-expand,
+.nma-kt .kt-forest-expand:focus-visible {
+    opacity: 1;
+}
+.nma-kt .kt-forest-expand:hover {
+    opacity: 1;
+    border-color: #1f8a8a;
+    background: #e8f4f4;
+}
+
 /* "i" inside a table column title (e.g. Forest plot of the nested tables) */
 .nma-kt .ag-header-cell .kt-header-info {
     flex: none;

@@ -847,6 +847,7 @@ def skt_layout():
                                                              grid, 
                                                              model_skt_stand1,
                                                              model_incons,
+                                                             model_forest_big,
                                                              model_skt_stand2,
                                                              ],className='skt_col2', id = 'grid_type'),
                                                                     ],className='skt_rowtable'),
@@ -1059,11 +1060,35 @@ model_incons = dbc.Modal(
             html.Div([graph_download_button("#kt-incons-fig", "direct_indirect"), zoom_buttons("#kt-incons-fig")],
                      className="kt-graph-tools"),
             dcc.Loading(dcc.Graph(id="kt-incons-fig", style={"width": "100%"},
-                                  config=graph_config("direct_indirect", editable=True, edits={"titleText": False, "axisTitleText": True, "annotationText": True}))),
+                                  config=graph_config("direct_indirect", editable=True, edits={"titleText": False, "axisTitleText": True, "annotationText": True,
+                                  # the range of equivalence (blue band) is set in Options, not moved here
+                                  "shapePosition": False}))),
         ]),
         dbc.ModalFooter(dbc.Button("Close", id="close_incons", className="ms-auto", n_clicks=0)),
     ],
     id="modal_incons", size="lg", is_open=False, scrollable=True, centered=True,
+    modal_class_name="nma-modal kt-window",
+)
+
+
+# "Enlarge" button of a forest plot cell in a nested table: the plot in a large window with the values of the
+# network (mixed), direct and indirect estimates (kt_forest_big in pages/knowledge_translation.py)
+model_forest_big = dbc.Modal(
+    [
+        dbc.ModalHeader(dbc.ModalTitle("Forest plot", id="kt_forest_big_title")),
+        dbc.ModalBody([
+            html.P(id="kt_forest_big_text", className="kt-pairwise-het"),
+            html.Div([graph_download_button("#kt-forest-big-fig", "forest_plot"), zoom_buttons("#kt-forest-big-fig")],
+                     className="kt-graph-tools"),
+            dcc.Loading(dcc.Graph(id="kt-forest-big-fig", style={"width": "100%"},
+                                  config=graph_config("forest_plot", editable=True, edits={"titleText": False, "axisTitleText": True, "annotationText": True,
+                                  # the range of equivalence (blue band) is set in Options, not moved here
+                                  "shapePosition": False}))),
+        ]),
+        dbc.ModalFooter(dbc.Button("Close", id="close_forest_big", className="ms-auto", n_clicks=0)),
+        dcc.Store(id="kt_forest_big_REQ"),  # the clicked cell (set in the browser)
+    ],
+    id="modal_forest_big", size="lg", is_open=False, scrollable=True, centered=True,
     modal_class_name="nma-modal kt-window",
 )
 

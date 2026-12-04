@@ -2573,6 +2573,134 @@ def kt_incons_plot(cell, _close, rowData, out_idx, netsplit_all, net_data, lower
 
 
 
+# ---------- "Enlarge" button of a forest plot cell (nested tables): the plot in a large window ----------
+# the button only marks the time of its click (assets/dashAgGridComponentFunctions.js, DCC_GraphClickData);
+# the click on the cell that follows opens the window (a click in the plot itself does not: it pans the plot)
+clientside_callback(
+    """
+    function(cell) {
+        if (!cell || cell.colId !== 'Graph') { return window.dash_clientside.no_update; }
+        if (Date.now() - (window.__ktForestExpandAt || 0) > 1500) { return window.dash_clientside.no_update; }
+        window.__ktForestExpandAt = 0;
+        return {rowId: cell.rowId, ts: Date.now()};
+    }
+    """,
+    Output("kt_forest_big_REQ", "data"),
+    Input("quickstart-grid", "cellClicked"),
+    prevent_initial_call=True,
+)
+
+
+def _first_number(text):
+    """Leading number of a table value such as "1.75\n(1.59, 1.91)" (NaN when there is none)."""
+    m = re.search(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", str(text if text is not None else ""))
+    return float(m.group(0)) if m else np.nan
+
+
+@callback(
+    Output("modal_forest_big", "is_open"),
+    Output("kt_forest_big_title", "children"),
+    Output("kt_forest_big_text", "children"),
+    Output("kt-forest-big-fig", "figure"),
+    Input("kt_forest_big_REQ", "data"),
+    Input("close_forest_big", "n_clicks"),
+    State("quickstart-grid", "rowData"),
+    State("sktdropdown-out", "value"),
+    State("net_data_STORAGE", "data"),
+    State("range_lower", "value"),
+    prevent_initial_call=True,
+)
+def kt_forest_big(req, _close, rowData, out_idx, net_data, lower):
+    """Forest plot of one comparison of a nested table, large: the network (mixed) estimate with its 95% CI
+    and prediction interval, the direct and the indirect estimates (when there are), their values, and the
+    range of equivalence, as intervention vs comparator (as in the table)."""
+    if ctx.triggered_id == "close_forest_big":
+        return False, no_update, no_update, no_update
+    if not isinstance(req, dict) or not rowData:
+        raise PreventUpdate
+    from urllib.parse import unquote
+    from tools.utils import get_net_data_json
+    from tools.forest_plot_builder import forest_figure, fmt_interval
+    row_id = str(req.get("rowId", ""))
+    try:
+        ref = row_id.split("_", 1)[1].rsplit(" - ", 1)[0]
+        tail = row_id.rsplit(" - ", 1)[1]
+        master = next(r for r in rowData if r.get("Reference") == ref)
+        if "::" in tail:
+            treat = unquote(tail.split("::", 1)[1])
+            t = next(x for x in master["Treatments"] if x.get("Treatment") == treat)
+        else:
+            t = master["Treatments"][int(tail)]
+            treat = t["Treatment"]
+        k_out = int(out_idx or 0)
+        nd = pd.read_json(get_net_data_json(net_data), orient="split")
+    except (IndexError, ValueError, StopIteration, KeyError, TypeError):
+        raise PreventUpdate
+    if not treat:
+        raise PreventUpdate
+    sm = str(nd[f"effect_size{k_out + 1}"].dropna().iloc[0]) if f"effect_size{k_out + 1}" in nd.columns else ""
+    log = sm in ("RR", "OR", "HR")
+    num = lambda v: pd.to_numeric(v, errors="coerce")
+
+    rows = []
+    nma = _first_number(t.get(sm))
+    if np.isfinite(nma):
+        pi_lo, pi_hi = num(t.get("pre_lower")), num(t.get("pre_upper"))
+        rows.append({"label": "Network meta-analysis", "est": nma, "lo": num(t.get("CI_lower")),
+                     "hi": num(t.get("CI_upper")), "pi_lo": pi_lo, "pi_hi": pi_hi})
+    for key, label in (("direct", "Direct"), ("indirect", "Indirect")):
+        est = _first_number(t.get(key))
+        if np.isfinite(est):
+            rows.append({"label": label, "est": est, "lo": num(t.get(f"{key}_low")), "hi": num(t.get(f"{key}_up"))})
+    if not rows:
+        raise PreventUpdate
+    has_pi = bool(rows[0]["label"].startswith("Network") and np.isfinite(rows[0].get("pi_lo", np.nan))
+                  and np.isfinite(rows[0].get("pi_hi", np.nan)))
+    columns = [(sm or "Effect", [f"{r['est']:.2f}" for r in rows], ""),
+               ("95% CI", [fmt_interval(r["lo"], r["hi"]) for r in rows], "")]
+    if has_pi:
+        columns.append(("95% PI", [fmt_interval(r["pi_lo"], r["pi_hi"]) if i == 0 else "" for i, r in enumerate(rows)], ""))
+
+    # direction of the outcome: which side favours which intervention
+    beneficial = True
+    col = f"outcome{k_out + 1}_direction"
+    if col in nd.columns and len(nd) > 1:
+        beneficial = nd[col].iloc[1] == "beneficial"
+    left, right = (f"Favours {ref}", f"Favours {treat}") if beneficial else (f"Favours {treat}", f"Favours {ref}")
+
+    fig, height = forest_figure(rows, effect_label=sm, log=log, columns=columns, name_header="Estimate",
+                                left_label=left, right_label=right, show_pi=has_pi, title=f"{treat} vs {ref}")
+
+    # range of equivalence (smallest worthwhile difference in the Options box): blue band
+    try:
+        swd = float(lower or 0)
+    except (TypeError, ValueError):
+        swd = 0
+    if swd > 0:
+        lo_eq, hi_eq = ((1 - swd, 1 / (1 - swd)) if log and swd < 1 else (-swd, swd))
+        fig.add_vrect(x0=lo_eq, x1=hi_eq, fillcolor="#6fa8dc", opacity=0.22, line_width=0, layer="below")
+        xa = fig.layout.xaxis
+        if xa.range:
+            a, b = xa.range
+            ea, eb = (np.log10(lo_eq), np.log10(hi_eq)) if log else (lo_eq, hi_eq)
+            fig.update_xaxes(range=[min(a, ea - 0.05 * abs(b - a)), max(b, eb + 0.05 * abs(b - a))])
+    fig.update_layout(height=max(height, 280))
+
+    parts = []
+    if t.get("Certainty"):
+        parts.append(f"Confidence (CINeMA): {t.get('Certainty')}")
+    p = num(t.get("p-value"))
+    if np.isfinite(p):
+        parts.append(f"consistency p-value: {'< 0.001' if p < 0.001 else f'{p:.2f}'}")
+    if has_pi:
+        parts.append("light band: 95% prediction interval")
+    if swd > 0:
+        parts.append(f"blue band: range of equivalence ({(1 - swd):.2f} to {1 / (1 - swd):.2f})" if log and swd < 1
+                     else f"blue band: range of equivalence ({-swd:g} to {swd:g})")
+    text = " · ".join(parts)
+    return True, f"Forest plot: {treat} vs {ref}", text, fig
+
+
 # no potential effect modifiers given in Setup: the same highlighted warning as on the Results page
 @callback(
     Output("kt_em_warning", "children"),

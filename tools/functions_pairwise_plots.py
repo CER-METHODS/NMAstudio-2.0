@@ -61,6 +61,7 @@ def __update_forest_pairwise(
             return fig, style_pair
 
         # Try to get outcome direction with error handling
+        net_data = pd.DataFrame()  # (used later for the study names and the risk of bias)
         try:
             net_data = pd.read_json(
                 net_storage[0]
@@ -137,6 +138,13 @@ def __update_forest_pairwise(
         show_pi = bool(many and np.isfinite(pred_lo) and np.isfinite(pred_up))
         if show_pi:
             columns.append(("95% PI", [""] * len(df), fmt_interval(pred_lo, pred_up)))
+        # risk of bias of each study for this outcome (Setup), coloured as in the study tables
+        rob = _study_rob(df, net_data, outcome_idx)
+        if rob is not None:
+            columns.append(("Risk of bias", [r or "–" for r in rob], "",
+                            [ROB_COLOURS.get(r) for r in rob], [ROB_SYMBOLS.get(r) for r in rob],
+                            [(ROB_SYMBOLS[k], ROB_COLOURS[k], k) for k in ("Low", "Moderate", "High")
+                             if k in rob]))
 
         # effect = treat1 vs treat2: for a beneficial outcome, values above the line of no effect
         # favour treat1 (for a harmful outcome, treat2)
@@ -168,6 +176,50 @@ def __update_forest_pairwise(
     return empty_prompt_figure(
         "Click a comparison (edge) in the network graph<br>to see its pairwise forest plot"
     ), style_pair
+
+
+ROB_COLOURS = {"Low": "#3f8a4f", "Moderate": "#d69e2e", "High": "#B85042"}
+ROB_SYMBOLS = {"Low": "+", "Moderate": "\u2212", "High": "\u00d7"}  # as in the Cochrane risk-of-bias figures
+
+
+def _study_rob(df, net_data, outcome_idx):
+    """Risk of bias (Low / Moderate / High) of the studies of a pairwise forest plot for the outcome, in the
+    order of df's rows: the outcome's own column (rob_o<k>) or the general one, matched by study and
+    comparison. None when no study has one (e.g. not given in Setup, or uploaded results without studies)."""
+    try:
+        from tools.utils import rob_column
+        col = rob_column(net_data, outcome_idx)
+        if col not in net_data.columns or "studlab" not in net_data.columns:
+            return None
+        words = {"1": "Low", "l": "Low", "low": "Low",
+                 "2": "Moderate", "m": "Moderate", "medium": "Moderate", "moderate": "Moderate",
+                 "some concerns": "Moderate",
+                 "3": "High", "h": "High", "high": "High"}
+
+        def word(v):
+            if v is None or (isinstance(v, float) and np.isnan(v)):
+                return None
+            t = str(v).strip().lower()
+            t = t[:-2] if t.endswith(".0") else t
+            return words.get(t)
+
+        nd = net_data[["studlab", "treat1", "treat2", col]].copy()
+        nd["studlab"] = nd["studlab"].astype(str)
+        by_pair, by_study = {}, {}
+        for s, a, b, v in nd.itertuples(index=False):
+            w = word(v)
+            if w:
+                by_pair.setdefault((s, frozenset((str(a), str(b)))), w)
+                by_study.setdefault(s, w)
+        if not by_study:
+            return None
+        out = []
+        for _, r in df.iterrows():
+            s = str(r["studlab"])
+            out.append(by_pair.get((s, frozenset((str(r["treat1"]), str(r["treat2"])))), by_study.get(s)))
+        return out if any(out) else None
+    except Exception:
+        return None
 
 
 def _orient_pairwise(df, orient, effect_size, log):
