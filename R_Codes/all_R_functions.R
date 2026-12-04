@@ -1050,6 +1050,15 @@ run_rankogram <- function(dat, i, small_values = "undesirable", nsim = 1000){
   if (sum(sel.narms) >= 1){dat <- dat %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
   nma <- netmeta(dat[[TE_col]], dat[[seTE_col]], dat$treat1, dat$treat2, dat$studlab,
                  sm = sm, common = FALSE, random = TRUE)
+  if (length(nma$trts) == 2) {
+    # two interventions: rankogram() of netmeta fails (it drops to a vector), and the probabilities are
+    # exact: P(first) = P(the estimate is on the better side) = pnorm(TE / seTE); the SUCRA is P(first)
+    a <- nma$trts[1]; b <- nma$trts[2]
+    z <- nma$TE.random[a, b] / nma$seTE.random[a, b]
+    p_a <- if (small_values == "desirable") pnorm(-z) else pnorm(z)
+    return(data.frame(treatment = c(a, b, a, b), rank = c(1, 1, 2, 2),
+                      probability = c(p_a, 1 - p_a, 1 - p_a, p_a), sucra = c(p_a, 1 - p_a, p_a, 1 - p_a)))
+  }
   set.seed(2026)  # the same probabilities each time
   rg <- rankogram(nma, nsim = nsim, common = FALSE, random = TRUE, small.values = small_values)
   m <- rg$ranking.matrix.random

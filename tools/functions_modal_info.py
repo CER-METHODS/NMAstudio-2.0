@@ -4,6 +4,7 @@ import dash_bootstrap_components as dbc
 from dash import html
 import numpy as np
 import re
+from tools.utils import modifier_name
 
 
 def _parse_first_numeric(val):
@@ -320,7 +321,7 @@ def display_modal_barplot(cell, value, rowdata, dots=False):
 
 def display_modal_text(cell, value, rowdata, outcome_names, net_data):
     if cell is None or len(cell) == 0:
-        return html.P(""), html.Span("")
+        return html.P(""), html.Span(""), ""  # three outputs: text, label, risk range
 
     rowdata = pd.DataFrame(rowdata)
 
@@ -536,7 +537,7 @@ def display_modal_data(cell, rowdata, df_modal, m, all_studies=False):
     return df.to_dict("records") if len(df) else []
 
 
-def display_modal_column(m, effect_modifiers, df_modal, all_studies=False):
+def display_modal_column(m, effect_modifiers, df_modal, all_studies=False, names=None):
     """Columns of the "Study information" table (white cells; the risk of bias coloured)."""
     metric = m.group(1)
     style_certainty = {
@@ -567,7 +568,7 @@ def display_modal_column(m, effect_modifiers, df_modal, all_studies=False):
             field = f"{eff_mod}1"
         else:
             continue
-        columns.append(col(eff_mod, field))
+        columns.append(col(modifier_name(eff_mod, names), field))
 
     rob = col("Risk of bias", "rob")
     rob["cellStyle"] = {"styleConditions": [
@@ -580,7 +581,7 @@ def display_modal_column(m, effect_modifiers, df_modal, all_studies=False):
 
 
 
-def all_studies_table(df, outcome_names, effect_modifiers):
+def all_studies_table(df, outcome_names, effect_modifiers, mod_names=None):
     """"See all studies" window: one row per study and comparison (as in the data: first intervention vs
     second), for each outcome its effect with the 95% CI and its risk of bias (column groups), then the
     study size and the effect modifiers. Returns (rows, columnDefs)."""
@@ -638,7 +639,7 @@ def all_studies_table(df, outcome_names, effect_modifiers):
     for eff_mod in effect_modifiers or []:
         field = eff_mod if eff_mod in base.columns else f"{eff_mod}1" if f"{eff_mod}1" in base.columns else None
         if field:
-            columns.append(col(eff_mod, field))
+            columns.append(col(modifier_name(eff_mod, mod_names), field))
 
     base = base.sort_values(["comparison", "study"])
     keep = ["studlab", "treat1", "treat2", "study", "comparison"] + \

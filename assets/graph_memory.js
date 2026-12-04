@@ -2,7 +2,8 @@
 // #cytoscape_skt2): the node positions the user drags are kept, also after changing page or reloading.
 //
 // - dropping a node saves the positions of all nodes (localStorage, per set of interventions, so another
-//   dataset never gets them), shared by all the graphs: a change on Results is used in NMA-KIT too;
+//   dataset never gets them), shared by all the graphs: a change on Results is used in NMA-KIT too, and
+//   the other graph of the same page (NMA-KIT summary / detailed report) takes them at once;
 // - when the graph is drawn again (page load, new outcome, resize...) the saved positions are put back;
 // - choosing another layout in "Graph Options" during the visit, or "Reset graph", forgets them, so the
 //   chosen layout shows.
@@ -48,15 +49,28 @@
                 if (p && isFinite(p.x) && isFinite(p.y)) { n.position({ x: p.x, y: p.y }); }
             });
         });
-        cy.fit(undefined, 30);
+        // a hidden graph (the other NMA-KIT report) is fitted when it is shown
+        var el = document.getElementById(id);
+        if (el && el.offsetParent) { cy.fit(undefined, 30); }
         return true;
+    }
+
+    // the other graphs on the page with the same interventions take the new positions at once
+    // (NMA-KIT: the summary and the detailed report graphs)
+    function share(id, cy) {
+        GRAPHS.forEach(function (other) {
+            if (other === id) { return; }
+            var el = document.getElementById(other);
+            var cy2 = el && el._cyreg && el._cyreg.cy;
+            if (cy2 && cy2.nodes().length && signature(cy2) === signature(cy)) { restore(other, cy2); }
+        });
     }
 
     function hook(id, el) {
         var cy = el && el._cyreg && el._cyreg.cy;
         if (!cy || cy.__nmaMemory) { return; }
         cy.__nmaMemory = { layout: null };
-        cy.on("dragfree", "node", function () { save(id, cy); });
+        cy.on("dragfree", "node", function () { save(id, cy); share(id, cy); });
         cy.on("layoutstop", function (evt) {
             var name = evt && evt.layout && evt.layout.options && evt.layout.options.name;
             var state = cy.__nmaMemory;

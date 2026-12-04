@@ -39,7 +39,9 @@ def __skt_options_forstplot(
 ):
     # df = df.sort_values(by='Reference')
     n_rows = len(df)
-    pval = consistency_data['p-value'].values[0].round(2)
+    pval = pd.to_numeric(pd.Series(consistency_data['p-value'].values[:1]), errors="coerce").iloc[0]
+    # no global test (e.g. two interventions, no closed loop): a dash, not a number
+    pval = round(float(pval), 2) if pd.notna(pval) and 0 <= float(pval) <= 1 else "\u2013"
     new_rows = pd.DataFrame(columns=df.columns)
     for idx in range(0, n_rows, n_treatments-1):
         new_rows.loc[idx / n_treatments-1, "Reference"] = df.loc[idx, "Reference"]

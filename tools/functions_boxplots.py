@@ -63,8 +63,8 @@ def _label(value):
     return name[:-1] if name.endswith("1") and len(name) > 1 else name
 
 
-def _finish(fig, df, value, any_selected, kind):
-    """Common layout: axes, mean line, note."""
+def _finish(fig, df, name, any_selected, kind):
+    """Common layout: axes, mean line, note (name: the effect modifier as shown)."""
     mean = float(df["value"].mean())
     lo, hi = float(df["value"].min()), float(df["value"].max())
     pad = (hi - lo) * 0.12 or (abs(hi) * 0.1 or 1)
@@ -102,7 +102,7 @@ def _finish(fig, df, value, any_selected, kind):
         tickfont=dict(size=11, color=MUTED), automargin=False, ticklabeloverflow="allow",
     )
     fig.update_yaxes(
-        title=dict(text=_label(value), standoff=8), range=[lo - pad, hi + pad], autorange=False,
+        title=dict(text=name, standoff=8), range=[lo - pad, hi + pad], autorange=False,
         showgrid=True, gridcolor=GRID, zeroline=False, showline=True, linecolor=LINE,
         ticks="outside", tickcolor=LINE, ticklen=4, tickfont=dict(color=MUTED),
     )
@@ -127,12 +127,14 @@ def _empty(kind):
     return fig
 
 
-def __update_boxplot(value, edges, net_data):
+def __update_boxplot(value, edges, net_data, label=None):
+    """label: the user's own name of the effect modifier (NMA-KIT), else the variable name."""
     if not value or not net_data:
         return _empty("box")
     df, value = _modifier_data(value, net_data)
     if df is None:
         return _empty("box")
+    name = label or _label(value)
     sel = _selected(edges)
     # three traces in all (it used to be two per comparison, slow to draw): the boxes, the boxes of the
     # comparisons selected in the network graph, and one invisible point per comparison for its pop-up
@@ -155,24 +157,24 @@ def __update_boxplot(value, edges, net_data):
     traces.append(go.Scatter(
         x=[c for c, _ in groups], y=[float(g["value"].median()) for _, g in groups], mode="markers",
         marker=dict(size=1, opacity=0), showlegend=False,
-        customdata=[_box_summary(c, g, value) for c, g in groups],
+        customdata=[_box_summary(c, g, name) for c, g in groups],
         hovertemplate="%{customdata}<extra></extra>",
         hoverlabel=dict(bgcolor="#fff", bordercolor=[HIGHLIGHT if c in sel else TEAL for c, _ in groups],
                         align="left"),
     ))
     fig = go.Figure(data=traces)
     fig.update_layout(boxmode="overlay")  # the two box traces share the comparison positions
-    fig = _finish(fig, df, value, bool(sel & set(df["Comparison"])), "box")
+    fig = _finish(fig, df, name, bool(sel & set(df["Comparison"])), "box")
     fig.update_layout(hovermode="x", hoverdistance=25)  # only the comparison under the mouse
     return fig
 
 
-def _box_summary(comp, group, value, max_studies=12):
+def _box_summary(comp, group, name, max_studies=12):
     """Text of the pop-up of one box: comparison, statistics, studies (long lists shortened)."""
     v = group["value"].astype(float)
     n = int(v.size)
     fmt = lambda x: f"{x:.2f}"
-    lines = [f"<b>{comp}</b>", f"<span style='color:{MUTED}'>{_label(value)}</span>",
+    lines = [f"<b>{comp}</b>", f"<span style='color:{MUTED}'>{name}</span>",
              f"Studies: <b>{n}</b>"]
     if n:
         sd = f" (SD {fmt(v.std())})" if n > 1 else ""
@@ -189,12 +191,13 @@ def _box_summary(comp, group, value, max_studies=12):
     return "<br>".join(lines)
 
 
-def __update_scatter(value, edges, net_data):
+def __update_scatter(value, edges, net_data, label=None):
     if not value or not net_data:
         return _empty("scatter")
     df, value = _modifier_data(value, net_data)
     if df is None:
         return _empty("scatter")
+    name = label or _label(value)
     sel = _selected(edges)
     has_size = "sample_size" in df.columns and pd.to_numeric(df["sample_size"], errors="coerce").notna().any()
     if has_size:
@@ -212,10 +215,10 @@ def __update_scatter(value, edges, net_data):
         fig.add_trace(go.Scatter(
             x=[comp] * len(group), y=group["value"], mode="markers", name=comp, marker=marker,
             customdata=custom,
-            hovertemplate="<b>%{x}</b><br>%{customdata[0]}<br>" + _label(value) + ": %{y:.2f}"
+            hovertemplate="<b>%{x}</b><br>%{customdata[0]}<br>" + name + ": %{y:.2f}"
                           + ("<br>Study size: %{customdata[1]:,.0f}" if has_size else "") + "<extra></extra>",
         ))
-    fig = _finish(fig, df, value, bool(sel & set(df["Comparison"])), "scatter")
+    fig = _finish(fig, df, name, bool(sel & set(df["Comparison"])), "scatter")
     if has_size:
         fig.layout.annotations[0].text += " · point size: study size"
     return fig

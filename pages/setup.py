@@ -607,6 +607,9 @@ dash.clientside_callback(
                 Object.keys(window.localStorage)
                     .filter(function(k) { return k.indexOf('nma_graph_pos::') === 0; })
                     .forEach(function(k) { window.localStorage.removeItem(k); });
+                // own names of the effect modifiers (NMA-KIT cards; the store is on the NMA-KIT page)
+                ['kt_modifier_names', 'kt_modifier_names-timestamp']
+                    .forEach(function(k) { window.localStorage.removeItem(k); });
             } catch (e) {}
             setTimeout(function() { window.location.reload(); }, 400);
         }

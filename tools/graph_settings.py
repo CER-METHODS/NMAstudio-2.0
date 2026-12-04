@@ -68,3 +68,30 @@ def register_graph_settings(graph_id, holders):
     def _restore(_id, stored):
         stored = stored if isinstance(stored, dict) else {}
         return [stored[k] if k in stored and stored[k] is not None else no_update for k in keys]
+
+
+def register_graph_sync(holders_a, holders_b):
+    """Two graphs on the same page (NMA-KIT summary and detailed report): a change of the options of one is
+    made in the other at once (the store above only sets them when a page opens)."""
+    from dash import ctx
+    keys = list(SETTINGS)
+    comps = [(holders_a[k], SETTINGS[k]) for k in keys] + [(holders_b[k], SETTINGS[k]) for k in keys]
+
+    @callback(
+        [Output(c, p, allow_duplicate=True) for c, p in comps],
+        [Input(c, p) for c, p in comps],
+        prevent_initial_call=True,
+    )
+    def _sync(*values):
+        n = len(keys)
+        out = [no_update] * (2 * n)
+        changed = set(ctx.triggered_prop_ids.values())  # several at once after "Reset graph"
+        for i, (c, _p) in enumerate(comps):
+            if c not in changed:
+                continue
+            j = i + n if i < n else i - n  # the same setting of the other graph
+            if comps[j][0] in changed:
+                continue  # both set at once (page opened: both from the store)
+            if values[j] != values[i]:
+                out[j] = values[i]
+        return out

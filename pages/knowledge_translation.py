@@ -5,7 +5,7 @@ import dash
 from dash import html, dcc, callback, Input, Output, State, ctx, no_update, clientside_callback, ALL
 import dash_bootstrap_components as dbc
 from tools.ui_components import empty_state
-from tools.utils import fit_header_widths
+from tools.utils import fit_header_widths, modifier_name
 import dash_daq as daq
 from dash.exceptions import PreventUpdate
 import base64
@@ -247,7 +247,8 @@ def show_forest_plot(cell, style_pair, forest_data_storage, rowData, net_data, o
         raise PreventUpdate
     from tools.functions_pairwise_plots import __update_forest_pairwise, pairwise_heterogeneity
     fig, style = __update_forest_pairwise([{"source": src, "target": trgt}], out_idx,
-                                          forest_data_storage, dict(style_pair or {}), net_data)
+                                          forest_data_storage, dict(style_pair or {}), net_data,
+                                          orient=(trgt, src))  # intervention vs comparator, as in the table
     style.update({"width": "100%", "display": "block"})
     return fig, style, pairwise_heterogeneity(src, trgt, out_idx, forest_data_storage)
 
@@ -261,9 +262,10 @@ def show_forest_plot(cell, style_pair, forest_data_storage, rowData, net_data, o
     Input("quickstart-grid", "cellClicked"),
     State("sktdropdown-out", "value"),
     State("net_data_STORAGE", "data"),
-    State("effect_modifiers_STORAGE", "data")
+    State("effect_modifiers_STORAGE", "data"),
+    State("kt_modifier_names", "data"),
 )
-def display_sktinfo3(cell, out_idx, net_data, effect_modifiers):
+def display_sktinfo3(cell, out_idx, net_data, effect_modifiers, mod_names=None):
     treat_comp = num_RCT = num_sample = text_info = ''
 
     if not cell or cell.get('colId') != "Treatment" or not cell.get('value'):
@@ -299,7 +301,8 @@ def display_sktinfo3(cell, out_idx, net_data, effect_modifiers):
         col = modif + '1' if modif + '1' in dat_extract.columns else modif
         if col in dat_extract.columns:
             mean_val = pd.to_numeric(dat_extract.drop_duplicates("studlab")[col], errors="coerce").mean()
-            rows.append(kt_stat(f"Mean {modif}", "–" if pd.isna(mean_val) else round(mean_val, 2)))
+            rows.append(kt_stat(f"Mean {modifier_name(modif, mod_names)}",
+                                "–" if pd.isna(mean_val) else round(mean_val, 2)))
     text_info = [html.Div("Potential effect modifiers", className="kt-detail-section")] + rows if rows else ""
 
     return treat_comp, num_RCT, num_sample, text_info
@@ -470,12 +473,15 @@ from tools.functions_boxplots import __update_boxplot, __update_scatter
               State('cytoscape_skt2', 'selectedEdgeData'),
               State('cytoscape_skt', 'selectedEdgeData'),
               State('net_data_STORAGE', 'data'),
+              Input('kt_modifier_names', 'data'),
               )
-def update_boxplot_scatter(scatter, value, is_open, summary_shown, edges_summary, edges_detailed, net_data):
+def update_boxplot_scatter(scatter, value, is_open, summary_shown, edges_summary, edges_detailed, net_data,
+                           mod_names=None):
     edges = edges_summary if summary_shown else edges_detailed
+    label = modifier_name(value, mod_names) if value else None  # the user's own name (effect modifier cards)
     if scatter:
-        return __update_scatter(value, edges, net_data)
-    return __update_boxplot(value, edges, net_data)
+        return __update_scatter(value, edges, net_data, label)
+    return __update_boxplot(value, edges, net_data, label)
 
 
 # "Download" in the transitivity window: the plot as PNG
@@ -563,14 +569,16 @@ for prefix, graph_id in KT_GRAPHS.items():
         """
         function(n) {
             if (!n) { return window.dash_clientside.no_update; }
-            var el = document.getElementById('%s');
-            var cy = el && el._cyreg && el._cyreg.cy;
-            if (cy) {
-                cy.elements().unselect();
+            // both NMA-KIT graphs: "Reset graph" in one report resets the graph of the other too
+            ['cytoscape_skt2', 'cytoscape_skt'].forEach(function(id) {
+                var el = document.getElementById(id);
+                var cy = el && el._cyreg && el._cyreg.cy;
+                if (!cy) { return; }
+                if (id === '%s') { cy.elements().unselect(); }
                 setTimeout(function() {
-                    cy.layout({name: 'circle', fit: true, padding: 30, animate: false}).run();
+                    cy.layout({name: 'circle', fit: !!el.offsetParent, padding: 30, animate: false}).run();
                 }, 1500);
-            }
+            });
             return window.dash_clientside.no_update;
         }
         """ % graph_id,
@@ -652,10 +660,12 @@ from tools.functions_generate_text_info import __generate_text_info__
     Input("treat_instruction", "data"),  # the "Select a node or edge" note appears once descriptions are uploaded
     State("sktdropdown-out", "value"),
     State("net_data_STORAGE", "data"),
-    State("effect_modifiers_STORAGE", "data")
+    State("effect_modifiers_STORAGE", "data"),
+    State("kt_modifier_names", "data"),
 )
-def generate_text_info(nodedata, edgedata,  instruct_data, out_idx, net_data, effect_modifiers):
-    return __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data, effect_modifiers)
+def generate_text_info(nodedata, edgedata,  instruct_data, out_idx, net_data, effect_modifiers, mod_names=None):
+    return __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data, effect_modifiers,
+                                  mod_names)
 
 
 @callback(
@@ -1244,10 +1254,11 @@ from tools.functions_modal_info import display_modal_data, display_modal_column
     State('grid_treat_compare','rowData'),
     State("net_data_STORAGE", "data"),
     State("effect_modifiers_STORAGE", "data"),
+    State("kt_modifier_names", "data"),
     prevent_initial_call=True
 )
 
-def display_modaldata(cell, rowdata, net_data, effect_modifiers):
+def display_modaldata(cell, rowdata, net_data, effect_modifiers, mod_names=None):
     """Study information table of the window: the studies of the clicked comparison."""
     if not cell or len(cell) == 0:
         raise PreventUpdate
@@ -1264,7 +1275,7 @@ def display_modaldata(cell, rowdata, net_data, effect_modifiers):
         raise PreventUpdate
     
     data = display_modal_data(cell, rowdata, df_modal, m)
-    colunmdef = display_modal_column(m, effect_modifiers, df_modal)
+    colunmdef = display_modal_column(m, effect_modifiers, df_modal, names=mod_names)
     return data, fit_header_widths(colunmdef)
 
 
@@ -1289,16 +1300,17 @@ def toggle_all_studies(_a, _b, _close):
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
     State("effect_modifiers_STORAGE", "data"),
+    State("kt_modifier_names", "data"),
     prevent_initial_call=True,
 )
-def fill_all_studies(is_open, net_data, outcome_names, effect_modifiers):
+def fill_all_studies(is_open, net_data, outcome_names, effect_modifiers, mod_names=None):
     """Every study and comparison, with the effect and risk of bias of every outcome."""
     if not is_open or not net_data:
         raise PreventUpdate
     from tools.utils import get_net_data_json
     from tools.functions_modal_info import all_studies_table
     df = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
-    rows, columns = all_studies_table(df, outcome_names, effect_modifiers)
+    rows, columns = all_studies_table(df, outcome_names, effect_modifiers, mod_names=mod_names)
     return rows, fit_header_widths(columns)
 
 
@@ -2577,6 +2589,8 @@ def kt_effect_modifier_warning(_path, effect_modifiers, results_ready):
 
 
 # Graph Options, font size and node & edge size: kept across pages and shared with the Results graph
-from tools.graph_settings import register_graph_settings, kt_holders
+from tools.graph_settings import register_graph_settings, register_graph_sync, kt_holders
 for _prefix, _graph_id in KT_GRAPHS.items():
     register_graph_settings(_graph_id, kt_holders(_prefix))
+# a change made in the graph of one report is made in the graph of the other report too
+register_graph_sync(kt_holders("kt"), kt_holders("kt2"))

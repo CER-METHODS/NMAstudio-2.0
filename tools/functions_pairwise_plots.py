@@ -7,8 +7,11 @@ from tools.forest_plot_builder import forest_figure, fmt_interval
 
 
 def __update_forest_pairwise(
-    edge, outcome_idx, forest_data_prws, style_pair, net_storage
+    edge, outcome_idx, forest_data_prws, style_pair, net_storage, orient=None
 ):
+    """Pairwise forest plot of edge[0] (source - target). orient=(a, b): draw the comparison as a vs b
+    (studies stored as b vs a are inverted), e.g. intervention vs comparator in NMA-KIT; without it the
+    order of the data (treat1 vs treat2) is kept."""
     # Initialize style as dict if None
     if style_pair is None:
         style_pair = {}
@@ -91,6 +94,8 @@ def __update_forest_pairwise(
         # ---------- draw (shared look: tools/forest_plot_builder.py) ----------
         effect_size = df.columns[0]
         log = effect_size in ("RR", "OR", "HR")
+        if orient:
+            df = _orient_pairwise(df, orient, effect_size, log)
         first = df.iloc[0]
 
         def num(v):
@@ -163,6 +168,40 @@ def __update_forest_pairwise(
     return empty_prompt_figure(
         "Click a comparison (edge) in the network graph<br>to see its pairwise forest plot"
     ), style_pair
+
+
+def _orient_pairwise(df, orient, effect_size, log):
+    """Rows of a pairwise meta-analysis as orient[0] vs orient[1]: the rows stored the other way round get
+    their estimates inverted (1/x on the ratio scale, -x otherwise), lower and upper limits swapped, and
+    treat1/treat2 exchanged; the summary (diamond, prediction interval) follows the first row."""
+    a, b = str(orient[0]), str(orient[1])
+    df = df.copy()
+    flip = (df["treat1"].astype(str) == b) & (df["treat2"].astype(str) == a)
+    if not flip.any():
+        return df
+
+    def inv(v):
+        v = pd.to_numeric(v, errors="coerce")
+        return 1 / v if log else -v
+
+    pairs = [(effect_size, None), ("CI_lower", "CI_upper")]
+    if bool(flip.iloc[0]):
+        pairs += [("TE_diamond", None), ("CI_lower_diamond", "CI_upper_diamond"), ("Predict_lo", "Predict_up")]
+    for lo, hi in pairs:
+        rows = flip if lo in (effect_size, "CI_lower") else pd.Series(True, index=df.index)
+        if lo not in df.columns or (hi and hi not in df.columns):
+            continue
+        df[lo] = pd.to_numeric(df[lo], errors="coerce").astype(float)
+        if hi is None:
+            df.loc[rows, lo] = inv(df.loc[rows, lo])
+        else:
+            df[hi] = pd.to_numeric(df[hi], errors="coerce").astype(float)
+            new_lo, new_hi = inv(df.loc[rows, hi]), inv(df.loc[rows, lo])
+            df.loc[rows, lo], df.loc[rows, hi] = new_lo, new_hi
+    t1 = df["treat1"].copy()
+    df.loc[flip, "treat1"] = df.loc[flip, "treat2"]
+    df.loc[flip, "treat2"] = t1[flip]
+    return df
 
 
 def pairwise_heterogeneity(src, trgt, outcome_idx, forest_data_prws):

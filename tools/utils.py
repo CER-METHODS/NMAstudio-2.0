@@ -110,6 +110,13 @@ def study_names(df):
     return {str(a): str(b) for a, b in zip(sub["studlab"], sub["study_name"]) if str(b).strip()}
 
 
+def modifier_name(var, names=None):
+    """The name shown for an effect modifier: the user's own name (typed in the effect modifier cards of
+    NMA-KIT, kt_modifier_names), else the variable name."""
+    own = names.get(var) if isinstance(names, dict) else None
+    return own or str(var)
+
+
 def apply_r_func(func, df):
     """Apply R function with proper conversion context for threading."""
     df = _process_rob_column(df)

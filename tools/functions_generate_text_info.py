@@ -5,6 +5,7 @@ from dash import html
 import dash_bootstrap_components as dbc
 import base64
 import io
+from tools.utils import modifier_name
 
 # def __generate_text_info__(nodedata, edgedata,  contents, filename, out_idx, net_data, effect_modifiers):
 #     # Default message
@@ -125,7 +126,7 @@ import io
 
 
 
-def __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data, effect_modifiers):
+def __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data, effect_modifiers, names=None):
 
     # ---- READ CSV ONCE ----
     describ_df = None
@@ -213,7 +214,7 @@ def __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data,
             if col in dat_extract.columns:
                 # the study values are means (e.g. mean age): average over the studies of this comparison
                 mean_val = round(pd.to_numeric(dat_extract[col], errors="coerce").mean(), 2)
-                text_info += f'Mean {modif}: {mean_val}\n'
+                text_info += f'Mean {modifier_name(modif, names)}: {mean_val}\n'
 
         modifiers_info = html.Span(
             text_info,
