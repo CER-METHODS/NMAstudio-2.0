@@ -377,11 +377,15 @@
     grid-row: 2;
 }
 
-/* the diagram fills the taller network panel */
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) #cytoscape {
-    flex: 1 1 0; /* size from the panel, not from the canvas cytoscape drew earlier */
-    height: auto !important;
-    min-height: 70vh;
+/* the network panel keeps its own height (not stretched to the results boxes next to it, which can be very long):
+   the graph is 50% of the window by default, and the user makes it taller or shorter with the handle at the bottom of
+   the panel (assets/box_resize.js) */
+:is(.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])), .nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]))) > #one-half-1 {
+    align-self: start;
+}
+:is(.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])), .nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]))) #cytoscape {
+    flex: none;
+    min-height: 0;
     overflow: hidden;
 }
 
@@ -432,12 +436,6 @@
     margin: 0 !important;
 }
 
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) #cytoscape {
-    flex: 1 1 0;
-    height: auto !important;
-    min-height: 60vh;
-    overflow: hidden;
-}
 
 /* Both results boxes expanded: one under the other across the full width, the network graph below them (as on
    the CINeMA evaluation page) */

@@ -928,17 +928,18 @@
     grid-template-areas: "net sl" "net ind";
     grid-template-rows: auto 1fr;
 }
-/* the network box reaches the bottom of the boxes next to it, the graph filling it (as on the Results page) */
+/* the network box: its own height (not stretched to the boxes next to it, which can be very long); the user makes it
+   taller or shorter with the handle at its bottom (assets/box_resize.js, which sets the graph height inline) */
 .cinema-page .cinema-eval-boxes .cinema-network-box {
     grid-area: net;
-    align-self: stretch;
+    align-self: start;
     display: flex;
     flex-direction: column;
 }
 .cinema-page .cinema-eval-boxes .cinema-network-box #cytoscape_cinema {
-    flex: 1 1 auto;
-    height: 0 !important;   /* grows to fill the box, but does not hold the box open when the layout changes */
-    min-height: 62vh;
+    flex: none;
+    height: 50vh !important;
+    min-height: 0;
 }
 /* top box: within-study bias or imprecision; bottom box: indirectness or heterogeneity / incoherence */
 .cinema-page .cinema-eval-boxes :is(#cinema-box-sl, #cinema-box-imp, #cinema-box-rbpw, #cinema-box-rep) { grid-area: sl; }
@@ -1375,7 +1376,10 @@
     box-shadow: var(--shadow-sm);
 }
 
-.cinema-page .cinema-rb-note-lines { display: flex; flex-direction: column; gap: 0.45em; }
+.cinema-page .cinema-rb-note-lines { display: flex; flex-direction: column; gap: 0.45em;
+                                    /* long notes wrap inside the box (they were cut at its right) */
+                                    flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cinema-page .cinema-rb-note-lines li { white-space: normal; }
 .cinema-page .cinema-rb-note-secondary { font-size: 0.92em; color: var(--c-ink-muted); }
 
 /* the demo project: its results were computed with other default options */

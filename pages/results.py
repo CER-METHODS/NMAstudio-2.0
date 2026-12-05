@@ -448,7 +448,7 @@ layout = html.Div(
 
                             elements=[],
                             style={
-                                "height": "70vh",
+                                "height": "50vh",   # as style_neplot (toggle_expand_views)
                                 "width": "100%",
                                 "margin-top": "10px",
                                 "z-index": "999",
@@ -2948,7 +2948,7 @@ def toggle_expand_views(
     style_no = {"display": "none"}
     style_height = {"display": "block", "height": "100%"}
     style_neplot = {
-        "height": "75vh",
+        "height": "50vh",   # smaller by default; the handle at the bottom of the panel makes it taller
         "width": "100%",
         "margin-top": "10px",
         "z-index": "999",
