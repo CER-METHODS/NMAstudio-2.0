@@ -2,6 +2,7 @@
 
 import dash
 import pandas as pd
+import io
 import json
 import os
 import re
@@ -587,6 +588,15 @@ def empty_stt(_nclicks, storagium):
     # Guard: only proceed if user actually clicked (not on initial page load)
     if not _nclicks or _nclicks == 0:
         return [dash.no_update] * (len(STORAGEOUTPUT) + len(SKT_STORAGE_KEYS) + 2)
+    # CINeMA evaluation: the contributions and estimates of this project are computed again next time
+    try:
+        from tools.functions_cinema_eval import forget_project
+        from tools.utils import get_net_data_json
+        net = storagium[__get_state_of("net_data_STORAGE")]
+        if net:
+            forget_project(pd.read_json(io.StringIO(get_net_data_json(net)), orient="split"))
+    except Exception as e:
+        print(f"[CINeMA] reset: {e}")
     res = __load_project(storagium, EMPTY_STORAGE)
     idx = __get_state_of("results_ready_STORAGE")
     print(f"[DEBUG] empty_stt (reset): results_ready at index {idx} = {res[idx]}")
@@ -914,11 +924,9 @@ def guess_variables_from_names(names, values, outcometype, data_format, contents
     if not ids or not contents or editing or not any(v in (None, "") for v in values):
         raise PreventUpdate
     columns = list(parse_contents(contents, filename).columns)
-    out, k_of, cache = [], {}, {}
+    out, cache = [], {}
     for id_, v in zip(ids, values):
-        i = int(id_["index"])
-        k = k_of.get(i, 0)
-        k_of[i] = k + 1
+        i, k = (int(x) for x in str(id_["index"]).split("-"))   # "outcome-field"
         if v not in (None, ""):
             out.append(dash.no_update)
             continue
@@ -1257,16 +1265,18 @@ def exclusive_skip_effect_modifiers(modifiers, skip):
     State("effect_modifier_checkbox", "value"),
     State("no_effect_modifier", "value"),
     State("import_edit_RUN", "data"),
+    Input({"type": "indirselectors", "index": ALL}, "value"),
 )
 def update_effect_modifier_options(
     search_value_format, overall_columns, outcome_columns, rob_columns, contents, filename, current, current_skip,
-    preset=None,
+    preset=None, indir_columns=None,
 ):
     # "Import new data": the effect modifiers (or Skip) of the last import, until the user chooses
     if preset and not current and not current_skip:
         current = preset.get("modifiers") or []
         current_skip = ["no"] if preset.get("skip") else []
-    used_columns = list(overall_columns or []) + list(outcome_columns or []) + list(rob_columns or [])
+    used_columns = (list(overall_columns or []) + list(outcome_columns or []) + list(rob_columns or [])
+                    + list(indir_columns or []))
     return __effect_modifier_options(
         search_value_format, contents, filename, used_columns, current, current_skip
     )
@@ -1498,6 +1508,7 @@ def __treatment_names_display(treatment_options):
         State("no_effect_modifier", "value"),
         State({"type": "robselectors", "index": ALL}, "value"),
         State({"type": "outcomeprimary", "index": ALL}, "value"),
+        State({"type": "indirselectors", "index": ALL}, "value"),
     ],
     prevent_initial_call=True,
 )
@@ -1521,6 +1532,7 @@ def data_trans(
     no_effect_modifier,
     robselectors=None,
     league_outcomes=None,
+    indirselectors=None,
 ):
     # "Submit and setup analysis" -> /setup-analysis; "Import existing results" -> /import-results (the same import)
     to_results = dash.ctx.triggered_id == "import_results_button"
@@ -1586,6 +1598,7 @@ def data_trans(
             False,  # results_ready - not set here anymore
             robselectors=robselectors,
             button_id="upload_modal_data2",
+            indirselectors=indirselectors,
         )
         # Prepare outcome names storage
         # outcome_names_input is a list of outcome names from the input fields
@@ -1660,6 +1673,7 @@ def data_trans(
                 "direction": list(directionselectors or []),
                 "variables": _outcome_variable_groups(variableselectors, outcome_type, search_value_format),
                 "rob": list(robselectors or []),
+                "indirect": list(indirselectors or []),
                 "league": league_outcomes or [],
                 "modifiers": list(effect_modifier_checkbox or []),
                 "skip": bool(no_effect_modifier),
@@ -1702,18 +1716,19 @@ def data_trans(
         Output("para-check-data-modal", "children"),
     ],
     Input("modal_data_checks", "is_open"),
-    [State("number_outcomes_STORAGE", "data"), State("net_data_STORAGE", "data")],
+    [State("number_outcomes_STORAGE", "data"), State("net_data_STORAGE", "data"),
+     State("outcome_names_STORAGE", "data")],
     prevent_initial_call=True,
 )
 def modal_submit_checks_DATACHECKS(
-    modal_data_checks_is_open, num_outcomes, net_data_STORAGE
+    modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names=None
 ):
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
         return [dash.no_update, dash.no_update]
 
     result = __modal_submit_checks_DATACHECKS(
-        modal_data_checks_is_open, num_outcomes, net_data_STORAGE
+        modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names
     )
     # result[0] = html.P element for display, result[1] = "__Para_Done__" marker
     return [result[1], result[0]]
@@ -2147,60 +2162,10 @@ def enable_protocol_link_button(value):
     return not bool(value)
 
 
-# Validate and sanitize protocol link URL
+# Validate and sanitize protocol link URL (shared with the publication link of NMA-KIT: tools/utils.py)
 def __validate_protocol_link(value):
-    """
-    Validate and sanitize protocol link URL.
-    Accepts: http/https URLs, DOI formats (doi:10.xxx or 10.xxx/yyy)
-    Returns (sanitized_url, is_valid, error_message)
-    """
-    if not value:
-        return None, False, "URL cannot be empty"
-
-    # Strip whitespace
-    url = value.strip()
-
-    # Basic length check
-    if len(url) < 5:
-        return None, False, "URL/DOI is too short"
-    if len(url) > 2000:
-        return None, False, "URL/DOI is too long"
-
-    # Check for DOI format (doi:10.xxxx/yyyy or just 10.xxxx/yyyy)
-    # DOI pattern: 10.prefix/suffix where prefix is 4+ digits
-    doi_pattern = r"^(doi:)?(10\.\d{4,}(?:\.\d+)*/\S+)$"
-    doi_match = re.match(doi_pattern, url, re.IGNORECASE)
-    if doi_match:
-        # Convert DOI to https://doi.org/ URL
-        doi_id = doi_match.group(2)
-        url = f"https://doi.org/{doi_id}"
-        return url, True, None
-
-    # Parse URL
-    try:
-        parsed = urlparse(url)
-
-        # If no scheme, auto-prefix https://
-        if not parsed.scheme:
-            url = "https://" + url
-            parsed = urlparse(url)
-        # If scheme exists but is not http/https, reject
-        elif parsed.scheme not in ("http", "https"):
-            return None, False, "URL must use http or https (or DOI format)"
-
-        # Check netloc (domain)
-        if not parsed.netloc:
-            return None, False, "Invalid URL format"
-
-        # Basic domain validation
-        domain_pattern = r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}(:\d+)?$"
-        if not re.match(domain_pattern, parsed.netloc):
-            return None, False, "Invalid domain in URL"
-
-        return url, True, None
-
-    except Exception:
-        return None, False, "Invalid URL format"
+    from tools.utils import validate_link
+    return validate_link(value)
 
 
 # Save protocol link to STORAGE when OK button is clicked

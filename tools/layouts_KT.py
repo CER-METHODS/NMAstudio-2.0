@@ -185,14 +185,16 @@ def kt_network_tools(prefix, graph_options, extra=None):
         [
             html.Div(
                 [
-                    html.Div([graph_options, extra] if extra is not None else graph_options,
+                    html.Div([graph_options] + (list(extra) if isinstance(extra, (list, tuple)) else [extra])
+                             if extra is not None else graph_options,
                              className="network-toolbar-group"),
                     html.Div(
                         [
                             panel_action("/assets/icons/download.png", "Download", f"{prefix}-network-download"),
                             dbc.Tooltip("Download the network graph (PNG)", placement="top",
                                         target=f"{prefix}-network-download"),
-                            zoom_buttons("#cytoscape_skt2" if prefix == "kt" else "#cytoscape_skt"),
+                            zoom_buttons({"kt": "#cytoscape_skt2", "kt2": "#cytoscape_skt",
+                                          "cin": "#cytoscape_cinema"}.get(prefix, "#cytoscape_skt")),
                             html.Button(
                                 [html.Span("↺", className="network-reset-icon"), "Reset graph"],
                                 id=f"{prefix}-network-reset",
@@ -344,6 +346,32 @@ def switch_table():
                                        className="kt-protocol-link"),
                             ],
                             className="ui-intro",
+                        ),
+                        # publication of the review (if published): added here, saved with the project
+                        # (publication_link_STORAGE; kt_publication_* callbacks in pages/knowledge_translation.py)
+                        html.P(
+                            [
+                                html.Span("Publication: ", className="kt-protocol-label"),
+                                html.A("Not provided", id="skt_publication_link", target="_blank",
+                                       className="kt-protocol-link"),
+                                html.Button("Add link", id="kt_pub_edit", n_clicks=0, type="button",
+                                            className="kt-pub-edit",
+                                            title="Add the link or DOI of the published review"),
+                                html.Span(
+                                    [
+                                        dcc.Input(id="kt_pub_input", type="text", debounce=False,
+                                                  placeholder="Link or DOI of the publication",
+                                                  className="kt-pub-input", n_submit=0),
+                                        html.Button("Save", id="kt_pub_save", n_clicks=0, type="button",
+                                                    className="kt-pub-save"),
+                                        html.Button("Cancel", id="kt_pub_cancel", n_clicks=0, type="button",
+                                                    className="kt-pub-cancel"),
+                                        html.Span("", id="kt_pub_error", className="kt-pub-error"),
+                                    ],
+                                    id="kt_pub_editor", className="kt-pub-editor", style={"display": "none"},
+                                ),
+                            ],
+                            className="ui-intro kt-publication",
                         ),
                     ],
                     className="ui-hero-text",

@@ -162,3 +162,1222 @@
     }
 
 }
+
+/* ---------- the choice: upload the reports / evaluate in NMAstudio ---------- */
+
+.cinema-page .cinema-choice-section,
+.cinema-page .cinema-panel {
+    max-width: 1040px; /* same width as the setup page */
+    margin: 0 auto 1.25em;
+}
+
+.cinema-page .cinema-choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1em;
+}
+
+.cinema-page .cinema-choice {
+    /* !important: dcc.RadioItems puts an inline display on each label */
+    display: flex !important;
+    align-items: flex-start;
+    gap: 0.75em;
+    margin: 0;
+    padding: 1em 1.1em;
+    background: var(--c-surface);
+    border: 1.5px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.cinema-page .cinema-choice:hover {
+    border-color: var(--c-primary);
+    box-shadow: var(--shadow-md);
+}
+
+.cinema-page .cinema-choice:has(input:checked) {
+    border-color: var(--c-primary);
+    background: var(--c-primary-soft);
+}
+
+.cinema-page .cinema-choice-input {
+    margin: 0.35em 0 0;
+    accent-color: var(--c-primary);
+    flex: none;
+}
+
+.cinema-page .cinema-choice-label {
+    display: flex;
+    gap: 0.75em;
+    min-width: 0;
+}
+
+.cinema-page .cinema-choice-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.2em;
+    height: 2.2em;
+    font-size: 1em;
+    font-weight: 700;
+    color: var(--c-primary-dark);
+    background: var(--c-primary-soft);
+    border-radius: 50%;
+}
+
+.cinema-page .cinema-choice:has(input:checked) .cinema-choice-icon {
+    color: #fff;
+    background: var(--c-primary);
+}
+
+.cinema-page .cinema-choice-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25em;
+    min-width: 0;
+}
+
+.cinema-page .cinema-choice-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    font-size: 1.05em;
+    font-weight: 600;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-choice-text {
+    font-size: 0.9em;
+    line-height: 1.5;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-choice-badge {
+    display: inline-block;
+    padding: 0.1em 0.6em;
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--c-accent-dark);
+    background: var(--c-accent-soft);
+    border-radius: 999px;
+}
+
+/* panel of the chosen way */
+.cinema-page .cinema-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75em;
+    margin-bottom: 1em;
+}
+
+.cinema-page .cinema-panel-title {
+    font-size: 1.1em;
+    font-weight: 600;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-empty {
+    padding: 1.1em 1.2em;
+    font-size: 0.95em;
+    color: var(--c-ink-muted);
+    background: var(--c-canvas);
+    border: 1px dashed var(--c-border);
+    border-radius: var(--radius-lg);
+}
+
+/* "Evaluate in NMAstudio": not built yet */
+.cinema-page .cinema-soon {
+    padding: 1.25em 1.4em;
+    background: var(--c-surface);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.cinema-page .cinema-soon .cinema-panel-head {
+    justify-content: flex-start;
+}
+
+.cinema-page .cinema-soon-text {
+    margin: 0 0 0.9em;
+    font-size: 0.95em;
+    line-height: 1.6;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-soon-muted {
+    margin: 0.9em 0 0;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-domains {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5em 1.5em;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cinema-page .cinema-domains li {
+    min-width: 0;
+    white-space: normal;   /* the descriptions wrap inside their box */
+    overflow-wrap: anywhere;
+    padding: 0.6em 0.8em;
+    font-size: 0.9em;
+    line-height: 1.45;
+    color: var(--c-ink-muted);
+    background: var(--c-canvas);
+    border-radius: var(--radius-md);
+}
+
+.cinema-page .cinema-domains li b {
+    color: var(--c-ink);
+}
+
+@media (max-width: 768px) {
+    .cinema-page .cinema-choices,
+    .cinema-page .cinema-domains {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* "Open CINeMA" inside the "Upload CINeMA reports" card */
+.cinema-page .cinema-choice .cinema-open {
+    align-self: flex-start;
+    margin-top: 0.5em;
+    padding: 0.35em 0.9em;
+    font-size: 0.88em;
+}
+
+/* "Go" (Run the evaluation in NMAstudio): a larger button */
+.cinema-page .cinema-choice .cinema-go {
+    min-width: 7em;
+    padding: 0.55em 1.6em;
+    font-size: 1em;
+    font-weight: 700;
+}
+
+/* ---------- evaluation in NMAstudio: controls + two boxes (network graph | domain), as on Results ---------- */
+
+.cinema-page .cinema-eval {
+    width: min(94vw, 1560px);
+    margin: 0 auto 2em;
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.cinema-page .cinema-eval-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1em 2em;
+    margin-bottom: 1.25em;
+    padding: 1em 1.25em;
+    background: var(--c-surface);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.cinema-page .cinema-eval-title {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3em;
+    margin-right: auto;
+}
+
+.cinema-page .cinema-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3em;
+    margin: 0;
+}
+
+.cinema-page .cinema-field-label {
+    font-size: 0.85em;
+    font-weight: 600;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-select {
+    min-width: 14em;
+}
+
+.cinema-page .cinema-domain-select {
+    min-width: 22em;
+}
+
+.cinema-page .cinema-eval-boxes {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 1.25em;
+    align-items: start;
+}
+
+.cinema-page .cinema-box {
+    min-width: 0;
+    padding: 1em 1.1em;
+    background: var(--c-surface);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.cinema-page .cinema-box-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em;
+    margin-bottom: 0.4em;
+}
+
+.cinema-page .cinema-box-title {
+    font-size: 1.15em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-box-sub {
+    font-size: 0.9em;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-box-text {
+    margin: 0 0 0.9em;
+    font-size: 0.9em;
+    line-height: 1.55;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75em;
+    margin-bottom: 0.6em;
+}
+
+.cinema-page .cinema-option {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35em;
+}
+
+.cinema-page .cinema-rules-help {
+    margin: 0 0 0.8em;
+    font-size: 0.88em;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-rules-help summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--c-primary-dark);
+}
+
+.cinema-page .cinema-rules-help ul {
+    margin: 0.4em 0 0;
+    padding-left: 1.2em;
+    line-height: 1.5;
+}
+
+.cinema-page .cinema-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em 0.6em;
+    margin-bottom: 0.6em;
+    font-size: 0.9em;
+}
+
+.cinema-page .cinema-summary-what {
+    margin-right: 0.4em;
+    font-weight: 600;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-summary-hint {
+    color: var(--c-accent-dark);
+    font-weight: 600;
+}
+
+.cinema-page .cinema-chip {
+    padding: 0.1em 0.6em;
+    border: 1px solid;
+    border-radius: 999px;
+    background: #fff;
+}
+
+.cinema-page .cinema-edit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+    margin-bottom: 0.6em;
+    padding: 0.5em 0.75em;
+    background: var(--c-primary-soft);
+    border-radius: var(--radius-md);
+}
+
+.cinema-page .cinema-edit-name {
+    font-weight: 600;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-edit-select {
+    min-width: 12em;
+}
+
+.cinema-page .cinema-fig-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75em;
+    margin-bottom: 0.3em;
+}
+
+.cinema-page .cinema-note-inline {
+    font-size: 0.88em;
+    color: var(--c-ink-muted);
+}
+
+/* long lists of comparisons: the chart scrolls inside the box */
+.cinema-page .cinema-fig-scroll {
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.cinema-page .cinema-fig-scroll .js-plotly-plot .cursor-crosshair,
+.cinema-page .cinema-fig-scroll .js-plotly-plot .bars path {
+    cursor: pointer;
+}
+
+@media (max-width: 1100px) {
+    .cinema-page .cinema-eval-boxes {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* evaluation page: the contribution method in the top bar, with its references */
+.cinema-page .cinema-method-field {
+    flex: 1 1 100%;
+}
+
+.cinema-page .cinema-refs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+    margin: 0.3em 0 0;
+    font-size: 0.8em;
+    line-height: 1.45;
+    color: var(--c-ink-muted);
+}
+
+.cinema-page .cinema-refs a {
+    color: var(--c-primary-dark);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    word-break: break-all;
+}
+
+/* as wide as the evaluation below (as on the Results page); .ui-hero: beats the theme's width (theme.css loads later) */
+.cinema-page .ui-hero.cinema-eval-hero {
+    width: min(94vw, 1560px);
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.cinema-page .cinema-eval-nodata {
+    max-width: 1040px;
+    margin: 0 auto 1.25em;
+}
+
+/* CINeMA page: the domains of the evaluation and their status; "Go to the evaluation" */
+.cinema-page .cinema-domain-status {
+    display: inline-block;
+    margin-left: 0.5em;
+    padding: 0 0.5em;
+    font-size: 0.78em;
+    font-weight: 700;
+    color: var(--c-accent-dark);
+    background: var(--c-accent-soft);
+    border-radius: 999px;
+}
+
+.cinema-page .cinema-domain-status.is-ready {
+    color: #fff;
+    background: var(--c-primary);
+}
+
+.cinema-page .cinema-go-panel {
+    margin-top: 1em;
+    padding: 0.55em 1.4em;
+    font-weight: 700;
+}
+
+/* rule "Thresholds": the two percentages */
+.cinema-page .cinema-thresholds {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45em;
+    padding: 0.7em 0.9em;
+    background: var(--c-canvas);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-md);
+    font-size: 0.9em;
+    color: var(--c-ink);
+}
+
+.cinema-page .cinema-thr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em;
+    margin: 0;
+    font-weight: 500;
+}
+
+.cinema-page .cinema-thr-input {
+    width: 5em;
+    padding: 0.2em 0.4em;
+    border: 1px solid var(--c-border);
+    border-radius: 6px;
+    text-align: right;
+}
+
+.cinema-page .cinema-thr-else {
+    color: var(--c-ink-muted);
+}
+
+/* "How the rules work": dark text (a global style made the summary and the list white) */
+.cinema-page details.cinema-rules-help,
+.cinema-page details.cinema-rules-help li,
+.cinema-page details.cinema-rules-help p {
+    color: var(--c-ink-muted) !important;
+}
+
+.cinema-page details.cinema-rules-help summary {
+    color: var(--c-primary-dark) !important;
+    background: none !important;
+}
+
+.cinema-page details.cinema-rules-help b {
+    color: var(--c-ink) !important;
+}
+
+/* evaluation page: lists wrap (a global rule keeps list items on one line) and the choices start on the left */
+.cinema-page .cinema-rules-help ul,
+.cinema-page .cinema-rules-help li {
+    white-space: normal !important;
+}
+
+.cinema-page .cinema-rules-help p,
+.cinema-page .cinema-rules-help .cinema-refs {
+    text-align: left;
+}
+
+.cinema-page .cinema-rule {
+    justify-content: flex-start !important;
+}
+
+/* CINeMA reference in the title box of the evaluation page */
+.cinema-page .cinema-hero-ref {
+    display: block;   /* one paragraph, the DOI link at its end */
+    margin-top: 0.5em;
+    font-size: 0.85em;
+    text-align: left;
+}
+
+/* "i" buttons in the top-right corner of the boxes (as on the Results page) */
+.cinema-page .cinema-eval-controls,
+.cinema-page .cinema-box {
+    position: relative;
+}
+
+.cinema-page .nma-panel-info {
+    position: absolute;
+    top: 0.9em;
+    right: 0.9em;
+    z-index: 1001; /* above the network canvas */
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    margin: 0;
+    font-size: 16px;
+}
+
+/* references in the help window */
+.nma-help-modal .nma-help-ref {
+    font-size: 0.88em;
+    color: var(--c-ink-muted, #5b6b7b);
+}
+
+.nma-help-modal .nma-help-ref a {
+    color: var(--c-primary-dark, #156b6c) !important;
+    text-decoration: underline !important;
+    text-underline-offset: 2px;
+    word-break: break-all;
+}
+
+/* thresholds: the sentence, the field and "%" on one line */
+.cinema-page .cinema-thr {
+    flex-wrap: nowrap;
+}
+.cinema-page .cinema-thr > span:first-child {
+    flex: 0 1 auto;
+}
+.cinema-page .cinema-thr-input {
+    flex: none;
+}
+.cinema-page .cinema-thresholds {
+    font-size: 0.85em;
+}
+.cinema-page .cinema-thr-input {
+    width: 4.2em;
+}
+
+/* "Summarise the risk of bias by" and its rule on one line */
+.cinema-page .cinema-option-inline {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75em;
+}
+.cinema-page .cinema-option-inline .cinema-field-label {
+    font-size: 0.95em;
+}
+.cinema-page .cinema-rule-select {
+    min-width: 13em;
+}
+
+/* "Expand window" / "Reduce window": one box across the full width (layout: the grid areas further below) */
+.cinema-page .cinema-eval-boxes.expand-network .cinema-network-box #cytoscape_cinema {
+    flex: none;
+    height: 75vh !important;
+}
+/* Reduce: only on the expanded boxes; Expand: hidden there */
+/* (.cinema-eval-boxes .cinema-box: beats the general .panel-action display of results.css, which loads later) */
+.cinema-page .cinema-eval-boxes .cinema-box .cin-reduce-network,
+.cinema-page .cinema-eval-boxes .cinema-box .cin-reduce-domain,
+.cinema-page .cinema-eval-boxes.expand-network .cinema-box .cin-expand-network,
+.cinema-page .cinema-eval-boxes.expand-top :is(#cinema-box-sl, #cinema-box-imp, #cinema-box-rbpw, #cinema-box-rep) .cin-expand-domain,
+.cinema-page .cinema-eval-boxes.expand-bottom :is(#cinema-box-ind, #cinema-box-hi, #cinema-box-rbrm, #cinema-box-repsum) .cin-expand-domain {
+    display: none !important;
+}
+.cinema-page .cinema-eval-boxes.expand-network .cinema-box .cin-reduce-network,
+.cinema-page .cinema-eval-boxes.expand-top :is(#cinema-box-sl, #cinema-box-imp, #cinema-box-rbpw, #cinema-box-rep) .cin-reduce-domain,
+.cinema-page .cinema-eval-boxes.expand-bottom :is(#cinema-box-ind, #cinema-box-hi, #cinema-box-rbrm, #cinema-box-repsum) .cin-reduce-domain {
+    display: inline-flex !important;
+}
+
+/* buttons at the top of the domain box (Expand / Reduce window, Download), as on the Results page */
+.cinema-page .cinema-box-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em;
+    margin: 0 2.4em 0.75em 0;   /* room for the "i" button */
+}
+.cinema-page .cinema-fig-tools:has(.cinema-note-inline:empty) {
+    display: none;
+}
+
+/* the choice box (as on the Results page): domain and outcome on the first row, the contribution below */
+.cinema-page .ui-card.results-controls.cinema-eval-controls {
+    padding-right: 3.2em;   /* room for the "i" button */
+}
+.cinema-page .cinema-domain-select {
+    width: 22em;
+    min-width: 16em;
+}
+.cinema-page .cinema-outcome-select {
+    width: 12em;
+    min-width: 10em;
+}
+.cinema-page .cinema-method-field {
+    flex: 1 1 100%;
+    padding-top: 0.9em;
+    border-top: 1px solid var(--c-border);
+}
+
+/* "Contribution of the studies": label and toggle on one line */
+.cinema-page .cinema-method-field {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em 1em;
+}
+.cinema-page .cinema-method-field .cinema-field-label {
+    font-size: 1em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+
+/* the domain / outcome menus open above the boxes below (and show all six domains) */
+.cinema-page .ui-card.results-controls.cinema-eval-controls {
+    z-index: 1100;   /* above the boxes below and their "i" buttons (z-index 1001) */
+    overflow: visible;
+}
+.cinema-page .cinema-eval-controls .Select-menu-outer {
+    z-index: 1200 !important;
+    background: #fff !important;
+    max-height: none !important;
+}
+.cinema-page .cinema-eval-controls .Select-menu {
+    background: #fff !important;
+}
+
+
+.cinema-page .cinema-domain-box {
+    scroll-margin-top: 1em;
+}
+/* no judgements of this domain in the data: a note with a link to Setup */
+.cinema-page .cinema-missing {
+    display: flex;
+    gap: 0.6em;
+    align-items: flex-start;
+    margin: 0 0 0.8em;
+    padding: 0.8em 1em;
+    font-size: 0.92em;
+    line-height: 1.5;
+    color: var(--c-ink);
+    background: var(--c-accent-soft);
+    border-radius: var(--radius-md);
+}
+.cinema-page .cinema-missing-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.4em;
+    height: 1.4em;
+    font-weight: 700;
+    font-style: italic;
+    font-family: Georgia, serif;
+    color: #fff;
+    background: var(--c-accent);
+    border-radius: 50%;
+}
+.cinema-page .cinema-missing a {
+    color: var(--c-primary-dark);
+    font-weight: 600;
+    text-decoration: underline;
+}
+
+
+/* the contributions being computed: as the "Preparing the NMA-KIT table" panel of NMA-KIT */
+.cinema-page .cinema-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.9em;
+    margin: 0.4em 0 0.8em;
+    padding: 0.9em 1.3em;
+    font-size: 0.95em;
+    line-height: 1.45;
+    color: var(--c-ink);
+    background: var(--c-accent-soft);
+    border: 1.5px solid var(--c-accent);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+}
+.cinema-page .cinema-spinner {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border: 3px solid rgba(31, 138, 138, 0.2);
+    border-top-color: var(--c-primary);
+    border-radius: 50%;
+    animation: cinema-spin 0.8s linear infinite;
+}
+@keyframes cinema-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* CINeMA help windows: lists aligned on the left with the text, and wrapping inside the window */
+#cinema-info-body ul {
+    margin: 0 0 0.6em;
+    padding-left: 0;
+    list-style: none;
+}
+#cinema-info-body li {
+    margin: 0 0 0.45em;
+    padding-left: 0;
+    white-space: normal !important;
+    text-align: left;
+}
+/* a domain without judgements in the data (note shown): nothing to wait for in its box */
+.cinema-page .cinema-domain-box:has(.cinema-missing:not([style*="display: none"])) .cinema-loading {
+    display: none !important;
+}
+
+
+/* three separate boxes, as on the Results page: the network graph on the left (next to both domain boxes),
+   within-study bias top right, indirectness below it; "Expand window" puts one box across the full width */
+.cinema-page .cinema-eval-boxes {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-areas: "net sl" "net ind";
+    grid-template-rows: auto 1fr;
+}
+/* the network box reaches the bottom of the boxes next to it, the graph filling it (as on the Results page) */
+.cinema-page .cinema-eval-boxes .cinema-network-box {
+    grid-area: net;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+}
+.cinema-page .cinema-eval-boxes .cinema-network-box #cytoscape_cinema {
+    flex: 1 1 auto;
+    height: 0 !important;   /* grows to fill the box, but does not hold the box open when the layout changes */
+    min-height: 62vh;
+}
+/* top box: within-study bias or imprecision; bottom box: indirectness or heterogeneity / incoherence */
+.cinema-page .cinema-eval-boxes :is(#cinema-box-sl, #cinema-box-imp, #cinema-box-rbpw, #cinema-box-rep) { grid-area: sl; }
+.cinema-page .cinema-eval-boxes :is(#cinema-box-ind, #cinema-box-hi, #cinema-box-rbrm, #cinema-box-repsum) { grid-area: ind; align-self: start; }
+.cinema-page .cinema-eval-boxes.expand-network {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "net net" "sl ind";
+}
+.cinema-page .cinema-eval-boxes.expand-top {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-areas: "sl sl" "net ind";
+}
+.cinema-page .cinema-eval-boxes.expand-bottom {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-areas: "net sl" "ind ind";
+    grid-template-rows: auto auto;
+}
+/* both boxes on the right expanded (each has its own Expand / Reduce, as on the Results page): one under the other
+   across the full width, the network graph below them */
+.cinema-page .cinema-eval-boxes.expand-top.expand-bottom {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "sl sl" "ind ind" "net net";
+    grid-template-rows: auto auto auto;
+}
+.cinema-page .cinema-eval-boxes.expand-top .cinema-fig-scroll,
+.cinema-page .cinema-eval-boxes.expand-bottom .cinema-fig-scroll {
+    max-height: 80vh;
+}
+@media (max-width: 1100px) {
+    .cinema-page .cinema-eval-boxes,
+    .cinema-page .cinema-eval-boxes.expand-network,
+    .cinema-page .cinema-eval-boxes.expand-top,
+    .cinema-page .cinema-eval-boxes.expand-bottom {
+        grid-template-columns: 1fr;
+        grid-template-areas: "net" "sl" "ind";
+    }
+}
+
+/* "Download contribution matrix", next to the method toggle */
+.cinema-page .cinema-contrib-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45em;
+    padding: 0.35em 0.9em;
+    font-size: 0.9em;
+}
+.cinema-page .cinema-contrib-download img {
+    width: 16px;
+    height: 16px;
+}
+.cinema-page .cinema-contrib-download[disabled] {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+
+/* the smallest worthwhile difference (top box) */
+.cinema-page .cinema-swd-field {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em 1em;
+    padding-top: 0.9em;
+    border-top: 1px solid var(--c-border);
+}
+.cinema-page .cinema-swd-field .cinema-field-label {
+    font-size: 1em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+.cinema-page .cinema-swd-input {
+    width: 7em;
+    padding: 0.3em 0.6em;
+    border: 1px solid var(--c-border);
+    border-radius: 6px;
+    text-align: right;
+}
+.cinema-page .cinema-swd-unit {
+    font-size: 0.85em;
+    color: var(--c-muted, #6b7785);
+}
+.cinema-page .cinema-swd-unit:not(:empty)::before { content: "("; }
+.cinema-page .cinema-swd-unit:not(:empty)::after { content: ")"; }
+.cinema-page .cinema-roe-text {
+    font-weight: 600;
+    color: var(--c-primary-dark);
+}
+.cinema-page .cinema-swd-help {
+    flex-basis: 100%;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--c-ink-muted);
+}
+.cinema-page .cinema-hi-toggle {
+    margin-bottom: 0.2em;
+}
+
+/* heterogeneity: "Add comparison-specific tau2" (as in the Results forest plots) */
+.cinema-page .cinema-tau2-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    margin: 0.2em 0 0.6em;
+}
+.cinema-page .cinema-tau2-label {
+    font-size: 0.95em;
+    color: var(--c-ink);
+}
+
+/* drag handle at the bottom of each box: make it shorter / taller (assets/box_resize.js, as on the Results page) */
+.cinema-page .cinema-box {
+    position: relative;
+    padding-bottom: 1.6em;
+}
+.cinema-page .nma-box-resize {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    touch-action: none;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+.cinema-page .nma-box-resize span {
+    width: 46px;
+    height: 5px;
+    background: #c9d3dc;
+    border-radius: 3px;
+    transition: background 0.15s ease, width 0.15s ease;
+}
+.cinema-page .nma-box-resize:hover span,
+.cinema-page .nma-box-resize.is-dragging span {
+    width: 64px;
+    background: var(--c-primary);
+}
+.cinema-page .nma-box-resize:hover {
+    background: rgba(31, 138, 138, 0.06);
+}
+
+/* "Choose a rule above to make the judgements": the red-orange note, across the whole summary row */
+.cinema-page .cinema-summary .cinema-rule-hint {
+    flex: 1 1 100%;
+    margin: 0;
+}
+
+/* reporting bias (ROB-MEN, tools/cinema_rb_ui.py): options above the tables, the tables and their judgement cells */
+.cinema-page .cinema-rb-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6em 1em;
+    margin: 0 0 0.8em;
+}
+.cinema-page .cinema-rb-setall {
+    font-size: 0.88em;
+    padding: 0.35em 0.9em;
+}
+.cinema-page .cinema-rb-grid-wrap {
+    min-width: 0;
+}
+.cinema-page .cinema-rb-grid {
+    --ag-font-family: var(--font-ui);
+    --ag-font-size: 12.5px !important;
+    --ag-header-background-color: #f3f6f8 !important;
+    --ag-header-foreground-color: var(--c-ink) !important;
+    --ag-header-cell-hover-background-color: #eaf0f3 !important;
+    --ag-header-column-resize-handle-color: #c9d3dc !important;
+    --ag-row-hover-color: rgba(31, 138, 138, 0.06);
+    --ag-selected-row-background-color: rgba(31, 138, 138, 0.08);
+}
+/* the app's general AG Grid rules (assets/style.css) make every grid as tall as its rows: these tables keep their
+   height and scroll inside, with the header in view */
+.cinema-page .cinema-rb-grid .ag-body,
+.cinema-page .cinema-rb-grid .ag-body-viewport,
+.cinema-page .cinema-rb-grid .ag-body-viewport-wrapper,
+.cinema-page .cinema-rb-grid .ag-pinned-left-cols-viewport,
+.cinema-page .cinema-rb-grid .ag-pinned-right-cols-viewport,
+.cinema-page .cinema-rb-grid .ag-bl-normal,
+.cinema-page .cinema-rb-grid .ag-bl-normal-center,
+.cinema-page .cinema-rb-grid .ag-bl-normal-center-row,
+.cinema-page .cinema-rb-grid .ag-bl-full-height,
+.cinema-page .cinema-rb-grid .ag-bl-full-height-center {
+    height: 100% !important;
+}
+.cinema-page .cinema-rb-grid .ag-body {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.cinema-page .cinema-rb-grid .ag-header-cell-label,
+.cinema-page .cinema-rb-grid .ag-header-group-cell-label {
+    font-weight: 600;
+    line-height: 1.25;
+}
+.cinema-page .cinema-rb-grid .rb-editable {
+    background: #fbfdfd;
+    box-shadow: inset 0 0 0 1px #d8e6e6;
+    cursor: pointer;
+}
+.cinema-page .cinema-rb-grid .rb-editable:empty::after,
+.cinema-page .cinema-rb-grid .rb-editable .ag-cell-value:empty::after {
+    content: "Choose\2026";
+    color: #9aa6b1;
+}
+.cinema-page .cinema-rb-grid .rb-cell-no { color: #3f8a4f; font-weight: 600; }
+.cinema-page .cinema-rb-grid .rb-cell-fav { color: #B85042; font-weight: 600; }
+.cinema-page .cinema-rb-grid .rb-level-1 { color: #3f8a4f; font-weight: 700; }
+.cinema-page .cinema-rb-grid .rb-level-2 { color: #b7791f; font-weight: 700; }
+.cinema-page .cinema-rb-grid .rb-level-3 { color: #B85042; font-weight: 700; }
+.cinema-page .cinema-rb-options .ui-button-secondary {
+    min-height: 2em;
+    padding: 0.3em 0.85em;
+    font-size: 0.85em;
+}
+.cinema-page .cinema-rb-options .cinema-thr span:first-child {
+    white-space: nowrap;
+}
+
+/* reporting bias: the general assumption (set-up), "To do" filter, the detail panel of one pair */
+.cinema-page .cinema-rb-setup {
+    margin: 0 0 0.9em;
+    padding: 0.9em 1em;
+    background: #f6fafa;
+    border: 1px solid #d8e6e6;
+    border-radius: var(--radius-md);
+}
+.cinema-page .cinema-rb-setup-head { display: flex; align-items: center; gap: 0.6em; }
+.cinema-page .cinema-rb-step {
+    display: grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%;
+    font-size: 0.85em; font-weight: 700; color: #fff; background: var(--c-primary);
+}
+.cinema-page .cinema-rb-setup-title { font-weight: 700; color: var(--c-ink); }
+.cinema-page .cinema-rb-setup-text { margin: 0.4em 0 0.6em; font-size: 0.9em; color: var(--c-ink-muted); line-height: 1.5; }
+.cinema-page .cinema-rb-setup-summary { margin-top: 0.5em; font-size: 0.9em; font-weight: 600; color: var(--c-primary-dark); }
+.cinema-page .cinema-rb-q { display: flex; flex-direction: column; gap: 0.3em; margin: 0.5em 0; }
+.cinema-page .cinema-rb-radio label,
+.cinema-page .cinema-rb-check label { display: inline-flex; align-items: center; gap: 0.4em; margin-right: 1.2em; font-size: 0.92em; }
+.cinema-page .cinema-rb-radio:not([style*="inline"]) label { display: flex; }
+.cinema-page .cinema-rb-show { margin-right: 0.4em; }
+.cinema-page .cinema-rb-progress { color: var(--c-primary-dark); border-color: var(--c-primary); }
+.cinema-page .cinema-rb-done { font-size: 0.9em; color: var(--c-ink-muted); }
+.cinema-page .cinema-rb-grid .rb-link { color: var(--c-primary-dark); font-weight: 600; cursor: pointer; text-decoration: underline dotted; }
+.cinema-page .cinema-rb-grid .rb-from-rule { font-style: italic; opacity: 0.85; }
+.cinema-page .cinema-rb-detail {
+    margin: 0 0 1em;
+    padding: 0.9em 1.1em;
+    border: 1px solid var(--c-primary);
+    border-radius: var(--radius-md);
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+}
+.cinema-page .cinema-rb-detail-head { display: flex; justify-content: space-between; align-items: center; }
+.cinema-page .cinema-rb-detail-title { font-size: 1.1em; font-weight: 700; color: var(--c-ink); }
+.cinema-page .cinema-rb-detail-close {
+    border: none; background: transparent; font-size: 1.4em; line-height: 1; color: var(--c-ink-muted); cursor: pointer;
+}
+.cinema-page .cinema-rb-detail-facts { display: flex; flex-direction: column; gap: 0.3em; margin: 0.5em 0 0.6em; font-size: 0.9em; color: var(--c-ink); }
+.cinema-page .cinema-rb-missing-list { color: #8a4b2f; }
+.cinema-page .cinema-rb-ok { color: #3f8a4f; }
+.cinema-page .cinema-rb-detail-sub {
+    margin: 0.7em 0 0.2em; padding-top: 0.6em; border-top: 1px solid var(--c-border);
+    font-size: 0.82em; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--c-ink-muted);
+}
+.cinema-page .cinema-rb-detail-result {
+    margin-top: 0.7em; padding: 0.6em 0.8em; border-radius: var(--radius-md); background: #f3f6f8; font-size: 0.92em;
+}
+.cinema-page .cinema-rb-show-label { margin-right: -0.3em; }
+
+.cinema-page .cinema-rb-setup-actions { margin: 0 0 0.6em; }
+.nma-modal .cinema-rb-funnel-ref { display: flex; align-items: center; gap: 0.8em; margin: 0.4em 0 0.6em; }
+.nma-modal .cinema-rb-setup-text { font-size: 0.92em; color: var(--c-ink-muted); line-height: 1.5; }
+
+.cinema-page .cinema-rb-setall-group {
+    display: inline-flex; align-items: center; gap: 0.4em; padding: 0.25em 0.5em;
+    border: 1px solid var(--c-border); border-radius: var(--radius-md); background: #fbfcfd;
+}
+.cinema-page .cinema-rb-setall-label { font-size: 0.82em; font-weight: 700; color: var(--c-ink-muted); margin-right: 0.2em; }
+
+/* the questions of the general assumption (and of the detail panel): clearly visible, answers as choice buttons */
+.cinema-page .cinema-rb-setup {
+    border: 1px solid #bfd9d9;
+    border-left: 4px solid var(--c-primary);
+    background: #f3f9f9;
+}
+.cinema-page .cinema-rb-setup-title { font-size: 1.08em; }
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-q > .cinema-field-label {
+    font-size: 0.98em;
+    font-weight: 700;
+    color: var(--c-ink);
+    letter-spacing: 0;
+    text-transform: none;
+}
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-radio {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4em;
+}
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-radio label {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 0.45em;
+    margin: 0 !important;
+    padding: 0.4em 0.9em;
+    font-size: 0.93em;
+    color: var(--c-ink);
+    background: #fff;
+    border: 1px solid #c9d3dc;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-radio label:hover {
+    border-color: var(--c-primary);
+}
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-radio label:has(input:checked) {
+    color: var(--c-primary-dark);
+    font-weight: 600;
+    background: var(--c-primary-soft);
+    border-color: var(--c-primary);
+}
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-radio input,
+.cinema-page :is(.cinema-rb-setup, .cinema-rb-detail) .cinema-rb-check input {
+    accent-color: var(--c-primary);
+    margin: 0;
+}
+.cinema-page .cinema-rb-setup .cinema-rb-q { margin: 0.75em 0; }
+.cinema-page .cinema-rb-setup-summary {
+    padding: 0.5em 0.8em;
+    border-radius: var(--radius-md);
+    background: #fff;
+    border: 1px dashed #bfd9d9;
+}
+
+/* the general assumption about publication bias: its own box under the box of the outcome (reporting bias) */
+.cinema-page .cinema-rb-setup-box {
+    margin: 0 0 1.25em;
+    padding: 0 !important;
+    overflow: hidden;
+}
+.cinema-page .cinema-rb-setup-box .cinema-rb-setup {
+    margin: 0;
+    padding: 1.1em 1.4em;
+    border: none;
+    border-left: 4px solid var(--c-primary);
+    border-radius: 0;
+}
+
+.nma-modal .cinema-rb-funnel-mode { flex-direction: column; align-items: flex-start; gap: 0.35em; }
+.nma-modal .cinema-rb-funnel-hint { font-size: 0.85em; color: var(--c-ink-muted); }
+.nma-modal .cinema-rb-funnel-ref .cinema-field-label { font-weight: 600; white-space: nowrap; }
+.nma-modal #cinema_rbs_funnel_seq_row { flex-direction: column; align-items: stretch; gap: 0.35em; }
+.nma-modal #cinema_rbs_funnel_seq_row .cinema-field-label { white-space: normal; }
+.nma-modal #cinema_rbs_funnel_seq { min-width: 0 !important; width: 100%; }
+
+/* interventions in an order, by clicking them (ROB-MEN: general assumption, funnel plot window) */
+.cinema-rb-order-picker { display: flex; flex-direction: column; gap: 0.4em; width: 100%; }
+.cinema-rb-chips { display: flex; flex-wrap: wrap; gap: 0.35em; }
+.cinema-rb-chip {
+    display: inline-flex; align-items: center; gap: 0.35em; padding: 0.25em 0.7em;
+    font-size: 0.88em; color: var(--c-ink); background: #fff;
+    border: 1px solid #c9d3dc; border-radius: 999px; cursor: pointer;
+}
+.cinema-rb-chip:hover { border-color: var(--c-primary); }
+.cinema-rb-chip.is-on { color: var(--c-primary-dark); font-weight: 600; background: var(--c-primary-soft); border-color: var(--c-primary); }
+.cinema-rb-chip-n {
+    display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; padding: 0 0.2em;
+    font-size: 0.8em; font-weight: 700; color: #fff; background: var(--c-primary); border-radius: 999px;
+}
+.cinema-rb-chips-foot { display: flex; align-items: center; gap: 0.6em; flex-wrap: wrap; }
+.cinema-rb-chips-text { font-size: 0.88em; color: var(--c-ink-muted); }
+/* "Signs to consider": space between each square box and its text */
+.cinema-page .cinema-rb-check label {
+    display: flex !important;
+    align-items: center;
+    gap: 0.6em;
+    margin: 0.2em 0 !important;
+}
+.cinema-page .cinema-rb-check input[type="checkbox"] {
+    margin: 0 !important;
+    flex: none;
+}
+
+.cinema-page .cinema-rb-done { color: #3f8a4f; font-weight: 600; }
+
+.cinema-page .cinema-rb-model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 0.7em; flex-basis: 100%; }
+
+.cinema-page .cinema-rb-model-ref { display: inline-flex; align-items: center; gap: 0.5em; }
+
+/* the meta-regression model: two choice buttons that wrap (as the answers of the general assumption) */
+.cinema-page .cinema-rb-model-row { flex-direction: column; align-items: flex-start; }
+.cinema-page .cinema-rb-model-choice { display: flex; flex-wrap: wrap; gap: 0.4em; }
+.cinema-page .cinema-rb-model-choice label {
+    display: inline-flex !important; align-items: center; gap: 0.45em; margin: 0 !important; padding: 0.35em 0.85em;
+    font-size: 0.9em; color: var(--c-ink); background: #fff; border: 1px solid #c9d3dc; border-radius: 999px; cursor: pointer;
+}
+.cinema-page .cinema-rb-model-choice label:has(input:checked) {
+    color: var(--c-primary-dark); font-weight: 600; background: var(--c-primary-soft); border-color: var(--c-primary);
+}
+.cinema-page .cinema-rb-model-choice input { accent-color: var(--c-primary); margin: 0; }
+
+/* CINeMA report (tools/cinema_report_ui.py): the judgement cells and the ratings */
+.cinema-page .cinema-rep-rule-row { display: flex; flex-direction: column; gap: 0.35em; margin: 0 0 0.7em; }
+.cinema-page .cinema-rep-rules { display: flex; flex-direction: column; gap: 0.35em; }
+.cinema-page .cinema-rep-rules label {
+    display: inline-flex !important; align-items: center; gap: 0.5em; margin: 0 !important; padding: 0.3em 0.8em;
+    font-size: 0.9em; color: var(--c-ink); background: #fff; border: 1px solid #c9d3dc; border-radius: var(--radius-md);
+    cursor: pointer; width: fit-content;
+}
+.cinema-page .cinema-rep-rules label:has(input:checked) {
+    color: var(--c-primary-dark); font-weight: 600; background: var(--c-primary-soft); border-color: var(--c-primary);
+}
+.cinema-page .cinema-rep-rules input { accent-color: var(--c-primary); margin: 0; }
+.cinema-page .cinema-rb-grid .rep-no { color: #3f8a4f; }
+.cinema-page .cinema-rb-grid .rep-some { color: #b7791f; font-weight: 600; }
+.cinema-page .cinema-rb-grid .rep-major { color: #B85042; font-weight: 700; }
+.cinema-page .cinema-rb-grid .rep-none { color: #9aa6b1; font-style: italic; }
+.cinema-page .cinema-rb-grid .rep-rating-0 { color: #3f8a4f; font-weight: 700; }
+.cinema-page .cinema-rb-grid .rep-rating-1 { color: #2f6fa8; font-weight: 700; }
+.cinema-page .cinema-rb-grid .rep-rating-2 { color: #b7791f; font-weight: 700; }
+.cinema-page .cinema-rb-grid .rep-rating-3 { color: #B85042; font-weight: 700; }
+
+.cinema-page .cinema-missing ul { margin: 0.3em 0 0; padding-left: 1.2em; }
+.cinema-page .cinema-missing li { color: var(--c-ink); }
+
+/* "Use this report in NMAstudio and NMA-KIT": the main action of the report (filled button) */
+.cinema-page .cinema-rep-use {
+    padding: 0.55em 1.2em;
+    font-size: 0.98em;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+}
+
+.cinema-page .cinema-rb-note-lines { display: flex; flex-direction: column; gap: 0.45em; }
+.cinema-page .cinema-rb-note-secondary { font-size: 0.92em; color: var(--c-ink-muted); }
+
+/* the demo project: its results were computed with other default options */
+.cinema-page .cinema-eval-demo-note { margin: 0 0 1.25em; }
+.cinema-page #cinema_demo_note { margin: 0.4em 0 1em; }

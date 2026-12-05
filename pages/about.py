@@ -109,7 +109,8 @@ layout = html.Div(
                     html.P([
                         "NMAstudio 2 is written in Python, and linked to the R package ",
                         html.Em("netmeta"),
-                        " for performing network meta-analysis. NMA-KIT is also written in Python.",
+                        " for performing network meta-analysis. NMA-KIT is also written in Python and uses "
+                        "confidence ratings from the CINeMA framework.",
                     ], className="ui-intro about-intro"),
                     html.P([
                         html.Span("netmeta: ", className="about-hero-ref-label"),
@@ -117,6 +118,24 @@ layout = html.Div(
                         "Schwarzer G. netmeta: An R Package for Network Meta-Analysis Using Frequentist Methods. ",
                         html.Em("Journal of Statistical Software"), ". 2023;106(2):1–40. ",
                         html.A("doi:10.18637/jss.v106.i02", href="https://doi.org/10.18637/jss.v106.i02",
+                               target="_blank", className="about-link"),
+                    ], className="about-hero-ref"),
+                    html.P([
+                        html.Span("CINeMA: ", className="about-hero-ref-label"),
+                        "Nikolakopoulou A, Higgins JPT, Papakonstantinou T, Chaimani A, Del Giovane C, Egger M, "
+                        "Salanti G. CINeMA: An approach for assessing confidence in the results of a network "
+                        "meta-analysis. ",
+                        html.Em("PLoS Medicine"), ". 2020;17(4):e1003082. ",
+                        html.A("doi:10.1371/journal.pmed.1003082", href="https://doi.org/10.1371/journal.pmed.1003082",
+                               target="_blank", className="about-link"),
+                    ], className="about-hero-ref"),
+                    html.P([
+                        html.Span("ROB-MEN: ", className="about-hero-ref-label"),
+                        "Chiocchia V, Nikolakopoulou A, Higgins JPT, Page MJ, Papakonstantinou T, Cipriani A, "
+                        "Furukawa TA, Siontis GCM, Egger M, Salanti G. ROB-MEN: a tool to assess risk of bias due to "
+                        "missing evidence in network meta-analysis. ",
+                        html.Em("BMC Medicine"), ". 2021;19:304. ",
+                        html.A("doi:10.1186/s12916-021-02166-3", href="https://doi.org/10.1186/s12916-021-02166-3",
                                target="_blank", className="about-link"),
                     ], className="about-hero-ref"),
                 ],

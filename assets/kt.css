@@ -3317,3 +3317,72 @@ img.kt-print-netimg { display: none; }
     color: var(--c-primary-dark, #136f6f) !important;
     text-decoration: underline;
 }
+
+/* publication link of the review in the title card ("Add link" / "Edit", field, Save / Cancel) */
+.nma-kt .kt-publication {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35em 0.5em;
+    margin-top: 0.2em;
+}
+.nma-kt .kt-pub-edit,
+.nma-kt .kt-pub-cancel {
+    border: none;
+    background: none;
+    padding: 0 0.2em;
+    color: var(--c-primary-dark);
+    font-size: 0.9em;
+    font-weight: 600;
+    cursor: pointer;
+}
+.nma-kt .kt-pub-edit:hover,
+.nma-kt .kt-pub-cancel:hover {
+    text-decoration: underline;
+}
+.nma-kt .kt-pub-editor {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em;
+}
+.nma-kt .kt-pub-input {
+    width: min(26em, 70vw);
+    padding: 0.25em 0.6em;
+    border: 1px solid var(--c-line, #c9d3dd);
+    border-radius: 6px;
+    font-size: 0.92em;
+}
+.nma-kt .kt-pub-input:focus {
+    outline: none;
+    border-color: var(--c-primary, #1f8a8a);
+    box-shadow: 0 0 0 2px rgba(31, 138, 138, 0.15);
+}
+.nma-kt .kt-pub-save {
+    border: none;
+    border-radius: 6px;
+    padding: 0.25em 0.9em;
+    background: var(--c-primary, #1f8a8a);
+    color: #fff;
+    font-size: 0.9em;
+    font-weight: 600;
+    cursor: pointer;
+}
+.nma-kt .kt-pub-save:hover {
+    background: var(--c-primary-dark, #166b6b);
+}
+.nma-kt .kt-pub-error:not(:empty) {
+    flex-basis: 100%;
+    color: #B85042;
+    font-size: 0.88em;
+}
+
+@media print {
+    /* PDF report: the publication link only (no buttons, no field); no line when there is none */
+    body.kt-print .kt-pub-edit,
+    body.kt-print .kt-pub-editor {
+        display: none !important;
+    }
+    body.kt-print .kt-publication:has(a.kt-protocol-link:not([href])) {
+        display: none !important;
+    }
+}

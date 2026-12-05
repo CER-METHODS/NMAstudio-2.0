@@ -491,7 +491,8 @@ clientside_callback(
         if (!n) { return window.dash_clientside.no_update; }
         var el = document.querySelector('#boxplot_skt .js-plotly-plot');
         if (el && window.Plotly) {
-            window.Plotly.downloadImage(el, {format: 'png', filename: 'transitivity', scale: 3});
+            var fmt = window.nmaFigureFormat ? window.nmaFigureFormat() : 'png';  // file type chosen on Results
+            window.Plotly.downloadImage(el, {format: fmt, filename: 'transitivity', scale: 3});
         }
         return window.dash_clientside.no_update;
     }
@@ -507,7 +508,9 @@ clientside_callback(
 # prefix "kt" = KIT summary graph (cytoscape_skt2), "kt2" = Detailed report graph (cytoscape_skt)
 from tools.functions_generate_stylesheet import __generate_stylesheet
 
-KT_GRAPHS = {"kt": "cytoscape_skt2", "kt2": "cytoscape_skt"}
+KT_GRAPHS = {"kt": "cytoscape_skt2", "kt2": "cytoscape_skt",
+             # CINeMA page (evaluation in NMAstudio, pages/CINeMA.py): the same graph options and behaviour
+             "cin": "cytoscape_cinema"}
 
 for prefix, graph_id in KT_GRAPHS.items():
     @callback(
@@ -569,8 +572,9 @@ for prefix, graph_id in KT_GRAPHS.items():
         """
         function(n) {
             if (!n) { return window.dash_clientside.no_update; }
-            // both NMA-KIT graphs: "Reset graph" in one report resets the graph of the other too
-            ['cytoscape_skt2', 'cytoscape_skt'].forEach(function(id) {
+            // both NMA-KIT graphs: "Reset graph" in one report resets the graph of the other too (CINeMA page:
+            // its own graph)
+            ('%s' === 'cytoscape_cinema' ? ['cytoscape_cinema'] : ['cytoscape_skt2', 'cytoscape_skt']).forEach(function(id) {
                 var el = document.getElementById(id);
                 var cy = el && el._cyreg && el._cyreg.cy;
                 if (!cy) { return; }
@@ -581,7 +585,7 @@ for prefix, graph_id in KT_GRAPHS.items():
             });
             return window.dash_clientside.no_update;
         }
-        """ % graph_id,
+        """ % (graph_id, graph_id),
         Output(f"{prefix}-network-reset", "title"),
         Input(f"{prefix}-network-reset", "n_clicks"),
         prevent_initial_call=True,
@@ -594,10 +598,14 @@ for prefix, graph_id in KT_GRAPHS.items():
         function(n) {
             if (!n) { return window.dash_clientside.no_update; }
             if (window.nmaDownloadNetworkWithLegend &&
-                window.nmaDownloadNetworkWithLegend('%s', '%s-class-legend', 'png', 'network')) {
+                window.nmaDownloadNetworkWithLegend('%s', '%s-class-legend',
+                    window.nmaFigureFormat ? window.nmaFigureFormat() : 'png', 'network')) {
                 return window.dash_clientside.no_update;
             }
-            return {type: 'png', action: 'download', options: {scale: 3, bg: '#ffffff'}, filename: 'network'};
+            // file type chosen on the Results page (Downloads: Figures)
+            var f = window.nmaFigureFormat ? window.nmaFigureFormat() : 'png';
+            return {type: ({svg: 'svg', jpeg: 'jpg'})[f] || 'png', action: 'download',
+                    options: {scale: 3, bg: '#ffffff'}, filename: 'network'};
         }
         """ % (graph_id, prefix),
         Output(graph_id, "generateImage"),
@@ -1107,7 +1115,7 @@ def pick_latest(values, timestamps):
 # Results page (pages/results.py). "kt" = KIT summary graph, "kt2" = Detailed report graph.
 KT_LAYOUT_OPTIONS = ["Circle", "Cose", "Cola", "Spread"]
 
-for prefix in ["kt", "kt2"]:
+for prefix in KT_GRAPHS:
     @callback(
         Output(f"{prefix}_nds", "children"),
         Input(f"{prefix}_nds_default", "n_clicks_timestamp"),
@@ -1181,7 +1189,7 @@ for prefix in ["kt", "kt2"]:
 #################################################################
 
 # ----- node color modal -----#
-for prefix in ["kt", "kt2"]:
+for prefix in KT_GRAPHS:
     @callback(Output(f"modal_{prefix}", "is_open"),
                 [Input(f"open_modal_{prefix}_nclr_input", "n_clicks"),
                 Input(f"close_modal_{prefix}_nclr_input", "n_clicks")],
@@ -1192,7 +1200,7 @@ for prefix in ["kt", "kt2"]:
         return False
 
 # ----- edge color modal -----#
-for prefix in ["kt", "kt2"]:
+for prefix in KT_GRAPHS:
     @callback(Output(f"modal_edge_{prefix}", "is_open"),
                 [Input(f"open_modal_{prefix}_eclr_input", "n_clicks"),
                 Input(f"close_modal_{prefix}_eclr_input", "n_clicks")],
@@ -1864,9 +1872,11 @@ clientside_callback(
     Output("quickstart-grid", "rowData", allow_duplicate=True),
     Output("quickstart-grid", "columnDefs"),
     Output("quickstart-grid", "detailCellRendererParams"),
+    Output("range_lower", "value"),
     Input("kt_page_location", "pathname"),
     Input("sktdropdown-out", "value"),
     State("range_lower", "value"),
+    State("cinema_eval_STORAGE", "data"),
     State("results_ready_STORAGE", "data"),
     State("net_data_STORAGE", "data"),
     State("consistency_data_STORAGE", "data"),
@@ -1882,6 +1892,7 @@ def generate_kt_advanced_data(
     curr_path,
     out_idx,
     lower,
+    cinema_eval,
     results_ready,
     net_data,
     consistency_data,
@@ -1898,6 +1909,23 @@ def generate_kt_advanced_data(
     from tools.utils import get_net_data_json
 
     out_idx = int(out_idx or 0)
+    # the smallest worthwhile difference set for this outcome in the CINeMA evaluation (/cinema/evaluation) is the
+    # default: used for the table and shown in the field (a value typed here applies until the page opens again or
+    # the outcome changes). Done here, not in a callback of its own: that one redrew the old rows while this table
+    # was being built (the "Preparing the table" message went away, the new table could get the old value).
+    lower_field = no_update
+    try:
+        own = float(str(((cinema_eval or {}).get("swd") or {}).get(str(out_idx))).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        own = None
+    if own is not None and own > 0:
+        try:
+            same = abs(float(str(lower).replace(",", ".")) - own) < 1e-12
+        except (TypeError, ValueError):
+            same = False
+        if not same:
+            lower_field = f"{own:g}"
+        lower = own
     lower = float(lower or 0)
 
     # results of this outcome unchanged since the table was built: reuse the saved table, with the
@@ -1919,7 +1947,8 @@ def generate_kt_advanced_data(
     direction = str(net_df[dcol].dropna().iloc[0]) if dcol in net_df.columns and net_df[dcol].notna().any() else "beneficial"
     if reuse:
         columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction)
-        return no_update, no_update, stored_rows, columnDefs, detailCellRendererParams
+        # (a new value in the field updates the saved table's forest plots: update_kt_plots)
+        return no_update, no_update, stored_rows, columnDefs, detailCellRendererParams, lower_field
 
     consistency_data = pd.read_json(
         consistency_data[out_idx],
@@ -1952,7 +1981,7 @@ def generate_kt_advanced_data(
 
     records = data.to_dict("records")
     columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction)
-    return records, key, records, columnDefs, detailCellRendererParams
+    return records, key, records, columnDefs, detailCellRendererParams, lower_field
 
 
 def _kt_advanced_grid_defs(effect_size, direction="beneficial"):
@@ -2427,6 +2456,59 @@ def update_skt_protocol_link(protocol_link):
         return link, display_text
     # no protocol: plain text, not a link
     return None, "Not provided"
+
+# publication of the review (title card): the link once added, "Add link" / "Edit"
+@callback(
+    Output("skt_publication_link", "href"),
+    Output("skt_publication_link", "children"),
+    Output("kt_pub_edit", "children"),
+    Output("kt_pub_edit", "title"),
+    Input("publication_link_STORAGE", "data"),
+    prevent_initial_call=False,
+)
+def kt_publication_link(link):
+    if link and isinstance(link, str) and link.strip():
+        link = link.strip()
+        return link, (link if len(link) <= 60 else link[:57] + "..."), "Edit", "Change or remove the publication link"
+    return None, "Not provided", "Add link", "Add the link or DOI of the published review (if published)"
+
+
+# "Add link" / "Edit": a field for the link or DOI; Save (or Enter) keeps it with the project, an empty field
+# removes it
+@callback(
+    Output("kt_pub_editor", "style"),
+    Output("kt_pub_edit", "style"),
+    Output("kt_pub_input", "value"),
+    Output("kt_pub_error", "children"),
+    Output("publication_link_STORAGE", "data", allow_duplicate=True),
+    Input("kt_pub_edit", "n_clicks"),
+    Input("kt_pub_cancel", "n_clicks"),
+    Input("kt_pub_save", "n_clicks"),
+    Input("kt_pub_input", "n_submit"),
+    State("kt_pub_input", "value"),
+    State("publication_link_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def kt_publication_edit(_edit, _cancel, _save, _submit, value, current):
+    shown, hidden = {"display": "inline-flex"}, {"display": "none"}
+    trig = ctx.triggered_id
+    # only a real click / Enter (the page is drawn with all of them at 0, which also calls this)
+    if not {"kt_pub_edit": _edit, "kt_pub_cancel": _cancel, "kt_pub_save": _save,
+            "kt_pub_input": _submit}.get(trig):
+        raise PreventUpdate
+    if trig == "kt_pub_edit":
+        return shown, hidden, current or "", "", no_update
+    if trig == "kt_pub_cancel":
+        return hidden, {}, no_update, "", no_update
+    # Save / Enter
+    if not (value or "").strip():
+        return hidden, {}, "", "", ""  # removed
+    from tools.utils import validate_link
+    link, ok, error = validate_link(value)
+    if not ok:
+        return no_update, no_update, no_update, f"{error}. Enter a web address (https://...) or a DOI (10.xxxx/...).", no_update
+    return hidden, {}, link, "", link
+
 
 @callback(
     Output("kt_hero_title", "children"),

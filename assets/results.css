@@ -18,7 +18,7 @@
     padding: 0;
 }
 
-/* Rules written as ":is(.nma-results, .nma-kt, .kt-trans-modal) ..." are shared with the NMA-KIT
+/* Rules written as ":is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) ..." are shared with the NMA-KIT
    page (network graph toolbar, Graph Options, Download / Reset buttons, class legend), so both pages
    look the same. */
 
@@ -38,12 +38,12 @@
     font-size: clamp(1.2em, 1.6vw, 1.45em);
 }
 
-.nma-results .results-protocol-label {
+:is(.nma-results, .cinema-page) .results-protocol-label {
     font-weight: 600;
     color: var(--c-ink);
 }
 
-.nma-results .results-protocol-link {
+:is(.nma-results, .cinema-page) .results-protocol-link {
     color: var(--c-primary-dark);
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -99,7 +99,8 @@
 
 /* "Graph Options" and other Bootstrap dropdown buttons (Graph Options also on the NMA-KIT page) */
 .nma-results .dropdown-toggle,
-.nma-kt .graph-options-toggle {
+.nma-kt .graph-options-toggle,
+.cinema-page .graph-options-toggle {
     height: auto;
     padding: 0.45em 1em !important;
     font-family: var(--font-ui);
@@ -115,12 +116,14 @@
 }
 
 .nma-results .dropdown-toggle:hover,
-.nma-kt .graph-options-toggle:hover {
+.nma-kt .graph-options-toggle:hover,
+.cinema-page .graph-options-toggle:hover {
     background: var(--c-primary-dark) !important;
 }
 
 .nma-results .dropdown-menu,
-.nma-kt .graph-options .dropdown-menu {
+.nma-kt .graph-options .dropdown-menu,
+.cinema-page .graph-options .dropdown-menu {
     font-family: var(--font-ui);
     border: 1px solid var(--c-border);
     border-radius: var(--radius-md);
@@ -148,7 +151,7 @@
 }
 
 /* hint under the network toolbar */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-network-hint {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-network-hint {
     display: block; /* wraps like normal text, with the tag and key inline */
     line-height: 1.7;
     margin: 0.6em 0 0;
@@ -160,7 +163,7 @@
     border-radius: var(--radius-md);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-network-hint-tag {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-network-hint-tag {
     margin-right: 0.45em;
     padding: 0.1em 0.55em;
     font-size: 0.8em;
@@ -172,7 +175,7 @@
     border-radius: 999px;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-network-hint kbd {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-network-hint kbd {
     padding: 0.1em 0.45em;
     font-family: var(--font-ui);
     font-size: 0.9em;
@@ -436,6 +439,25 @@
     overflow: hidden;
 }
 
+/* Both results boxes expanded: one under the other across the full width, the network graph below them (as on
+   the CINeMA evaluation page) */
+.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 1.25em;
+}
+.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > br {
+    display: none;
+}
+.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > :is(#one-half-1, #one-half-2, #one-half-3) {
+    float: none;
+    width: auto !important;
+    margin: 0 !important;
+}
+.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-2 { grid-row: 1; }
+.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-3 { grid-row: 2; }
+.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-1 { grid-row: 3; }
+
 /* publication year slider row (Data tab): label, slider, info button on one line */
 .nma-results .results-slider-row {
     display: flex;
@@ -606,7 +628,7 @@
 
 /* ---------- network toolbar ---------- */
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -615,41 +637,41 @@
     margin-right: 2.4em; /* clear of the corner info button */
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-group,
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-icons {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-group,
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-icons {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5em;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-modals {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-modals {
     display: contents;
 }
 
 /* font size / search fields */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-fields {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-fields {
     display: flex;
     flex-wrap: wrap;
     gap: 0.6em 1.2em;
     margin: 0.75em 0 0;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-field {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-field {
     display: flex;
     align-items: center;
     gap: 0.5em;
     margin: 0;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-field-label {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-field-label {
     font-size: 0.8em;
     font-weight: 600;
     color: var(--c-ink-muted);
     white-space: nowrap;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-field-input {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-field-input {
     width: 7.5em;
     height: 2.1em;
     margin: 0;
@@ -662,7 +684,7 @@
     border-radius: var(--radius-md);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-field-input:focus {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-field-input:focus {
     outline: none;
     border-color: var(--c-primary);
     box-shadow: 0 0 0 3px var(--c-primary-soft);
@@ -670,18 +692,18 @@
 
 /* ---------- Graph Options: all choices visible, grouped ---------- */
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu {
     padding: 0.8em;
     min-width: 0;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu.show {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu.show {
     display: grid;
     grid-template-columns: repeat(3, minmax(9.5em, auto));
     gap: 0.9em 1.2em;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options-heading {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options-heading {
     margin: 0 0 0.35em;
     padding: 0 0.6em;
     font-size: 0.72em;
@@ -691,7 +713,7 @@
     color: var(--c-ink-muted);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item {
     padding: 0.3em 0.6em;
     font-family: var(--font-ui);
     font-size: 0.88em;
@@ -700,8 +722,8 @@
     border-radius: 6px;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item:hover,
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item:focus {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item:hover,
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item:focus {
     color: var(--c-primary-dark);
     background: var(--c-primary-soft);
 }
@@ -713,14 +735,14 @@
 }
 
 /* Graph Options: same size as "Network summary" (it used to sit in a 15px wrapper) */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options-toggle {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options-toggle {
     padding: 0.5em 1.05em !important;
     font-size: 0.85em !important;
     line-height: 1.2;
 }
 
 /* menu panel: white card instead of the global pale-green menu */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu {
     background: var(--c-surface) !important;
     border: 1px solid var(--c-border) !important;
     border-radius: var(--radius-lg) !important;
@@ -728,7 +750,7 @@
     z-index: 1003; /* above the network canvas */
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item {
     padding: 0.22em 0.6em !important;
     font-size: 0.85em !important;
     line-height: 1.45;
@@ -738,32 +760,32 @@
 }
 
 /* compact rows in the Graph Options menu (app.css gives menu items tall rows) */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item {
     height: auto !important;
     min-height: 0 !important;
     line-height: 1.4 !important;
 }
 
 /* toolbar fits on two tidy rows: buttons + icons, then the two fields */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar {
     gap: 0.5em 0.6em;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-group {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-group {
     gap: 0.4em;
 }
 
 
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-icons {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-icons {
     gap: 0.35em;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-field-input {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-field-input {
     width: 6.5em;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-toolbar-fields {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-toolbar-fields {
     gap: 0.5em 1em;
 }
 
@@ -777,7 +799,7 @@
 }
 
 /* "Reset graph" button next to the icon buttons */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .ui-button-secondary.network-reset-button {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .ui-button-secondary.network-reset-button {
     gap: 0.35em;
     min-height: 0;
     height: 2.05em;
@@ -786,14 +808,14 @@
     white-space: nowrap;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .network-reset-icon {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .network-reset-icon {
     font-size: 1.15em;
     line-height: 1;
 }
 
 /* disabled option in Graph Options (e.g. Grouping by class without classes) */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item.disabled,
-:is(.nma-results, .nma-kt, .kt-trans-modal) .graph-options .dropdown-menu .dropdown-item:disabled {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item.disabled,
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .graph-options .dropdown-menu .dropdown-item:disabled {
     color: var(--c-ink-muted) !important;
     opacity: 0.6;
     white-space: normal;
@@ -802,7 +824,7 @@
 
 /* ---------- class legend under the network (Grouping by class) ---------- */
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-class-legend {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-class-legend {
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4em 0.9em;
@@ -815,19 +837,19 @@
     border-radius: var(--radius-md);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-class-title {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-class-title {
     font-weight: 700;
     color: var(--c-ink-muted);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-class-item {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-class-item {
     display: inline-flex;
     align-items: center;
     gap: 0.4em;
     white-space: nowrap;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-class-dot {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-class-dot {
     width: 0.85em;
     height: 0.85em;
     border-radius: 50%;
@@ -837,7 +859,7 @@
 /* ---------- labelled action buttons: Download / Expand / Reduce (all boxes) ---------- */
 /* The outer link's display is set by callbacks (inline-block / none); the layout is on the inner span. */
 
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action {
     margin: 0 0.15em;
     padding: 0;
     text-decoration: none !important;
@@ -845,7 +867,7 @@
     vertical-align: middle;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action-inner {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action-inner {
     display: inline-flex;
     align-items: center;
     gap: 0.4em;
@@ -862,13 +884,13 @@
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action:hover .panel-action-inner,
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action:focus-visible .panel-action-inner {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action:hover .panel-action-inner,
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action:focus-visible .panel-action-inner {
     background: var(--c-primary-soft);
     border-color: var(--c-primary);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action-inner img {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action-inner img {
     width: 1.25em !important;
     height: 1.25em !important;
     margin: 0 !important;
@@ -907,7 +929,7 @@
 }
 
 /* protocol: plain text when there is no link */
-.nma-results a.results-protocol-link:not([href]) {
+:is(.nma-results, .cinema-page) a.results-protocol-link:not([href]) {
     color: var(--c-ink-muted);
     text-decoration: none;
     cursor: default;
@@ -955,8 +977,8 @@
 }
 
 /* space between Expand/Reduce window and Download */
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action + .panel-action,
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action + .tooltip + .panel-action {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action + .panel-action,
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action + .tooltip + .panel-action {
     margin-left: 0.6em;
 }
 
@@ -966,11 +988,11 @@
 }
 
 /* ---------- clicked edge / node info, in the network box ---------- */
-.nma-results .results-network-selection:empty {
+:is(.nma-results, .cinema-page) .results-network-selection:empty {
     display: none;
 }
 
-.nma-results .results-network-selection {
+:is(.nma-results, .cinema-page) .results-network-selection {
     margin-top: 0.6em;
     padding: 0.5em 0.8em;
     font-size: 0.9em;
@@ -987,7 +1009,7 @@
     color: var(--c-ink);
 }
 
-.nma-results .results-select .Select-control {
+:is(.nma-results, .cinema-page) .results-select .Select-control {
     min-height: 2.6em;
     background: var(--c-primary-soft) !important;
     border: 2px solid var(--c-primary) !important;
@@ -996,28 +1018,28 @@
     cursor: pointer;
 }
 
-.nma-results .results-select .Select-value-label {
+:is(.nma-results, .cinema-page) .results-select .Select-value-label {
     font-weight: 700;
     color: var(--c-primary-dark) !important;
 }
 
-.nma-results .results-select .Select-arrow {
+:is(.nma-results, .cinema-page) .results-select .Select-arrow {
     border-top-color: var(--c-primary-dark) !important;
 }
 
-.nma-results .results-select .Select-menu-outer {
+:is(.nma-results, .cinema-page) .results-select .Select-menu-outer {
     border: 1px solid var(--c-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-md);
     z-index: 1100;
 }
 
-.nma-results .results-select .Select-option {
+:is(.nma-results, .cinema-page) .results-select .Select-option {
     padding: 0.55em 0.9em;
     font-size: 0.95em;
 }
 
-.nma-results .results-select .Select-option.is-focused {
+:is(.nma-results, .cinema-page) .results-select .Select-option.is-focused {
     background: var(--c-primary-soft);
     color: var(--c-primary-dark);
 }
@@ -1079,7 +1101,7 @@
 }
 
 /* ---------- own card: choose results (main) + downloads ---------- */
-.nma-results .ui-card.results-controls {
+:is(.nma-results, .cinema-page) .ui-card.results-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1090,7 +1112,7 @@
     border-left: 5px solid var(--c-accent);
 }
 
-.nma-results .results-choose {
+:is(.nma-results, .cinema-page) .results-choose {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1098,7 +1120,7 @@
     flex: 1 1 32em;
 }
 
-.nma-results .results-choose-heading {
+:is(.nma-results, .cinema-page) .results-choose-heading {
     display: flex;
     align-items: center;
     gap: 0.7em;
@@ -1109,7 +1131,7 @@
     background: var(--c-accent);
 }
 
-.nma-results .results-choose-title {
+:is(.nma-results, .cinema-page) .results-choose-title {
     display: block;
     margin: 0;
     font-size: 1.05em;
@@ -1117,7 +1139,7 @@
     color: var(--c-ink);
 }
 
-.nma-results .results-choose-hint {
+:is(.nma-results, .cinema-page) .results-choose-hint {
     display: block;
     font-size: 0.82em;
     color: var(--c-ink-muted);
@@ -1180,7 +1202,7 @@
 
 /* "do something to see the results" note (same look as the prompts drawn inside empty graphs);
    also used on the NMA-KIT page */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-prompt {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-prompt {
     display: flex;
     align-items: center;
     gap: 0.7em;
@@ -1194,7 +1216,7 @@
     border-radius: var(--radius-md);
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-prompt .ui-note-icon {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-prompt .ui-note-icon {
     flex: none;
     display: grid;
     place-items: center;
@@ -1209,11 +1231,11 @@
 }
 
 /* prompt note placed over an empty graph */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .js-plotly-plot {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .js-plotly-plot {
     position: relative;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-prompt.results-prompt-overlay {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-prompt.results-prompt-overlay {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -1226,19 +1248,19 @@
 }
 
 /* Expand/Reduce window and Download: same box model everywhere (callbacks set display on some of them) */
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action:not([style*="display: none"]) {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action:not([style*="display: none"]) {
     display: inline-block !important;
     vertical-align: middle;
     line-height: 0;
 }
 
-:is(.nma-results, .nma-kt, .kt-trans-modal, .kt-window) .panel-action {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page, .kt-window) .panel-action {
     margin-top: 0 !important;
     margin-bottom: 0 !important;
 }
 
 /* edge info box before an edge is selected: a lighter hint */
-.nma-results .results-network-selection:has(.results-network-selection-hint) {
+:is(.nma-results, .cinema-page) .results-network-selection:has(.results-network-selection-hint) {
     font-weight: 500;
     color: var(--c-ink-muted);
     background: var(--c-canvas);
@@ -1251,7 +1273,7 @@
 }
 
 /* "Node & edge size" in the network toolbar (Results and NMA-KIT) */
-:is(.nma-results, .nma-kt) .network-scale-select {
+:is(.nma-results, .nma-kt, .cinema-page) .network-scale-select {
     width: 6.5em;
     font-size: 0.9em;
 }
@@ -1476,12 +1498,12 @@
 }
 
 /* the outcome of all the results, next to "Choose which results to see" */
-.nma-results .results-outcome-field {
+:is(.nma-results, .cinema-page) .results-outcome-field {
     display: flex;
     align-items: center;
     gap: 0.6em;
 }
-.nma-results .results-outcome-label {
+:is(.nma-results, .cinema-page) .results-outcome-label {
     margin: 0;
     font-weight: 700;
     color: var(--c-ink);
@@ -1544,7 +1566,7 @@
 }
 
 /* a link in a graph message, e.g. "Change this choice" (uploaded results: back to Import existing results) */
-:is(.nma-results, .nma-kt, .kt-trans-modal) .results-prompt .results-prompt-link {
+:is(.nma-results, .nma-kt, .kt-trans-modal, .cinema-page) .results-prompt .results-prompt-link {
     display: inline-block;
     margin-top: 6px;
     font-weight: 600;
@@ -1569,3 +1591,60 @@
     color: var(--c-primary-dark, #136f6f) !important;
     text-decoration: underline;
 }
+
+/* section names of the two boxes (one tab shown at a time, chosen above): a box title as on the CINeMA page
+   (bold, dark, no tab underline) instead of a tab */
+.nma-results #results_tabs.tab-container,
+.nma-results #results_tabs2.tab-container {
+    border-bottom: none;
+    margin: 0.2em 0 0.3em;
+}
+.nma-results #results_tabs.tab-container > .tab,
+.nma-results #results_tabs2.tab-container > .tab,
+.nma-results #results_tabs.tab-container > .tab:hover,
+.nma-results #results_tabs2.tab-container > .tab:hover {
+    justify-content: flex-start !important;
+    padding: 0 !important;
+    font-size: 1.15em !important;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--c-ink) !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0;
+    cursor: default;
+}
+
+/* a short grey explanation after each section title, as on the CINeMA page (the titles are the tab labels in
+   pages/results.py; the explanations are kept here, by tab id, so they survive the tabs being redrawn) */
+.nma-results #results_tabs.tab-container > .tab--selected,
+.nma-results #results_tabs2.tab-container > .tab--selected {
+    display: block !important;
+}
+.nma-results #results_tabs.tab-container > .tab--selected::after,
+.nma-results #results_tabs2.tab-container > .tab--selected::after {
+    margin-left: 0.5em;
+    font-size: 0.78em;
+    font-weight: 400;
+    color: var(--c-ink-muted);
+}
+.nma-results #data_tab::after { content: "the studies as analysed (converted) and as imported"; }
+.nma-results #forest_tab::after { content: "every intervention against the one chosen in the network graph"; }
+.nma-results #league_tab::after { content: "every pair of interventions"; }
+.nma-results #consis_tab::after { content: "global test and node-splitting (direct vs indirect estimates)"; }
+.nma-results #ranking_tab::after { content: "P-scores of the interventions"; }
+.nma-results #tab2::after { content: "pairwise meta-analysis of the comparison chosen in the network graph"; }
+.nma-results #league_tab_both::after { content: "one outcome on each side of the diagonal"; }
+.nma-results #trans_tab::after { content: "the effect modifiers across the comparisons"; }
+.nma-results #funnel_tab::after { content: "small-study effects and reporting bias"; }
+.nma-results #rankogram_tab::after { content: "probability of each intervention taking each rank"; }
+/* bottom box: the same space between the buttons (Expand, Download...) and the title as in the top box */
+.nma-results #results_tabs2.tab-container {
+    margin-top: 0.85em;
+}
+
+/* comparison-adjusted funnel plot: the direction of the comparisons (assets/Tabs/tabfunnel.py) */
+.nma-results .funnel-orient-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em 0.8em; margin: 0.4em 0; }
+.nma-results .funnel-orient-label { font-size: 0.9em; font-weight: 600; color: var(--c-ink); }
+.nma-results .funnel-orient-help { font-size: 0.88em; color: var(--c-ink-muted); line-height: 1.45; }
+.nma-results .funnel-orient-clear { font-size: 0.85em; min-height: 1.9em; padding: 0.2em 0.8em; }

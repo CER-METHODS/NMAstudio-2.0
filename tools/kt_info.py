@@ -130,8 +130,14 @@ KT_INFO = {
             "The smallest difference in effect that patients and clinicians would consider important. It sets "
             "the range of equivalence, shown as the blue band in the forest plots of the nested tables: "
             "effects inside it are too small to matter.",
-            "For ratios (RR, OR) a value of 0.2 gives a band from 0.80 to 1.25 (1 − 0.2 and 1 / (1 − 0.2)); "
-            "for differences (e.g. MD) it gives a band from −0.2 to 0.2.",
+            "Ratio measures (OR, RR, HR): enter the relative change as a proportion between 0 and 1. 0.2 (a 20% "
+            "change) gives a band from 1 \u2212 0.2 = 0.80 to 1 / 0.80 = 1.25; 0.1 gives 0.90 to 1.11.",
+            "Differences (MD, SMD): enter the difference on the scale of the outcome. 0.5 gives a band from "
+            "\u22120.5 to 0.5.",
+            "The CINeMA evaluation uses the same value. In the CINeMA software the threshold is entered as the "
+            "ratio itself (e.g. 1.25 or 0.8); here enter 0.2 for that band.",
+            "If a smallest worthwhile difference is set for the outcome in the CINeMA evaluation, it is used here "
+            "by default (when the page opens or the outcome changes); a value typed here applies until then.",
             "Hover over the band to see its limits."),
     "scale": ("Scale of the forest plots",
               "The left (from) and right (to) ends of the x-axis of the forest plots in all nested tables, "

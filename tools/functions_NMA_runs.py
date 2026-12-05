@@ -4,39 +4,26 @@ import traceback
 
 
 def __modal_submit_checks_DATACHECKS(
-    modal_data_checks_is_open, num_outcomes, net_data_STORAGE
+    modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names=None
 ):
-    if modal_data_checks_is_open:
-        try:
-            data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
-            passed_checks = data_checks(data, num_outcomes)
-            if all(passed_checks.values()):
-                return html.P(
-                    "\u2713" + " All data checks passed.", style={"color": "green"}
-                ), "__Para_Done__"
-            else:
-                return (
-                    html.P(
-                        ["WARNINGS:"]
-                        + sum(
-                            [
-                                [html.Br(), f"{k}"]
-                                for k, v in passed_checks.items()
-                                if not v
-                            ],
-                            [],
-                        ),
-                        style={"color": "orange"},
-                    ),
-                    "__Para_Done__",
-                )
-        except Exception as e:
-            return html.P(
-                "\u274c" + f" Failed to load or check data: {str(e)}",
-                style={"color": "red"},
-            ), "__Para_Done__"
-    else:
+    """Message of the data checks (tools.utils.data_checks): warnings about data left out of the analysis, and
+    notes for information."""
+    if not modal_data_checks_is_open:
         return None, ""
+    try:
+        data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
+        warnings, notes = data_checks(data, num_outcomes, outcome_names)
+    except Exception as e:
+        return html.P("\u274c" + f" Failed to load or check data: {str(e)}", className="data-checks-error"), \
+            "__Para_Done__"
+    head = (html.P("\u2713 Data checks passed.", className="data-checks-ok") if not warnings else
+            html.P("\u26a0 Please check:", className="data-checks-warn"))
+    body = [head]
+    if warnings:
+        body.append(html.Ul([html.Li(w) for w in warnings], className="data-checks-list"))
+    if notes:
+        body.append(html.Ul([html.Li(t) for t in notes], className="data-checks-list data-checks-notes"))
+    return html.Div(body, className="data-checks"), "__Para_Done__"
 
 
 def __modal_submit_checks_NMA_new(

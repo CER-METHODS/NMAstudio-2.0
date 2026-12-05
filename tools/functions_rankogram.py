@@ -31,10 +31,11 @@ def compute_rankogram(net_json, outcome_idx, direction):
 
     df = pd.read_json(net_json, orient="split")
     small = "desirable" if str(direction) == "harmful" else "undesirable"
-    with localconverter(ro.default_converter + pandas2ri.converter):
+    from tools.utils import R_LOCK
+    with R_LOCK, localconverter(ro.default_converter + pandas2ri.converter):  # one R call at a time
         res = ro.conversion.rpy2py(ro.globalenv["run_rankogram"](
             dat=ro.conversion.py2rpy(df.reset_index(drop=True)), i=int(outcome_idx), small_values=small))
-    res = pd.DataFrame(res)
+        res = pd.DataFrame(res)
     _CACHE[key] = res
     return res
 

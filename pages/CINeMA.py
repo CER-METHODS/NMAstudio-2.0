@@ -2,7 +2,7 @@ import dash
 from dash import html, no_update
 from dash import dcc
 import dash_bootstrap_components as dbc
-from dash import Input, Output, State, ALL, callback
+from dash import Input, Output, State, ALL, callback, clientside_callback
 from dash_extensions import Download
 from dash_extensions.snippets import send_file
 from dash.exceptions import PreventUpdate
@@ -15,6 +15,36 @@ from tools.functions_project_setup import __upload_cinema
 dash.register_page(__name__, path="/cinema", name="CINeMA")
 
 
+# the six CINeMA domains (shown in the panel of the evaluation in NMAstudio)
+CINEMA_DOMAINS = [
+    ("Within-study bias", "risk of bias of the studies that contribute to each estimate"),
+    ("Reporting bias", "studies or results that may be missing"),
+    ("Indirectness", "how relevant the studies are to the question"),
+    ("Imprecision", "how wide the confidence interval is compared with the range of equivalence"),
+    ("Heterogeneity", "how much the prediction interval changes the conclusion"),
+    ("Incoherence", "disagreement between direct and indirect evidence"),
+]
+
+
+def _choice_label(icon, title, text, badge=None, extra=None):
+    """Rich label of one way to provide the confidence ratings (a card of the choice); extra: shown under
+    the text (e.g. the link to CINeMA)."""
+    return html.Span(
+        [
+            html.Span(icon, className="cinema-choice-icon"),
+            html.Span(
+                [
+                    html.Span([title] + ([html.Span(badge, className="cinema-choice-badge")] if badge else []),
+                              className="cinema-choice-title"),
+                    html.Span(text, className="cinema-choice-text"),
+                ] + ([extra] if extra else []),
+                className="cinema-choice-body",
+            ),
+        ],
+        className="cinema-choice-label",
+    )
+
+
 layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children=[
                     dcc.Location(id="cinema_location", refresh=True),
                     # CINeMA info header (same compact header as the setup page)
@@ -23,55 +53,157 @@ layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children
                             html.Div(
                                 [
                                     html.Span("Confidence in evidence", className="ui-eyebrow"),
-                                    html.H2("CINeMA reports", className="ui-heading"),
+                                    html.H2("CINeMA", className="ui-heading"),
                                     html.P(
-                                        "Some features need a CINeMA report for each outcome. "
-                                        "Create the reports in CINeMA and upload them below.",
+                                        "The confidence ratings of CINeMA are shown in the league tables and in "
+                                        "NMA-KIT. Choose how to provide them: upload the reports made in CINeMA, "
+                                        "or evaluate the confidence here in NMAstudio.",
                                         className="ui-intro",
                                     ),
                                 ],
                                 className="ui-hero-text",
                             ),
-                            html.Div(
-                                html.A(
-                                    "Open CINeMA ↗",
-                                    href="https://cinema.ispm.unibe.ch/",
-                                    target="_blank",
-                                    title="Go to CINeMA application",
-                                    className="ui-button",
-                                ),
-                                className="ui-hero-actions",
-                            ),
                         ],
                         className="ui-hero ui-hero-compact",
                     ),
+                    # ---------- the choice: evaluate in NMAstudio / upload the reports ----------
+                    html.Div(
+                        dcc.RadioItems(
+                            id="cinema_mode",
+                            options=[
+                                {"label": _choice_label(
+                                    "\u2713", "Run the evaluation in NMAstudio",
+                                    "Judge the six CINeMA domains for each comparison here, with the results of "
+                                    "your analysis."), "value": "evaluate"},
+                                {"label": _choice_label(
+                                    "\u21ea", "Upload CINeMA reports",
+                                    "Evaluate the confidence in the CINeMA web application and upload the report "
+                                    "of each outcome.",
+                                    extra=html.A("Open CINeMA \u2197", href="https://cinema.ispm.unibe.ch/",
+                                                 target="_blank", title="Go to the CINeMA application",
+                                                 className="ui-button cinema-open")), "value": "upload"},
+                            ],
+                            value="evaluate",   # the demo project: "upload" (cinema_demo_mode below)
+                            persistence=True, persistence_type="local",  # the last choice is kept
+                            className="cinema-choices",
+                            inputClassName="cinema-choice-input",
+                            labelClassName="cinema-choice",
+                        ),
+                        className="cinema-choice-section",
+                    ),
+                    # ---------- 1. upload the reports made in CINeMA ----------
                     html.Div(
                         [
-                            html.Div(id="cinema_file", className="cinema-upload-list"),
                             html.Div(
                                 [
-                                    html.Span("i", className="cinema-note-icon"),
-                                    html.Span(
-                                        "To include CINeMA confidence ratings in the league tables and the "
-                                        "knowledge translation tool for multiple outcomes, upload the CINeMA "
-                                        "report for each corresponding outcome here.",
+                                    html.Span("Reports from CINeMA", className="cinema-panel-title"),
+                                ],
+                                className="cinema-panel-head",
+                            ),
+                            html.Div(
+                                [
+                                    html.Div(
+                                        [
+                                            html.Div(id="cinema_file", className="cinema-upload-list"),
+                                            html.Div(
+                                                "Load your data in Setup first: then upload here the CINeMA "
+                                                "report of each outcome.",
+                                                id="cinema_no_data", className="cinema-empty",
+                                            ),
+                                        ],
+                                    ),
+                                    html.Div(
+                                        [
+                                            html.Span("i", className="cinema-note-icon"),
+                                            html.Span(
+                                                "To include CINeMA confidence ratings in the league tables and the "
+                                                "knowledge translation tool for multiple outcomes, upload the CINeMA "
+                                                "report for each corresponding outcome here.",
+                                            ),
+                                        ],
+                                        className="cinema-note",
                                     ),
                                 ],
-                                className="cinema-note",
+                                id="cinema-file-upload",
+                                className="cinema-upload-section",
                             ),
                         ],
-                        style={"display": "none"},
-                        id="cinema-file-upload",
-                        className="cinema-upload-section",
-                    )])
+                        id="cinema_upload_panel",
+                        className="cinema-panel",
+                        style={"display": "none"},   # the default choice is "evaluate" (show_cinema_mode)
+                    ),
+                    # ---------- 2. the evaluation in NMAstudio: on its own page (pages/cinema_evaluation.py) ----------
+                    html.Div(
+                        [
+                            html.Div(
+                                [
+                                    html.Span("Run the evaluation in NMAstudio", className="cinema-panel-title"),
+                                ],
+                                className="cinema-panel-head",
+                            ),
+                            html.P(
+                                "Judge the confidence in each comparison of every outcome in the six domains of "
+                                "CINeMA, with the results of your analysis. The evaluation opens on its own page, "
+                                "with the network graph next to the domain, as on the Results page.",
+                                className="cinema-soon-text",
+                            ),
+                            html.Ul(
+                                [html.Li([html.B(name), html.Span(f": {text}")]) for name, text in CINEMA_DOMAINS]
+                                + [html.Li([html.B("Report"), html.Span(": the six domains and the confidence rating of "
+                                                                        "every comparison, for download or for the "
+                                                                        "league tables and NMA-KIT")])],
+                                className="cinema-domains",
+                            ),
+                            # the demo project: small differences from its stored results (cinema_demo_note)
+                            html.Div(id="cinema_demo_note", className="cinema-missing", style={"display": "none"}),
+                            html.Button("Go to the evaluation \u2192", id="cinema_go2", n_clicks=0, type="button",
+                                        className="ui-button cinema-go-panel"),
+                        ],
+                        id="cinema_evaluate_panel",
+                        className="cinema-panel cinema-soon",
+                    ),
+                ])
+
+
+# "Go to the evaluation" (in the panel of "Run the evaluation in NMAstudio"): keep this option chosen and open the
+# evaluation page (pages/cinema_evaluation.py) within the app
+clientside_callback(
+    """
+    function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        // "Run the evaluation in NMAstudio" is the first choice
+        var radio = document.querySelector('#cinema_mode input[type=radio]');
+        if (radio && !radio.checked) { radio.click(); }
+        setTimeout(function() {
+            window.dash_clientside.set_props('url', {pathname: '/cinema/evaluation'});
+        }, 150);
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("cinema_go2", "title"),
+    Input("cinema_go2", "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
+# the panel of the chosen way
+@callback(
+    Output("cinema_upload_panel", "style"),
+    Output("cinema_evaluate_panel", "style"),
+    Input("cinema_mode", "value"),
+)
+def show_cinema_mode(mode):
+    if mode == "evaluate":
+        return {"display": "none"}, {}
+    return {}, {"display": "none"}
 
 
 
 @callback(
     [
         Output("cinema_file", "children"),
-        # Output("arrow_step_cinema", "style"),
         Output("cinema-file-upload", "style"),
+        Output("cinema_no_data", "style"),
     ],
     [
         Input("number_outcomes_STORAGE", "data"),
@@ -82,9 +214,9 @@ def update_cinema_selection(
     number_outcomes, outcome_names
 ):
     num_outcomes = int(number_outcomes or 0)
-    return __upload_cinema(
-        num_outcomes, outcome_names
-    )
+    cards, _style = __upload_cinema(num_outcomes, outcome_names)
+    # always the section (the note on the side); no data yet: a note instead of the upload cards
+    return cards, {"display": "grid"}, ({"display": "none"} if num_outcomes else {})
 
 
 @callback(
@@ -191,3 +323,31 @@ def load_cinema_from_storage(pathname, stored_data, stored_filenames, number_out
     
     return filename_display
 
+
+@callback(
+    Output("cinema_demo_note", "children"),
+    Output("cinema_demo_note", "style"),
+    Input("cinema_mode", "value"),
+    Input("forest_data_STORAGE", "data"),
+)
+def cinema_demo_note(mode, forest_data):
+    from tools.functions_cinema_eval import is_demo_results, DEMO_NOTE
+    if mode != "evaluate" or not is_demo_results(forest_data):
+        return [], {"display": "none"}
+    return [html.Span("!", className="cinema-missing-icon"), html.Span(DEMO_NOTE)], {}
+
+
+# the demo project comes with the reports of the CINeMA software: "Upload CINeMA reports" is its choice, unless an
+# evaluation has been made in NMAstudio for it
+@callback(
+    Output("cinema_mode", "value"),
+    Input("forest_data_STORAGE", "data"),
+    State("cinema_eval_STORAGE", "data"),
+)
+def cinema_demo_mode(forest_data, cinema):
+    from tools.functions_cinema_eval import is_demo_results
+    if not is_demo_results(forest_data):
+        return no_update
+    done = isinstance(cinema, dict) and any(cinema.get(k) for k in ("split", "est", "rb", "report", "swd", "sl",
+                                                                      "ind", "imp", "het", "inc"))
+    return no_update if done else "upload"

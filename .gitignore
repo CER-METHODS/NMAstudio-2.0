@@ -21,3 +21,6 @@ db_old/*
 .env
 .DS_Store
 notes/*
+
+# CINeMA evaluation: contribution matrices kept by the app (tools/functions_cinema_eval.py)
+cache/

@@ -53,6 +53,22 @@ from rpy2.robjects.vectors import StrVector
 
 r = ro.r
 r["source"]("R_Codes/all_R_functions.R")  # Loading the function we have defined in R.
+
+# R is not thread-safe and Dash runs callbacks in parallel threads: every call into R goes through this lock (two at
+# once crashed R, e.g. the CINeMA contributions, which take a while, and another computation started meanwhile)
+import threading
+R_LOCK = threading.RLock()
+
+
+def _r_locked(fn):
+    """The whole call (conversion to R, R, conversion back) under R_LOCK."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with R_LOCK:
+            return fn(*args, **kwargs)
+    return wrapper
 run_NetMeta_r = ro.globalenv["run_NetMeta_new"]  # Get run_NetMeta from R
 league_table_r = ro.globalenv["league_rank_new"]  # Get league_table from R
 league_table_r_both = ro.globalenv["league_both"]  # Get league_table_both from R
@@ -117,6 +133,64 @@ def modifier_name(var, names=None):
     return own or str(var)
 
 
+def validate_link(value):
+    """
+    Validate and sanitize a link (Setup: protocol; NMA-KIT: publication).
+    Accepts: http/https URLs, DOI formats (doi:10.xxx or 10.xxx/yyy)
+    Returns (sanitized_url, is_valid, error_message)
+    """
+    import re
+    from urllib.parse import urlparse
+    if not value:
+        return None, False, "URL cannot be empty"
+
+    # Strip whitespace
+    url = value.strip()
+
+    # Basic length check
+    if len(url) < 5:
+        return None, False, "URL/DOI is too short"
+    if len(url) > 2000:
+        return None, False, "URL/DOI is too long"
+
+    # Check for DOI format (doi:10.xxxx/yyyy or just 10.xxxx/yyyy)
+    # DOI pattern: 10.prefix/suffix where prefix is 4+ digits
+    doi_pattern = r"^(doi:)?(10\.\d{4,}(?:\.\d+)*/\S+)$"
+    doi_match = re.match(doi_pattern, url, re.IGNORECASE)
+    if doi_match:
+        # Convert DOI to https://doi.org/ URL
+        doi_id = doi_match.group(2)
+        url = f"https://doi.org/{doi_id}"
+        return url, True, None
+
+    # Parse URL
+    try:
+        parsed = urlparse(url)
+
+        # If no scheme, auto-prefix https://
+        if not parsed.scheme:
+            url = "https://" + url
+            parsed = urlparse(url)
+        # If scheme exists but is not http/https, reject
+        elif parsed.scheme not in ("http", "https"):
+            return None, False, "URL must use http or https (or DOI format)"
+
+        # Check netloc (domain)
+        if not parsed.netloc:
+            return None, False, "Invalid URL format"
+
+        # Basic domain validation
+        domain_pattern = r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}(:\d+)?$"
+        if not re.match(domain_pattern, parsed.netloc):
+            return None, False, "Invalid domain in URL"
+
+        return url, True, None
+
+    except Exception:
+        return None, False, "Invalid URL format"
+
+
+@_r_locked
 def apply_r_func(func, df):
     """Apply R function with proper conversion context for threading."""
     df = _process_rob_column(df)
@@ -126,7 +200,8 @@ def apply_r_func(func, df):
         df_r = ro.conversion.py2rpy(df.reset_index(drop=True))
 
     # Call R function (outside converter context to avoid recursion issues)
-    func_r_res = func(dat=df_r)
+    with R_LOCK:
+        func_r_res = func(dat=df_r)
     r_result = pandas2ri.rpy2py(func_r_res)
 
     if isinstance(r_result, ro.vectors.ListVector):
@@ -144,6 +219,7 @@ def apply_r_func(func, df):
             return r_result
 
 
+@_r_locked
 def apply_r_func_new(func, df, i):
     """Apply R function with outcome index and proper conversion context."""
     df = _process_rob_column(df)
@@ -153,7 +229,8 @@ def apply_r_func_new(func, df, i):
         df_r = ro.conversion.py2rpy(df.reset_index(drop=True))
 
     # Call R function (outside converter context to avoid recursion issues)
-    func_r_res = func(dat=df_r, i=i)
+    with R_LOCK:
+        func_r_res = func(dat=df_r, i=i)
     r_result = pandas2ri.rpy2py(func_r_res)
 
     if isinstance(r_result, ro.vectors.ListVector):
@@ -171,6 +248,7 @@ def apply_r_func_new(func, df, i):
             return r_result
 
 
+@_r_locked
 def apply_r_func_new_lt(func, df, i, j):
     """Apply R function for league table with proper conversion context."""
     df = _process_rob_column(df)
@@ -180,7 +258,8 @@ def apply_r_func_new_lt(func, df, i, j):
         df_r = ro.conversion.py2rpy(df.reset_index(drop=True))
 
     # Call R function (outside converter context to avoid recursion issues)
-    func_r_res = func(dat=df_r, i=i, j=j)
+    with R_LOCK:
+        func_r_res = func(dat=df_r, i=i, j=j)
     r_result = pandas2ri.rpy2py(func_r_res)
 
     if isinstance(r_result, ro.vectors.ListVector):
@@ -220,6 +299,7 @@ def apply_r_func_new_lt(func, df, i, j):
 #         return df_result
 
 
+@_r_locked
 def apply_r_func_two_outcomes(func, df, num_outcomes):
     """
     Apply R function with proper conversion context for threading.
@@ -230,7 +310,8 @@ def apply_r_func_two_outcomes(func, df, num_outcomes):
     # Use localconverter for thread-safe conversion
     with localconverter(ro.default_converter + pandas2ri.converter):
         df_r = ro.conversion.py2rpy(df.reset_index(drop=True))
-        func_r_res = func(dat=df_r, num_outcome=num_outcomes)
+        with R_LOCK:
+            func_r_res = func(dat=df_r, num_outcome=num_outcomes)
         r_result = ro.conversion.rpy2py(func_r_res)
 
         if isinstance(r_result, ro.vectors.ListVector):
@@ -800,24 +881,84 @@ def adjust_data(data, value_format, number_outcomes):
 ## ----------------------  FUNCTIONS for Running data analysis in R  --------------------------- ##
 
 
-def data_checks(df, num_outcomes):
-    # df = df.infer_objects()
-    # types = df.applymap(type).apply(set)
-    # types_sets = types[types.apply(len) > 1]
-    indict3 = 0
+def __few(items, k=4):
+    """'A, B, C and 2 more'."""
+    items = [str(x) for x in items]
+    return ", ".join(items[:k]) + (f" and {len(items) - k} more" if len(items) > k else "")
 
-    # for i in range(int(num_outcomes)):
-    #     if df[f'seTE{i+1}'] > 0:
-    #         indict3 += 1
 
-    return {
-        #   'Some columns contain a mix of string and numeric characters. This can create issues in data tables. Please use numbers (with decimal separator for floats) for a numeric variable': len(types_sets) > 0,
-        "Some variables are a mix of numerical and string values. This can create issues in data tables. Please use numerical (decimal sep for floats)": all(
-            df.applymap(type).nunique() > 1
-        ),
-        "Missing values present": df.isnull().sum().sum() < 1,
-        "Negative variances present": df.isnull().sum().sum() < 1,
-    }
+def data_checks(df, num_outcomes, outcome_names=None):
+    """Checks of the analysed data (one row per comparison: studlab, treat1, treat2, TE{k}, seTE{k}), for each
+    outcome. Returns (warnings, notes): warnings point to data that the analysis leaves out or cannot use; notes
+    are for information only (e.g. studies that do not report an outcome)."""
+    warnings, notes = [], []
+    n = int(num_outcomes or 0)
+    names = list(outcome_names or [])
+    for k in range(1, n + 1):
+        name = names[k - 1] if k - 1 < len(names) and names[k - 1] else f"Outcome {k}"
+        te, se = f"TE{k}", f"seTE{k}"
+        if te not in df.columns or se not in df.columns:
+            continue
+        d = df[["studlab", "treat1", "treat2", te, se]].copy()
+        d[te] = pd.to_numeric(d[te], errors="coerce")
+        d[se] = pd.to_numeric(d[se], errors="coerce")
+        has = d[te].notna() & d[se].notna()
+        # studies that do not report the outcome (normal: information only)
+        missing = sorted(set(d.loc[~has, "studlab"]) - set(d.loc[has, "studlab"]))
+        if missing:
+            notes.append(f"{name}: {len(missing)} {'study does' if len(missing) == 1 else 'studies do'} not report "
+                         f"this outcome and {'is' if len(missing) == 1 else 'are'} not part of its analysis.")
+        # standard errors that cannot be used: 0, negative or infinite (e.g. no events in either arm)
+        bad_se = d[has & ~((d[se] > 0) & np.isfinite(d[se]) & np.isfinite(d[te]))]
+        if not bad_se.empty:
+            warnings.append(f"{name}: {len(bad_se)} {'comparison has' if len(bad_se) == 1 else 'comparisons have'} a "
+                            f"standard error of 0, negative or infinite (e.g. no events in either arm) and "
+                            f"{'is' if len(bad_se) == 1 else 'are'} left out: "
+                            f"{__few(bad_se['studlab'] + ' (' + bad_se['treat1'].astype(str) + ' vs ' + bad_se['treat2'].astype(str) + ')')}.")
+        ok = d[has & (d[se] > 0) & np.isfinite(d[se]) & np.isfinite(d[te])]
+        # a treatment compared with itself
+        same = ok[ok["treat1"].astype(str).str.strip() == ok["treat2"].astype(str).str.strip()]
+        if not same.empty:
+            warnings.append(f"{name}: {len(same)} {'comparison compares' if len(same) == 1 else 'comparisons compare'} "
+                            f"an intervention with itself: {__few(same['studlab'] + ' (' + same['treat1'].astype(str) + ')')}.")
+        # the same comparison twice in a study
+        key = ok.apply(lambda r: (r["studlab"], tuple(sorted((str(r["treat1"]), str(r["treat2"]))))), axis=1)
+        dup = sorted({s for (s, _), c in key.value_counts().items() if c > 1}) if len(key) else []
+        if dup:
+            warnings.append(f"{name}: the same comparison appears more than once in "
+                            f"{'study' if len(dup) == 1 else 'studies'} {__few(dup)}.")
+        # multi-arm studies without all their comparisons (left out of the analysis by NMAstudio's R code)
+        pairs = ok.drop(same.index)
+        rows = pairs.groupby("studlab").size()
+        incomplete = []
+        for s, m in rows.items():
+            arms = len(set(pairs.loc[pairs["studlab"] == s, "treat1"]) | set(pairs.loc[pairs["studlab"] == s, "treat2"]))
+            if m != arms * (arms - 1) // 2:
+                incomplete.append(s)
+        if incomplete:
+            warnings.append(f"{name}: {len(incomplete)} multi-arm {'study does' if len(incomplete) == 1 else 'studies do'} "
+                            f"not have all {'its' if len(incomplete) == 1 else 'their'} comparisons and "
+                            f"{'is' if len(incomplete) == 1 else 'are'} left out: {__few(incomplete)}.")
+        # a network in more than one piece: the interventions of different pieces cannot be compared
+        parent = {}
+
+        def root(x):
+            parent.setdefault(x, x)
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+        for t1, t2 in zip(ok["treat1"].astype(str), ok["treat2"].astype(str)):
+            parent[root(t1)] = root(t2)
+        groups = {}
+        for t in list(parent):
+            groups.setdefault(root(t), set()).add(t)
+        parts = sorted(groups.values(), key=len, reverse=True)
+        if len(parts) > 1:
+            small = [sorted(p) for p in parts[1:]]
+            warnings.append(f"{name}: the network is not connected ({len(parts)} separate parts). Interventions "
+                            f"not linked to the main network: {__few([t for p in small for t in p], 6)}.")
+    return warnings, notes
 
 
 ## run netmeta for nma forest plots

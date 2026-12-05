@@ -619,7 +619,8 @@ def __data_trans(
     raw_data_STORAGE,
     results_ready_STORAGE,
     robselectors=None,
-    button_id=None,  # (given when another button does the same import, e.g. "Import existing results")
+    button_id=None,
+    indirselectors=None,  # indirectness column of each outcome (CINeMA evaluation)  # (given when another button does the same import, e.g. "Import existing results")
 ):
     ctx = dash.callback_context
     if button_id is not None:
@@ -838,6 +839,9 @@ def __data_trans(
         for i_out, rob_src in enumerate(list(robselectors or [])[:number_outcomes]):
             if rob_src:
                 pairs.append((rob_src, f"rob_o{i_out + 1}"))
+        for i_out, ind_src in enumerate(list(indirselectors or [])[:number_outcomes]):
+            if ind_src:
+                pairs.append((ind_src, f"indir_o{i_out + 1}"))
         # copy instead of rename: one source column can feed several analysis columns
         source = data_user
         used_sources = {src for src, _ in pairs if src in source.columns}
@@ -899,7 +903,8 @@ def __data_trans(
             data = adjust_data(data_user, search_value_format, number_outcomes)
             # meta::pairwise adds the arm number to extra columns (study_name -> study_name1 / study_name2):
             # the study-level value of the first arm is kept under the original name
-            for base in ["study_name"] + [f"rob_o{k + 1}" for k in range(number_outcomes)]:
+            for base in (["study_name"] + [f"rob_o{k + 1}" for k in range(number_outcomes)]
+                         + [f"indir_o{k + 1}" for k in range(number_outcomes)]):
                 if base not in data.columns and f"{base}1" in data.columns:
                     data = data.rename(columns={f"{base}1": base})
                     if f"{base}2" in data.columns:

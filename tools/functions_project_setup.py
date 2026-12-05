@@ -1030,7 +1030,9 @@ def __variable_selection(
                                                       [html.Span(" *", className="ui-required", title="Required")]),
                                        className="ui-field-label"),
                                 dcc.Dropdown(
-                                    id={"type": "variableselectors", "index": f"{i}"},
+                                    # one id per field ("outcome-field"): with the same id for all fields of an
+                                    # outcome, values set by a callback (guessed columns) went to the wrong field
+                                    id={"type": "variableselectors", "index": f"{i}-{k}"},
                                     value=var_value(i, k),
                                     options=options_var,
                                     searchable=True,
@@ -1059,7 +1061,25 @@ def __variable_selection(
                                 ),
                             ],
                             className="ui-field",
-                        )
+                        ),
+                        # indirectness of the studies for this outcome (optional; CINeMA evaluation in NMAstudio)
+                        html.Div(
+                            [
+                                html.P("Indirectness (optional)", className="ui-field-label",
+                                       title="Low / moderate / high indirectness of each study (1/2/3 or l/m/h), "
+                                             "used by the CINeMA evaluation"),
+                                dcc.Dropdown(
+                                    id={"type": "indirselectors", "index": f"{i}"},
+                                    value=_preset_value(preset, "indirect", i, columns) if same(i) else None,
+                                    options=options_var,
+                                    searchable=True,
+                                    placeholder="Select column...",
+                                    className="ui-dropdown",
+                                    clearable=True,
+                                ),
+                            ],
+                            className="ui-field",
+                        ),
                     ],
                     className="ui-field-grid",
                 ),

@@ -133,6 +133,18 @@ modal_edges_kt2 = __color_modal(
 )
 
 
+# CINeMA page (evaluation in NMAstudio): the same colour windows for its network graph ("cin")
+modal_cin = __color_modal(
+    "node_cin", "Custom node colour", "interventions (nodes)",
+    __color_input("node_color_input_cin", "teal or #1f8a8a"), "close_modal_cin_nclr_input", "modal_cin"
+)
+
+modal_edges_cin = __color_modal(
+    "edge_cin", "Custom edge colour", "comparisons (edges)",
+    __color_input("edge_color_input_cin", "grey or #8a99a8"), "close_modal_cin_eclr_input", "modal_edge_cin"
+)
+
+
 file_upload_controls = [
     html.Br(),
     dbc.Col(
@@ -413,7 +425,7 @@ modal_checks = dbc.Modal(
             html.Div(
                 [
                     html.Span("Analysis", className="ui-eyebrow"),
-                    html.H2("Running data analysis", className="nma-modal-title"),
+                    html.H2("Running main analysis", className="nma-modal-title"),
                 ]
             ),
             close_button=True,
@@ -427,8 +439,8 @@ modal_checks = dbc.Modal(
                             [
                                 html.Li(
                                     "Network meta-analyses are conducted using the netmeta package with a "
-                                    "random-effects model. Heterogeneity is estimated using the default "
-                                    "netmeta setting (method.tau = 'DL')."
+                                    "random-effects model. Heterogeneity is estimated with restricted maximum "
+                                    "likelihood (REML; method.tau = 'REML')."
                                 ),
                                 html.Li(
                                     "A continuity correction (0.5) was applied to studies with a single "

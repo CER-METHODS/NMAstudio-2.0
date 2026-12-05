@@ -14,6 +14,10 @@ suppressMessages(library(metafor))
 
 suppressMessages(library(netmeta))
 
+# heterogeneity: restricted maximum likelihood (REML) for every analysis (netmeta's own default is
+# DerSimonian-Laird; meta already uses REML)
+invisible(settings.meta(method.tau = "REML", method.tau.netmeta = "REML", quietly = TRUE))
+
 
 
 iswhole <- function(x, tol = .Machine$double.eps^0.5) abs(x - round(x)) < tol
@@ -1067,4 +1071,261 @@ run_rankogram <- function(dat, i, small_values = "undesirable", nsim = 1000){
                     probability = as.vector(m))
   out$sucra <- as.numeric(rg$ranking.random[out$treatment])
   out
+}
+
+
+# CINeMA evaluation in NMAstudio (pages/CINeMA.py, tools/functions_cinema_eval.py): the contribution of each study
+# to each network estimate (random effects, as the analysis of NMAstudio), from netmeta's contribution matrix
+# (netcontrib). method: "shortestpath" (Papakonstantinou et al. 2018, the approach of CINeMA; study = TRUE) or
+# "randomwalk" (Davies et al. 2022; the comparisons' contributions shared among their studies by weight). Studies are filtered as in league_rank_new. Returns one row per comparison
+# and study: comparison ("A:B"), study, contribution (proportion; each comparison sums to 1).
+cinema_contributions <- function(dat, i, method = "shortestpath") {
+    sm <- dat[[paste0("effect_size", i+1)]][1]
+    TE_col <- paste0("TE", i+1)
+    seTE_col <- paste0("seTE", i+1)
+    dat1 <- dat[, c("studlab", "treat1", "treat2", TE_col, seTE_col)]
+    dat1 <- dat1 %>%
+        filter_at(vars(!!as.name(TE_col), !!as.name(seTE_col)), all_vars(!is.na(.))) %>%
+        filter(!!as.name(seTE_col) != 0)
+    tabnarms <- table(dat1$studlab)
+    sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
+    if (sum(sel.narms) >= 1){dat1 <- dat1 %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
+    nma <- netmeta(dat1[[TE_col]], dat1[[seTE_col]], treat1 = dat1$treat1, treat2 = dat1$treat2,
+                   studlab = dat1$studlab, sm = sm, random = TRUE, reference.group = dat1$treat2[1])
+    # the contributions of the direct comparisons (random effects only), each shared among its studies in
+    # proportion to their weights in the model (w.random). With shortest path this reproduces netmeta's study
+    # contributions (study = TRUE) exactly, and is faster; with random walk netmeta has no study contributions.
+    M <- netcontrib(nma, method = method, common = FALSE, random = TRUE)$random
+    key <- function(a, b) ifelse(a < b, paste(a, b, sep = ":"), paste(b, a, sep = ":"))
+    rows <- data.frame(study = as.character(nma$studlab), comp = key(nma$treat1, nma$treat2),
+                       w = nma$w.random, stringsAsFactors = FALSE)
+    rows$share <- ave(rows$w, rows$comp, FUN = function(x) x / sum(x))
+    colkey <- sapply(strsplit(colnames(M), ":"), function(p) key(p[1], p[2]))
+    col <- match(rows$comp, colkey)
+    # all comparisons at once: the contribution of each study row, with its direct comparison (multi-arm studies
+    # have several rows: summed by study in Python where needed; by direct comparison for reporting bias, ROB-MEN)
+    C <- M[, col, drop = FALSE] * rep(rows$share, each = nrow(M))
+    data.frame(comparison = rep(rownames(C), times = ncol(C)), study = rep(rows$study, each = nrow(C)),
+               direct = rep(rows$comp, each = nrow(C)), contribution = as.vector(C), stringsAsFactors = FALSE)
+}
+
+
+# CINeMA evaluation in NMAstudio (tools/functions_cinema_eval.py): the estimates of every comparison "A:B" (A < B,
+# as the contribution matrix) for imprecision, heterogeneity and incoherence, from the random-effects network
+# meta-analysis of NMAstudio: the network estimate (95% CI, 95% prediction interval), the direct and indirect
+# estimates (95% CI) and the node-splitting (SIDE) p-value (netsplit), the number of studies of the direct
+# comparison, and the p-value of the global inconsistency test (netmeta's Q between designs, as on the Results
+# page). Ratio measures (OR, RR, HR) back from the log scale. Studies are filtered as
+# in league_rank_new.
+cinema_estimates <- function(dat, i) {
+    sm <- dat[[paste0("effect_size", i+1)]][1]
+    TE_col <- paste0("TE", i+1)
+    seTE_col <- paste0("seTE", i+1)
+    dat1 <- dat[, c("studlab", "treat1", "treat2", TE_col, seTE_col)]
+    dat1 <- dat1 %>%
+        filter_at(vars(!!as.name(TE_col), !!as.name(seTE_col)), all_vars(!is.na(.))) %>%
+        filter(!!as.name(seTE_col) != 0)
+    tabnarms <- table(dat1$studlab)
+    sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
+    if (sum(sel.narms) >= 1){dat1 <- dat1 %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
+    nma <- netmeta(dat1[[TE_col]], dat1[[seTE_col]], treat1 = dat1$treat1, treat2 = dat1$treat2,
+                   studlab = dat1$studlab, sm = sm, random = TRUE, reference.group = dat1$treat2[1])
+    ratio <- sm %in% c("OR", "RR", "HR")
+    tr <- function(x) if (ratio) exp(x) else x
+    trts <- sort(nma$trts)
+    pairs <- t(combn(trts, 2))
+    a <- pairs[, 1]; b <- pairs[, 2]
+    get <- function(m) mapply(function(x, y) m[x, y], a, b)
+    out <- data.frame(comparison = paste(a, b, sep = ":"),
+                      te = tr(get(nma$TE.random)), lo = tr(get(nma$lower.random)), hi = tr(get(nma$upper.random)),
+                      pi_lo = tr(get(nma$lower.predict)), pi_hi = tr(get(nma$upper.predict)),
+                      stringsAsFactors = FALSE)
+    # direct / indirect (node splitting): netsplit gives each comparison in one orientation
+    ns <- tryCatch(suppressWarnings(netsplit(nma)), error = function(e) NULL)
+    out$direct <- NA; out$d_lo <- NA; out$d_hi <- NA; out$indirect <- NA; out$i_lo <- NA; out$i_hi <- NA
+    out$p_side <- NA; out$k <- 0
+    if (!is.null(ns)) {
+        comp <- as.character(ns$comparison)
+        parts <- strsplit(comp, ":", fixed = TRUE)
+        for (j in seq_along(comp)) {
+            p1 <- parts[[j]][1]; p2 <- parts[[j]][2]
+            key <- if (p1 < p2) paste(p1, p2, sep = ":") else paste(p2, p1, sep = ":")
+            flip <- p1 > p2
+            r <- match(key, out$comparison)
+            if (is.na(r)) next
+            sg <- if (flip) -1 else 1
+            dte <- ns$direct.random$TE[j]; dlo <- ns$direct.random$lower[j]; dhi <- ns$direct.random$upper[j]
+            ite <- ns$indirect.random$TE[j]; ilo <- ns$indirect.random$lower[j]; ihi <- ns$indirect.random$upper[j]
+            if (flip) { tmp <- dlo; dlo <- -dhi; dhi <- -tmp; dte <- -dte; tmp <- ilo; ilo <- -ihi; ihi <- -tmp; ite <- -ite }
+            out$direct[r] <- tr(dte); out$d_lo[r] <- tr(dlo); out$d_hi[r] <- tr(dhi)
+            out$indirect[r] <- tr(ite); out$i_lo[r] <- tr(ilo); out$i_hi[r] <- tr(ihi)
+            out$p_side[r] <- ns$compare.random$p[j]
+            out$k[r] <- if (!is.null(ns$k)) ns$k[j] else 0
+        }
+    }
+    # global inconsistency test: Q between designs, as on the Results page (league_rank_new)
+    gp <- suppressWarnings(as.numeric(nma$pval.Q.inconsistency))
+    out$global_p <- if (length(gp)) gp else NA
+    # degrees of freedom of that test: 0 when the network has no closed loop (e.g. two interventions), then there is
+    # no incoherence to assess
+    dfi <- suppressWarnings(as.numeric(nma$df.Q.inconsistency))
+    out$df_inc <- if (length(dfi)) dfi else NA
+    out$sm <- sm
+    out
+}
+
+
+# CINeMA evaluation in NMAstudio, reporting bias (ROB-MEN, Chiocchia et al. 2021): small-study effects by a
+# frequentist network meta-regression on the study variance (metafor rma.mv; ROB-MEN's app uses a Bayesian model).
+# The covariate is centred at the smallest observed variance, so the treatment effects of the model are the
+# estimates "at the smallest observed variance" (the largest study). Treatment-specific (unrelated) coefficients:
+# one interaction per basic parameter (treatment vs reference). Random effects with a common heterogeneity and
+# correlation 0.5 between the contrasts of a multi-arm study; multi-arm studies enter with their k-1 contrasts vs
+# their first arm and the covariance of the shared arm (arm variances recovered from the pairwise variances).
+# Returns every comparison "A:B" (A < B, as cinema_estimates): nmr_te, nmr_lo, nmr_hi (back from the log scale for
+# OR/RR/HR); NA when the model cannot be fitted. Studies are filtered as in league_rank_new.
+# model = "unrelated" (default, ROB-MEN's recommended choice) or "common": one common slope for every active
+# intervention against the reference `ref` (an inactive common comparator, e.g. placebo): comparisons with the reference
+# get the slope, comparisons between two active interventions none (their slopes cancel).
+cinema_smallstudy <- function(dat, i, model = "unrelated", ref = NULL) {
+    suppressMessages(library(metafor))
+    sm <- dat[[paste0("effect_size", i+1)]][1]
+    TE_col <- paste0("TE", i+1)
+    seTE_col <- paste0("seTE", i+1)
+    dat1 <- dat[, c("studlab", "treat1", "treat2", TE_col, seTE_col)]
+    names(dat1) <- c("studlab", "treat1", "treat2", "TE", "seTE")
+    dat1 <- dat1[!is.na(dat1$TE) & !is.na(dat1$seTE) & dat1$seTE > 0, ]
+    dat1$studlab <- as.character(dat1$studlab)
+    dat1$treat1 <- as.character(dat1$treat1)
+    dat1$treat2 <- as.character(dat1$treat2)
+    tabnarms <- table(dat1$studlab)
+    sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
+    if (sum(sel.narms) >= 1) dat1 <- dat1[!dat1$studlab %in% names(tabnarms)[sel.narms], ]
+    trts <- sort(unique(c(dat1$treat1, dat1$treat2)))
+    ratio <- sm %in% c("OR", "RR", "HR")
+    tr <- function(x) if (ratio) exp(x) else x
+    pairs <- t(combn(trts, 2))
+    empty <- data.frame(comparison = paste(pairs[, 1], pairs[, 2], sep = ":"), nmr_te = NA_real_,
+                        nmr_lo = NA_real_, nmr_hi = NA_real_, stringsAsFactors = FALSE)
+    # contrasts of each study vs its first arm, with their variance-covariance block
+    ys <- c(); tA <- c(); tB <- c(); st <- c(); cid <- c(); Vblocks <- list(); svar <- c()
+    for (s in unique(dat1$studlab)) {
+        d <- dat1[dat1$studlab == s, ]
+        arms <- sort(unique(c(d$treat1, d$treat2)))
+        m <- length(arms)
+        get <- function(a, b) {   # effect a vs b and its variance
+            r <- d[d$treat1 == a & d$treat2 == b, ]
+            if (nrow(r)) return(c(r$TE[1], r$seTE[1]^2))
+            r <- d[d$treat1 == b & d$treat2 == a, ]
+            c(-r$TE[1], r$seTE[1]^2)
+        }
+        if (m == 2) {
+            g <- get(arms[2], arms[1])
+            ys <- c(ys, g[1]); tA <- c(tA, arms[2]); tB <- c(tB, arms[1]); st <- c(st, s)
+            cid <- c(cid, paste(arms[2], arms[1], sep = ":"))
+            Vblocks[[length(Vblocks) + 1]] <- matrix(g[2], 1, 1)
+            svar <- c(svar, g[2])
+        } else {
+            # arm variances from the pairwise variances (least squares: v(a-b) = va + vb)
+            pr <- t(combn(m, 2))
+            A <- matrix(0, nrow(pr), m)
+            v <- numeric(nrow(pr))
+            for (j in seq_len(nrow(pr))) {
+                A[j, pr[j, 1]] <- 1; A[j, pr[j, 2]] <- 1
+                v[j] <- get(arms[pr[j, 1]], arms[pr[j, 2]])[2]
+            }
+            va <- pmax(as.vector(qr.solve(A, v)), 1e-8)
+            for (j in 2:m) {
+                g <- get(arms[j], arms[1])
+                ys <- c(ys, g[1]); tA <- c(tA, arms[j]); tB <- c(tB, arms[1]); st <- c(st, s)
+                cid <- c(cid, paste(arms[j], arms[1], sep = ":"))
+            }
+            B <- matrix(va[1], m - 1, m - 1)
+            diag(B) <- va[1] + va[2:m]
+            Vblocks[[length(Vblocks) + 1]] <- B
+            svar <- c(svar, rep(mean(v), m - 1))   # the study's variance: mean of its pairwise variances
+        }
+    }
+    V <- as.matrix(Matrix::bdiag(Vblocks))
+    common <- identical(model, "common") && !is.null(ref) && as.character(ref) %in% trts
+    ref <- if (common) as.character(ref) else trts[1]
+    basic <- setdiff(trts, ref)
+    X <- matrix(0, length(ys), length(basic), dimnames = list(NULL, basic))
+    for (r in seq_along(ys)) {
+        if (tA[r] != ref) X[r, tA[r]] <- 1
+        if (tB[r] != ref) X[r, tB[r]] <- X[r, tB[r]] - 1
+    }
+    cv <- svar - min(svar)
+    if (common) {
+        # one slope: +1 for "active vs reference", -1 for "reference vs active", 0 between two active ones
+        Xi <- matrix((tB == ref) * 1 - (tA == ref) * 1, ncol = 1) * cv
+        colnames(Xi) <- "int_common"
+    } else {
+        Xi <- X * cv
+        colnames(Xi) <- paste0("int_", basic)
+    }
+    XX <- cbind(X, Xi)
+    # interactions that cannot be estimated (e.g. a treatment in studies of equal variance) are dropped
+    keep <- apply(XX, 2, function(col) any(col != 0))
+    XX <- XX[, keep, drop = FALSE]
+    fit <- tryCatch(suppressWarnings(rma.mv(yi = ys, V = V, mods = XX, intercept = FALSE,
+                                            random = ~ factor(cid) | factor(st), rho = 0.5, struct = "CS",
+                                            method = "REML")),
+                    error = function(e) NULL)
+    if (is.null(fit)) return(empty)
+    # names of the coefficients: the columns of the model when none was dropped (with one column, R does not keep its
+    # name); metafor's own names when redundant columns were dropped (their coefficient then counts as 0)
+    b <- coef(fit); vb <- as.matrix(vcov(fit))
+    if (length(b) == ncol(XX)) {
+        b <- setNames(as.vector(b), colnames(XX))
+        dimnames(vb) <- list(colnames(XX), colnames(XX))
+    }
+    dvec <- function(t) {   # coefficient vector of treatment t vs the reference at the smallest variance
+        w <- setNames(rep(0, length(b)), names(b))
+        if (t != ref && t %in% names(b)) w[t] <- 1
+        w
+    }
+    out <- empty
+    for (r in seq_len(nrow(pairs))) {
+        w <- dvec(pairs[r, 1]) - dvec(pairs[r, 2])
+        est <- sum(w * b)
+        se <- sqrt(max(as.numeric(t(w) %*% vb %*% w), 0))
+        out$nmr_te[r] <- tr(est)
+        out$nmr_lo[r] <- tr(est - qnorm(0.975) * se)
+        out$nmr_hi[r] <- tr(est + qnorm(0.975) * se)
+    }
+    out
+}
+
+
+# CINeMA evaluation in NMAstudio, reporting bias (ROB-MEN): test for small-study effects (Egger's regression test,
+# meta::metabias) for every comparison with at least 10 studies reporting the outcome, as in the ROB-MEN app (which
+# uses the score test for binary outcomes; NMAstudio has contrast-level data). Effects of the comparison "A:B" (A <
+# B) as A vs B. Returns comparison, k, p_egger, bias (intercept: > 0 when the small studies show larger A vs B
+# effects).
+cinema_funnel_tests <- function(dat, i) {
+    TE_col <- paste0("TE", i+1)
+    seTE_col <- paste0("seTE", i+1)
+    d <- dat[, c("studlab", "treat1", "treat2", TE_col, seTE_col)]
+    names(d) <- c("studlab", "treat1", "treat2", "TE", "seTE")
+    d <- d[!is.na(d$TE) & !is.na(d$seTE) & d$seTE > 0, ]
+    d$treat1 <- as.character(d$treat1); d$treat2 <- as.character(d$treat2)
+    flip <- d$treat1 > d$treat2
+    d$TE[flip] <- -d$TE[flip]
+    a <- ifelse(flip, d$treat2, d$treat1); b <- ifelse(flip, d$treat1, d$treat2)
+    d$comparison <- paste(a, b, sep = ":")
+    out <- data.frame(comparison = character(0), k = integer(0), p_egger = numeric(0), bias = numeric(0),
+                      stringsAsFactors = FALSE)
+    for (cmp in unique(d$comparison)) {
+        g <- d[d$comparison == cmp, ]
+        if (nrow(g) < 10) next
+        r <- tryCatch({
+            m <- meta::metagen(TE = g$TE, seTE = g$seTE, studlab = g$studlab)
+            mb <- suppressWarnings(meta::metabias(m, method.bias = "Egger", k.min = 10))
+            c(as.numeric(mb$p.value), as.numeric(mb$estimate[1]))
+        }, error = function(e) c(NA, NA))
+        out <- rbind(out, data.frame(comparison = cmp, k = nrow(g), p_egger = r[1], bias = r[2],
+                                     stringsAsFactors = FALSE))
+    }
+    out
 }

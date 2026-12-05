@@ -1,3 +1,25 @@
+// The file type of downloaded figures, chosen on the Results page ("Downloads", Figures: PNG / SVG / JPEG; a
+// dropdown kept in the browser by Dash persistence): used by every figure download of the app. PNG by default.
+// The file type of downloaded tables (Results page, "Downloads", Tables: CSV / Excel). CSV by default.
+window.nmaTableFormat = function () {
+    try {
+        var v = JSON.parse(window.localStorage.getItem('_dash_persistence.download-table-format.value.true') || 'null');
+        return (Array.isArray(v) && v[0] === 'xlsx') ? 'xlsx' : 'csv';
+    } catch (e) {
+        return 'csv';
+    }
+};
+
+window.nmaFigureFormat = function () {
+    try {
+        var v = JSON.parse(window.localStorage.getItem('_dash_persistence.download-figure-format.value.true') || 'null');
+        var f = Array.isArray(v) ? v[0] : null;
+        return (f === 'svg' || f === 'jpeg' || f === 'png') ? f : 'png';
+    } catch (e) {
+        return 'png';
+    }
+};
+
 /*
  * The same buttons for every graph (Results, NMA-KIT, pop-up windows): one "Download" button and
  * "+" / "−" to zoom in and out. Plotly's own toolbar is switched off (graph_config in
@@ -76,9 +98,13 @@
         if (!gd || !window.Plotly) { return; }
         var fl = gd._fullLayout || {};
         var layout = Object.assign({}, gd.layout, {paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff'});
+        // sharp images (scale 3), but within what browsers can draw: very tall figures (e.g. the CINeMA bars of
+        // ~190 comparisons, 5000 px) at scale 3 were blank in some browsers (Safari: at most ~16 million pixels)
+        var w = fl.width || 700, h = fl.height || 450;
+        var scale = Math.max(1, Math.min(3, Math.sqrt(16e6 / (w * h)), 16000 / Math.max(w, h)));
         window.Plotly.downloadImage({data: gd.data, layout: layout},
-            {format: 'png', scale: 3, filename: btn.getAttribute('data-download-name') || 'nmastudio_graph',
-             width: fl.width, height: fl.height});
+            {format: window.nmaFigureFormat(), scale: scale,
+             filename: btn.getAttribute('data-download-name') || 'nmastudio_graph', width: w, height: h});
     }
 
     document.addEventListener('click', function (e) {
@@ -145,4 +171,31 @@
         });
     }
     setInterval(scan, 700);
+})();
+
+
+// CINeMA evaluation page: the network box stretches to the height of the domain boxes next to it (as on the Results
+// page), which changes when their charts are drawn or a box is expanded: the graph follows its frame's size.
+(function () {
+    var watched = null, timer = null;
+    function fit(el) {
+        var cy = el && el._cyreg && el._cyreg.cy;
+        if (!cy) { return; }
+        cy.resize();
+        cy.fit(undefined, 30);
+    }
+    function hook() {
+        var el = document.getElementById('cytoscape_cinema');
+        if (!el || el === watched || !window.ResizeObserver) { return; }
+        watched = el;
+        var last = 0;
+        new ResizeObserver(function () {
+            var h = el.getBoundingClientRect().height;
+            if (Math.abs(h - last) < 4) { return; }
+            last = h;
+            clearTimeout(timer);
+            timer = setTimeout(function () { fit(el); }, 150);
+        }).observe(el);
+    }
+    setInterval(hook, 1000);
 })();

@@ -83,6 +83,7 @@ STORAGE_SCHEMA = {
     "cinema_net_data_STORAGE2": "list",  # CINeMA data for "both outcomes" league table [outcome1_json, outcome2_json]
     "cinema_filename_STORAGE": "list",  # List of CINeMA filenames (one per outcome)
     "protocol_link_STORAGE": "strng",  # Protocol link URL
+    "publication_link_STORAGE": "strng",  # Link of the published review (added in NMA-KIT), if published
     "project_title_STORAGE": "strng",  # Project title
     "picos_text_STORAGE": "strng",  # PICOS textarea content
     "treat_fullname_STORAGE": "list",  # Treatment full names data (list of records)
@@ -96,6 +97,11 @@ STORAGE_SCHEMA = {
     # {"results": "uploaded", "ranking": {k: score type}, "consistency": {k: "uploaded" |
     # "nmastudio" | "none"}, "pairwise": bool, "rankograms": bool, "failed": [...]}
     "results_source_STORAGE": "dict",
+    # CINeMA evaluation in NMAstudio (pages/CINeMA.py): {"contrib": {"<outcome>|<method>": {"fp": data fingerprint,
+    # "rows": [{"comparison": "A:B", "low": %, "moderate": %, "high": %, "nr": %}]}}, "method": "shortestpath" |
+    # "randomwalk" (whole evaluation), "sl": {"<outcome>": {"rule": "majority" | "average" | "highest" | None,
+    # "overrides": {"A:B": 1|2|3}}}}
+    "cinema_eval_STORAGE": "dict",
 }
 
 EMPTY_STORAGE = {
@@ -122,6 +128,7 @@ EMPTY_STORAGE = {
     "cinema_net_data_STORAGE2": [],  # CINeMA data for "both outcomes" league table
     "cinema_filename_STORAGE": [],  # Uploaded filename for treatment full names
     "protocol_link_STORAGE": "",  # Protocol link URL
+    "publication_link_STORAGE": "",  # Link of the published review (NMA-KIT)
     "project_title_STORAGE": "",  # Project title
     "picos_text_STORAGE": "",  # PICOS textarea content
     "treat_fullname_STORAGE": [],  # Treatment full names data
@@ -130,6 +137,7 @@ EMPTY_STORAGE = {
     "treat_instruction_filename_STORAGE": "",  # Uploaded filename for treatment instructions
     "import_settings_STORAGE": {},  # choices of the last import (see STORAGE_SCHEMA)
     "results_source_STORAGE": {},  # {} = results of NMAstudio (see STORAGE_SCHEMA)
+    "cinema_eval_STORAGE": {},  # CINeMA evaluation in NMAstudio (see STORAGE_SCHEMA)
 }
 
 
@@ -197,6 +205,7 @@ def __empty_project():
         dcc.Store(id="cinema_net_data_STORAGE2", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="cinema_filename_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="protocol_link_STORAGE", data=None, storage_type=SESSION_TYPE),
+        dcc.Store(id="publication_link_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="project_title_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="picos_text_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="treat_fullname_STORAGE", data=None, storage_type=SESSION_TYPE),
@@ -205,6 +214,7 @@ def __empty_project():
         dcc.Store(id="treat_instruction_filename_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="import_settings_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="results_source_STORAGE", data=None, storage_type=SESSION_TYPE),
+        dcc.Store(id="cinema_eval_STORAGE", data=None, storage_type=SESSION_TYPE),
     ]
 
 

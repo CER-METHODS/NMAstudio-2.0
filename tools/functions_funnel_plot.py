@@ -167,3 +167,60 @@ def __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data):
     note = (f"Each dot: a study of {t1} vs {t2} ({n} studies) · shaded: 95% region · dotted: 99% limits"
             + (" · at least 10 studies are needed to judge asymmetry" if n < 10 else ""))
     return _funnel_figure(df, te, se, center, f"{_log_name(effect_size)} ({t1} vs {t2})", note)
+
+
+def funnel_oriented(funnel_data, outcome_idx, net_data, mode, chosen):
+    """Comparison-adjusted funnel plot of the comparisons oriented in a meaningful direction (Chaimani & Salanti):
+    mode "order": chosen = the interventions from the oldest to the newest; every comparison is newer vs older.
+    mode "groups": chosen = the interventions of the second group (e.g. non-sponsored, inactive); every comparison
+    between the two groups is first group vs second group (e.g. sponsored vs non-sponsored).
+    Comparisons without a direction (an intervention not placed, or two of the same group) are left out. The data
+    (R funnel_funct_new) has every study comparison in both orientations: the one of the chosen direction is kept."""
+    chosen = [str(c) for c in (chosen or [])]
+    if mode == "order":
+        prompt = ("Click the interventions in the network graph in order (at least two), e.g. from the oldest to the "
+                  "newest<br>or so that the sponsored one comes later: every comparison is then shown as later vs "
+                  "earlier")
+    else:
+        prompt = ("Click the interventions of the second group in the network graph (e.g. the non-sponsored or "
+                  "inactive ones):<br>every comparison between the two groups is then shown as first vs second group")
+    if not funnel_data or len(chosen) < (2 if mode == "order" else 1):
+        return empty_prompt_figure(prompt)
+    try:
+        data = pd.read_json(funnel_data[int(outcome_idx or 0)], orient="split")
+    except (KeyError, IndexError, ValueError, TypeError):
+        return empty_prompt_figure(prompt)
+    data["treat1"] = data["treat1"].astype(str)
+    data["treat2"] = data["treat2"].astype(str)
+    trts = set(data["treat1"]) | set(data["treat2"])
+    if mode == "order":
+        pos = {t: i for i, t in enumerate(chosen)}
+        keep = data["treat1"].map(pos).notna() & data["treat2"].map(pos).notna()
+        df = data[keep & (data["treat1"].map(pos) > data["treat2"].map(pos))].copy()
+        direction = "later vs earlier in the order"
+        unplaced = sorted(trts - set(chosen))
+    else:
+        second = set(chosen)
+        df = data[~data["treat1"].isin(second) & data["treat2"].isin(second)].copy()
+        direction = "first vs second group"
+        unplaced = []
+    df["Comparison"] = df["treat1"] + " vs " + df["treat2"]
+    df = df.dropna(subset=["TE_adj", "seTE"]).drop_duplicates(subset=["studlab", "treat1", "treat2"])
+    counts = df["Comparison"].map(df["Comparison"].value_counts())
+    single = df[counts < 2]
+    df = df[counts >= 2]
+    if df.empty:
+        return empty_prompt_figure("No comparison in this direction has two or more studies<br>" + prompt)
+    effect_size = data.columns[3] if len(data.columns) > 3 else ""
+    df["studlab"] = _named(df["studlab"], net_data)
+    note = (f"Each dot: a study, centred at the pooled effect of its comparison ({direction}) · shaded: 95% region "
+            "· dotted: 99% limits")
+    if mode == "order" and unplaced:
+        note += f"<br><b>Not placed in the order</b> (their comparisons are left out): {', '.join(unplaced[:8])}" + \
+                (", …" if len(unplaced) > 8 else "")
+    if len(single):
+        k = single["Comparison"].nunique()
+        note += (f"<br><b>Not shown:</b> {k} comparison{'' if k == 1 else 's'} with a single study")
+    return _funnel_figure(df, "TE_adj", "seTE", 0.0,
+                          f"{_log_name(effect_size)}, centred at the comparison-specific pooled effect ({direction})",
+                          note)

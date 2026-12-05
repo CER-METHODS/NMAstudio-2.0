@@ -9,13 +9,13 @@ CRESS_LOGO = "/assets/logos/CRESS_logo.png"
 UP_LOGO = "/assets/logos/logo_universite_paris.jpg"
 
 
-def __nav_link(label, href, link_id=None):
+def __nav_link(label, href, link_id=None, active="exact"):
     kwargs = {"id": link_id} if link_id else {}
     return dbc.NavLink(
         label,
         href=href,
         external_link=True,
-        active="exact",  # adds the "active" class on the current page
+        active=active,  # adds the "active" class on the current page ("partial": also its sub-pages)
         className="nma-header-link",
         **kwargs,
     )
@@ -62,7 +62,8 @@ def Navbar():
                     __nav_link("Home", "/"),
                     __nav_link("Setup", "/setup"),
                     __nav_link("Results", "/results"),
-                    __nav_link("CINeMA", "/cinema"),
+                    # /cinema, or the evaluation page once an evaluation exists (nav_cinema_link below)
+                    __nav_link("CINeMA", "/cinema", link_id="nav_cinema", active="partial"),
                     __nav_link("NMA-KIT", "/knowledge-translation", link_id="skt_button"),
                     __nav_link("About", "/about"),
                 ],
@@ -89,3 +90,23 @@ clientside_callback(
     Output("nma-header-logo", "className"),
     Input("url", "pathname"),
 )
+
+
+# The CINeMA link: straight to the evaluation page (/cinema/evaluation) once a CINeMA evaluation has been made in
+# NMAstudio, else the CINeMA page (where the reports can also be uploaded; "Back to CINeMA" still leads there).
+# Shown as the current page on both.
+from dash import callback
+
+
+@callback(
+    Output("nav_cinema", "href"),
+    Output("nav_cinema", "active"),
+    Input("url", "pathname"),
+    Input("cinema_eval_STORAGE", "data"),
+)
+def nav_cinema_link(pathname, cinema):
+    done = False
+    if isinstance(cinema, dict):
+        done = bool(cinema.get("split") or cinema.get("est") or cinema.get("rb") or cinema.get("report")
+                    or cinema.get("swd") or any((cinema.get(d) or {}) for d in ("sl", "ind", "imp", "het", "inc")))
+    return ("/cinema/evaluation" if done else "/cinema"), str(pathname or "").startswith("/cinema")

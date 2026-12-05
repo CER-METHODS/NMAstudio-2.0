@@ -92,6 +92,11 @@ It is in <b>long format</b>: one row per <b>arm</b> of each study (a study with 
   <tr><td class="var">bias</td><td>Overall risk of bias of the study: <code>L</code> low, <code>M</code> moderate (some
       concerns), <code>H</code> high. Used to colour the network graph and the league tables.</td>
       <td class="use">Risk of bias of each outcome <span class="tag opt">optional</span></td></tr>
+  <tr><td class="var">indirectness</td><td>Indirectness of the study for the review question: <code>L</code> low,
+      <code>M</code> moderate, <code>H</code> high. <b>Made up for this example:</b> these judgements are <b>not</b>
+      part of the Cochrane review; they were added only so that the indirectness domain of the CINeMA evaluation in
+      NMAstudio can be tried.</td>
+      <td class="use">Indirectness of each outcome <span class="tag opt">optional</span></td></tr>
 </table>
 
 <h2>Outcomes</h2>
@@ -168,7 +173,8 @@ them (empty cells).</p>
       <code>treat_class</code> and Publication year <code>year</code>. (NMAstudio suggests these columns from their
       names; check them.)</li>
   <li><b>Outcomes</b>: e.g. 2 outcomes, both binary: <b>PASI90</b> (<code>rPASI90</code>, <code>nPASI90</code>, RR,
-      beneficial) and <b>SAE</b> (<code>rSAE</code>, <code>nSAE</code>, RR, harmful); risk of bias <code>bias</code>.</li>
+      beneficial) and <b>SAE</b> (<code>rSAE</code>, <code>nSAE</code>, RR, harmful); risk of bias <code>bias</code>;
+      indirectness <code>indirectness</code> (made-up values, to try the CINeMA evaluation).</li>
   <li><b>Effect modifiers</b>: e.g. <code>age</code>, <code>weight</code>, <code>pasi_score</code>, or “Skip”.</li>
   <li>Then either <b>Submit and setup analysis</b> (NMAstudio runs the analysis) <b>or Import existing results</b> (results
       of an analysis run elsewhere: example results of this dataset are on that page).</li>
@@ -186,8 +192,8 @@ three formats:</p>
   <tr><td><b>Inverse variance</b></td><td>comparison of two arms</td><td>treatment effect (e.g. log RR, log HR, MD) and
       its standard error; participants optional</td></tr>
 </table>
-<p>In every format: a study ID and the intervention(s) are required; class, year, risk of bias and effect modifiers
-are optional. A study with more than two arms needs all its arms (long format) or all its comparisons (contrast and
+<p>In every format: a study ID and the intervention(s) are required; class, year, risk of bias, indirectness and
+effect modifiers are optional. A study with more than two arms needs all its arms (long format) or all its comparisons (contrast and
 inverse variance formats).</p>
 
 <footer>NMAstudio 2.1 &amp; NMA-KIT 1.1 · the demonstration dataset and its variables</footer>

@@ -1,4 +1,5 @@
-""""See R code" (Results page and NMA-KIT): the exact R code that NMAstudio ran for the project.
+""""See R code" (Results page and NMA-KIT): the exact R code that NMAstudio ran for the project (and for its
+CINeMA evaluation, when there is one).
 
 The window shows an R script made of
 - the packages loaded by R_Codes/all_R_functions.R,
@@ -114,7 +115,8 @@ def _setup_lines(src):
     """The options() and library() lines at the top of the R file (before the first function)."""
     head = src.split("<- function", 1)[0]
     return [ln.strip() for ln in head.splitlines()
-            if ln.strip().startswith(("options(", "suppressMessages(library(", "library("))]
+            if ln.strip().startswith(("options(", "suppressMessages(library(", "library(",
+                                      "invisible(settings.meta(", "settings.meta("))]
 
 
 @functools.lru_cache(maxsize=1)
@@ -122,9 +124,11 @@ def _versions():
     """R, netmeta and meta versions used by the app (asked from R once)."""
     try:
         import rpy2.robjects as ro
-        r_version = str(ro.r("R.version.string")[0])
-        netmeta_v = str(ro.r('as.character(utils::packageVersion("netmeta"))')[0])
-        meta_v = str(ro.r('as.character(utils::packageVersion("meta"))')[0])
+        from tools.utils import R_LOCK
+        with R_LOCK:  # one R call at a time
+            r_version = str(ro.r("R.version.string")[0])
+            netmeta_v = str(ro.r('as.character(utils::packageVersion("netmeta"))')[0])
+            meta_v = str(ro.r('as.character(utils::packageVersion("meta"))')[0])
         return r_version, netmeta_v, meta_v
     except Exception:
         return None, None, None
@@ -177,7 +181,7 @@ def _uploaded_steps(source, n):
     return out
 
 
-def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None):
+def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None, cinema=None):
     src = _r_source()
     r_version, netmeta_v, meta_v = _versions()
     n = max(1, int(num_outcomes or 1))
@@ -260,8 +264,87 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title, sourc
         lb, _ = _outcome_label(b, outcome_names, df)
         lines += ["", f"# League table of two outcomes: {la} and {lb}",
                   f"league_both_{a + 1}_{b + 1} <- league_both(dat, i = {a}, j = {b})"]
+    lines += cinema_script_lines(src, df, cinema, outcome_names)
     lines.append("")
     return "\n".join(lines)
+
+
+# ---------- CINeMA evaluation in NMAstudio (pages/cinema_evaluation.py) ----------
+CINEMA_FUNCTIONS = ["cinema_contributions", "cinema_estimates", "cinema_smallstudy", "cinema_funnel_tests"]
+
+
+def _cinema_outcomes(cinema):
+    """Outcomes (0, 1, ...) with a CINeMA evaluation in NMAstudio (contributions, estimates or reporting bias)."""
+    if not isinstance(cinema, dict):
+        return []
+    ks = set()
+    for key in (cinema.get("split") or {}):
+        try:
+            ks.add(int(str(key).split("|")[1]))
+        except (IndexError, ValueError):
+            pass
+    for part in ("est", "rb", "report", "swd"):
+        for key in (cinema.get(part) or {}):
+            try:
+                ks.add(int(key))
+            except (TypeError, ValueError):
+                pass
+    return sorted(ks)
+
+
+def cinema_script_lines(src, df, cinema, outcome_names):
+    """The CINeMA part of the R script: the R functions and their calls for each evaluated outcome, with the settings
+    of the judgements (made in Python by NMAstudio from these results) as comments. [] without an evaluation."""
+    ks = _cinema_outcomes(cinema)
+    if not ks:
+        return []
+    method = (cinema or {}).get("method") or "shortestpath"
+    lines = ["", "# ==========================================================================================",
+             "# CINeMA evaluation in NMAstudio",
+             "# The R functions below give the results the evaluation uses; NMAstudio then makes the",
+             "# judgements from them with CINeMA's (and ROB-MEN's) rules, listed for each outcome.",
+             "# metafor is needed for cinema_smallstudy: install.packages(\"metafor\") if missing.",
+             "# ==========================================================================================", ""]
+    for name in CINEMA_FUNCTIONS:
+        code = _function_source(src, name)
+        if code:
+            lines += [code, ""]
+    from tools.functions_cinema_rb import common_reference
+    trts = sorted(set(df["treat1"].astype(str)) | set(df["treat2"].astype(str))) if "treat1" in df else []
+    for k in ks:
+        label, sm = _outcome_label(k, outcome_names, df)
+        ksr = str(k)
+        sl = ((cinema.get("sl") or {}).get(ksr) or {})
+        ind = ((cinema.get("ind") or {}).get(ksr) or {})
+        swd = (cinema.get("swd") or {}).get(ksr)
+        rb = ((cinema.get("rb") or {}).get(ksr) or {})
+        rep = ((cinema.get("report") or {}).get(ksr) or {})
+        ref = common_reference(rb.get("setup") or {}, trts, rb.get("model_ref"))
+        model = "common" if ref and rb.get("model") == "common" else "unrelated"
+        n = k + 1
+        lines += [f"# Outcome {n}: {label}" + (f" ({sm})" if sm else ""),
+                  f"contrib_{n} <- cinema_contributions(dat, i = {k}, method = \"{method}\")"
+                  "  # contribution of each study: within-study bias, indirectness, reporting bias",
+                  f"est_{n}     <- cinema_estimates(dat, i = {k})"
+                  "  # estimates: imprecision, heterogeneity, incoherence",
+                  (f"nmr_{n}     <- cinema_smallstudy(dat, i = {k}, model = \"common\", ref = \"{ref}\")"
+                   if model == "common" else f"nmr_{n}     <- cinema_smallstudy(dat, i = {k})")
+                  + "  # small-study effects (ROB-MEN)",
+                  f"egger_{n}   <- cinema_funnel_tests(dat, i = {k})"
+                  "  # Egger's test, comparisons with >= 10 studies"]
+        notes = [f"#   within-study bias: rule {sl.get('rule') or 'not chosen'}"
+                 + (f", thresholds {sl.get('thresholds')}" if sl.get("rule") == "threshold" and sl.get("thresholds")
+                    else "")
+                 + (f", {len(sl.get('overrides') or {})} judgement(s) changed by hand" if sl.get("overrides") else ""),
+                 f"#   indirectness: rule {ind.get('rule') or 'not chosen'}",
+                 f"#   smallest worthwhile difference: {swd if swd not in (None, '') else 'not set'}"
+                 " (imprecision, heterogeneity, incoherence: CINeMA's rules)",
+                 f"#   reporting bias: ROB-MEN, meta-regression {'with one common slope vs ' + ref if model == 'common' else 'with a slope for each intervention'}"
+                 f", substantial contribution >= {rb.get('thr', 15)} percentage points",
+                 f"#   confidence rating: rule {rep.get('rule') or 'joint'}"
+                 + (f", {len(rep.get('overrides') or {})} rating(s) set by hand" if rep.get("overrides") else "")]
+        lines += ["# Judgements made by NMAstudio for this outcome:", *notes, ""]
+    return lines
 
 
 # ---------- callbacks ----------
@@ -278,9 +361,11 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title, sourc
     State("league_table_data_STORAGE", "data"),
     State("project_title_STORAGE", "data"),
     State("results_source_STORAGE", "data"),
+    State("cinema_eval_STORAGE", "data"),
     prevent_initial_call=True,
 )
-def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_names, league, title, source=None):
+def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_names, league, title, source=None,
+                cinema=None):
     if ctx.triggered_id == "r-code-close":
         return False, no_update, no_update
     if not n_open:
@@ -289,7 +374,7 @@ def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_n
         return True, "", "Run the analysis first (Setup page): the R code of your analysis appears here."
     try:
         df = _analysis_data(net_data)
-        code = build_r_script(df, num_outcomes, outcome_names, league, title, source)
+        code = build_r_script(df, num_outcomes, outcome_names, league, title, source, cinema)
     except Exception as e:  # never leave the window empty
         return True, "", f"The R code could not be put together: {e}"
     if isinstance(source, dict) and source.get("results") == "uploaded":
@@ -299,7 +384,9 @@ def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_n
                     if "<- " in code.split("analyses run for this project")[-1] else ""))
         return True, code, intro
     intro = ("This is the exact R code that NMAstudio ran for your project: the NMAstudio functions, "
-             "which call the R packages netmeta and meta, and the calls made for each outcome. "
+             "which call the R packages netmeta and meta, and the calls made for each outcome"
+             + (", and the R code of the CINeMA evaluation (with the settings of its judgements)"
+                if _cinema_outcomes(cinema) else "") + ". "
              "To rerun it in R, download the R script and the analysis data and keep them in the same folder.")
     return True, code, intro
 

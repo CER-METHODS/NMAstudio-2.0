@@ -110,11 +110,11 @@ GRAPH_INTERVAL = os.environ.get("GRAPH_INTERVAL", 5000)
 # OPTIONS_results - All plot types are enabled
 # Matches NMAstudio-app-main layout structure
 OPTIONS_results = [
-    {"label": "Data & Transitivity", "value": 0},
+    {"label": "Data & transitivity", "value": 0},
     {"label": "Forest plots", "value": 1},
     {"label": "League tables", "value": 2},
     {"label": "Ranking", "value": 3},
-    {"label": "Consistency & Reporting bias", "value": 4},
+    {"label": "Consistency & reporting bias", "value": 4},
 ]
 
 
@@ -751,7 +751,7 @@ layout = html.Div(
                             children=[
                                 dbc.Col(
                                     [
-                                        __panel_action("/assets/icons/expand.png", "Expand window", "data-expand1", style={"display": "none"}),
+                                        __panel_action("/assets/icons/expand.png", "Expand window", "data-expand1", style={"display": "inline-block"}),
                                         dbc.Tooltip(
                                                 "Show this box across the full width",
                                             style={
@@ -763,7 +763,7 @@ layout = html.Div(
                                             placement="right",
                                             target="data-expand1",
                                         ),
-                                        __panel_action("/assets/icons/zoomout.png", "Reduce window", "data-zoomout1", style={"display": "inline-block"}),
+                                        __panel_action("/assets/icons/zoomout.png", "Reduce window", "data-zoomout1", style={"display": "none"}),
                                         __panel_action("/assets/icons/download.png", "Download", "lower-download"),
                                         zoom_buttons("box"),  # shown when the box shows a graph
                                         # league table of two outcomes: upload the CINeMA reports (CINeMA page)
@@ -2218,21 +2218,70 @@ def consistency_upload_note(outcome_idx, source, outcome_names):
 # ############ - Funnel plot  - ###############
 
 
-# Node-based funnel plot (click a treatment node)
+# Comparison-adjusted funnel plot: against the intervention clicked in the network graph, or with every comparison
+# in a meaningful direction (newer vs older, or first vs second group) from the interventions clicked in order
 @callback(
     Output("funnel-fig", "figure"),
     [
         Input("cytoscape", "selectedNodeData"),
         Input("_outcome_select", "value"),
         Input("funnel_data_STORAGE", "data"),
+        Input("funnel-orient", "value"),
+        Input("funnel_orient_seq", "data"),
         State("net_data_STORAGE", "data"),  # study names
         State("results_source_STORAGE", "data"),
     ],
 )
-def Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None, source=None):
+def Tap_funnelplot(node, outcome_idx, funnel_data, orient, seq, net_data=None, source=None):
     if _not_computed(source, "funnel"):
         return _not_computed_figure("funnel plots")
+    if orient == "order":
+        from tools.functions_funnel_plot import funnel_oriented
+        return funnel_oriented(funnel_data, outcome_idx, net_data, "order", seq)
     return __Tap_funnelplot(node, outcome_idx, funnel_data, net_data)
+
+
+# the interventions clicked in the network graph for the direction of the comparisons, in the order of the clicks
+# (e.g. from the oldest to the newest); a second click takes one out
+@callback(
+    Output("funnel_orient_seq", "data"),
+    Input("cytoscape", "tapNodeData"),
+    Input("funnel-orient", "value"),
+    Input("funnel-orient-clear", "n_clicks"),
+    State("funnel_orient_seq", "data"),
+    prevent_initial_call=True,
+)
+def funnel_orient_seq(tap, orient, _clear, seq):
+    trig = ctx.triggered_id
+    if trig in ("funnel-orient", "funnel-orient-clear"):
+        return []
+    if orient != "order" or not tap:
+        raise PreventUpdate
+    name = str(tap.get("label") or tap.get("id"))
+    seq = list(seq or [])
+    if name in seq:
+        seq.remove(name)
+    else:
+        seq.append(name)
+    return seq
+
+
+@callback(
+    Output("funnel-orient-help", "children"),
+    Output("funnel-orient-clear", "style"),
+    Input("funnel-orient", "value"),
+    Input("funnel_orient_seq", "data"),
+)
+def funnel_orient_help(orient, seq):
+    seq = list(seq or [])
+    if orient == "order":
+        text = ("Click the interventions in the network graph in order, e.g. from the oldest to the newest, or so "
+                "that in each comparison the sponsored one comes later: "
+                + (" \u2192 ".join(seq) if seq else "none yet") + ". Every comparison is shown as later vs earlier "
+                "in this order; click an intervention again to take it out.")
+    else:
+        return "Click an intervention in the network graph: its comparisons are shown against it.", {"display": "none"}
+    return text, ({} if seq else {"display": "none"})
 
 
 # Edge-based funnel plot (click an edge/connection between treatments)
@@ -2917,17 +2966,19 @@ def toggle_expand_views(
         "z-index": "999",
     }
 
+    # start: the network graph on the left, the two results boxes on the right (one under the other), each with its
+    # own "Expand window" (as on the CINeMA evaluation page)
     if not ctx.triggered_id:
         return (
             style_display,
             style_width,
             style,
             style_no,
-            style_no,
-            style,
             style,
             style_no,
-            style_expand_width,
+            style,
+            style_no,
+            style_width,
             style_neplot,
         )
 
@@ -2973,8 +3024,8 @@ def toggle_expand_views(
 
     if triggered_button_id == "data-expand":
         return (
-            # network panel: stays visible next to a zoomed-out lower panel, otherwise hidden
-            style_display if lower_is_small else style_no_display,
+            # network panel: next to a zoomed-out lower panel, or below both boxes when both are expanded
+            style_display,
             style_expand_width,   # results panel full width
             style_no,
             style,
@@ -3015,8 +3066,8 @@ def toggle_expand_views(
 
     if triggered_button_id == "data-expand1":
         return (
-            # results panel expanded: the network panel was only there next to the lower panel
-            style_no_display if results_expanded else keep,
+            # results panel expanded too: the network panel goes below both boxes
+            style_display if results_expanded else keep,
             keep, keep, keep,
             style_no,
             style,
@@ -3649,7 +3700,7 @@ def update_cinema_filename_display(outcome_idx, cinema_data, cinema_filenames):
 def _rob_cinema_options(cinema_unavailable):
     """Options of the Risk of Bias / CINeMA choice: CINeMA greyed out when no valid CINeMA report."""
     return [{"label": "Risk of Bias", "value": False},
-            {"label": "CINeMA rating" + (" (upload the CINeMA report first)" if cinema_unavailable else ""),
+            {"label": "CINeMA rating" + (" (run CINeMA evaluation first)" if cinema_unavailable else ""),
              "value": True, "disabled": bool(cinema_unavailable)}]
 
 

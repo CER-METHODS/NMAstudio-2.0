@@ -71,4 +71,6 @@ Dropdown_graphlayout = graph_options_menu("dd", "graph-layout-dropdown")
 # same menu as the Results page: "kt" = KIT summary graph, "kt2" = Detailed report graph
 KT_Dropdown_graphlayout = graph_options_menu("kt", "kt-graph-layout-dropdown")
 KT2_Dropdown_graphlayout = graph_options_menu("kt2", "kt2-graph-layout-dropdown")
+# CINeMA page (evaluation in NMAstudio): the same menu for its network graph
+CIN_Dropdown_graphlayout = graph_options_menu("cin", "cin-graph-layout-dropdown")
 

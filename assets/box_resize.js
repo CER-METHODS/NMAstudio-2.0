@@ -1,11 +1,11 @@
 /*
- * Results page: drag the handle at the bottom of a box (network graph box and the two results boxes) up or
- * down to make the box shorter or taller, like the PICOS box of NMA-KIT. The graph (or table) shown in the
+ * Results page and CINeMA evaluation page: drag the handle at the bottom of a box (network graph box and the
+ * results / domain boxes) up or down to make the box shorter or taller, like the PICOS box of NMA-KIT. The graph (or table) shown in the
  * box is resized, so the box follows it. The height of each graph is remembered while the page is open
  * (also when the graph is drawn again). Styles: .nma-box-resize in assets/results.css.
  */
 (function () {
-    var BOXES = ['one-half-1', 'one-half-2', 'one-half-3'];
+    var BOXES = '#one-half-1, #one-half-2, #one-half-3, .cinema-page .cinema-box';
     var MIN = 180;
     var heights = {};         // graph / table id -> chosen height (px)
 
@@ -13,8 +13,11 @@
 
     // what a box shows: the network graph, else its largest visible graph, else its largest table
     function targetOf(box) {
-        var cy = box.querySelector('#cytoscape');
-        if (visible(cy)) { return {kind: 'cy', el: cy, key: 'cytoscape'}; }
+        var cy = box.querySelector('#cytoscape, #cytoscape_cinema');
+        if (visible(cy)) { return {kind: 'cy', el: cy, key: cy.id}; }
+        // an AG Grid table with its own height (e.g. the ROB-MEN tables of the CINeMA page): the table is resized
+        var grid = Array.prototype.find.call(box.querySelectorAll('.cinema-rb-grid'), visible);
+        if (grid) { return {kind: 'grid', el: grid, key: 'grid:' + grid.id}; }
         var best = null, area = 0;
         box.querySelectorAll('.js-plotly-plot').forEach(function (g) {
             if (!visible(g) || g.closest('.ag-cell')) { return; }
@@ -26,7 +29,9 @@
             for (var a = best.parentElement; a && a !== box; a = a.parentElement) {
                 var oy = getComputedStyle(a).overflowY;
                 if ((oy === 'auto' || oy === 'scroll') && a.clientHeight > 100) {
-                    return {kind: 'table', el: a, key: 'scroll:' + ((best.parentElement && best.parentElement.id) || best.id)};
+                    // (content: the scroll area is never made taller than the graph it shows)
+                    return {kind: 'table', el: a, content: best,
+                            key: 'scroll:' + ((best.parentElement && best.parentElement.id) || best.id)};
                 }
             }
             return {kind: 'plot', el: best, key: (best.parentElement && best.parentElement.id) || best.id};
@@ -67,7 +72,11 @@
                 }
             }
             if (window.Plotly) { window.Plotly.relayout(t.el, {height: h}).catch(function () {}); }
+        } else if (t.kind === 'grid') {
+            t.el.style.height = h + 'px';
+            t.el.style.maxHeight = 'none';
         } else {
+            if (t.content) { h = Math.min(h, Math.max(MIN, Math.ceil(t.content.getBoundingClientRect().height) + 2)); }
             t.el.style.height = h + 'px';
             t.el.style.maxHeight = h + 'px';
             t.el.style.overflow = 'auto';
@@ -122,7 +131,7 @@
     }
 
     function scan() {
-        BOXES.forEach(function (id) { addHandle(document.getElementById(id)); });
+        document.querySelectorAll(BOXES).forEach(addHandle);
         keepHeights();
     }
 

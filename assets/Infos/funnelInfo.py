@@ -14,6 +14,21 @@ funnel_info = html.P(
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
 
+# the intervention clicked is the comparator of every comparison shown ("other vs clicked")
+funnel_info = html.Div([
+    funnel_info,
+    html.P(
+        [html.B("Choosing the reference intervention: "),
+         "the intervention you click is the comparator of all comparisons in the plot. Choose it so that the "
+         "comparisons have a meaningful direction, the one in which small-study effects would be expected to "
+         "act, for example active interventions against an inactive one (placebo, no treatment), or newer "
+         "interventions against an older one (standard care). With comparisons in different directions, an "
+         "asymmetry can be hidden or created."],
+        className="infoModal",
+        style={"display": "inline-block", "text-align": "left", "font-size": "large"},
+    ),
+])
+
 infoFunnel = __info_modal(
     "funnel", "Comparison-adjusted funnel plot", funnel_info
 )

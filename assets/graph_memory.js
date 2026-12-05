@@ -8,7 +8,7 @@
 // - choosing another layout in "Graph Options" during the visit, or "Reset graph", forgets them, so the
 //   chosen layout shows.
 (function () {
-    var GRAPHS = ["cytoscape", "modal-cytoscape", "cytoscape_skt", "cytoscape_skt2"];
+    var GRAPHS = ["cytoscape", "modal-cytoscape", "cytoscape_skt", "cytoscape_skt2", "cytoscape_cinema"];
     var PREFIX = "nma_graph_pos::";
 
     function store(fn) {

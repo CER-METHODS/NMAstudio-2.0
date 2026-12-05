@@ -15,9 +15,27 @@ funnel_graph_style = {
     "margin-top": "0.5em",
 }
 
-# Comparison-adjusted funnel plot (click a node)
+# Comparison-adjusted funnel plot: the comparisons oriented against one intervention (click it) or by an order of the
+# interventions (click them in order, e.g. from the oldest to the newest, or so that the sponsored one comes later in
+# each comparison): pages/results.py, tools/functions_funnel_plot.py
 tab_funnel1 = html.Div(
     [
+        html.Div([
+            html.Span("Direction of the comparisons", className="funnel-orient-label"),
+            dcc.RadioItems(
+                id="funnel-orient",
+                options=[{"label": "Against one intervention", "value": "ref"},
+                         {"label": "By an order (e.g. older \u2192 newer, non-sponsored \u2192 sponsored)",
+                          "value": "order"}],
+                value="ref", inline=True, persistence=True, persistence_type="local",
+                className="nma-seg funnel-orient-choice"),
+        ], className="funnel-orient-row"),
+        html.Div([
+            html.Span(id="funnel-orient-help", className="funnel-orient-help"),
+            html.Button("Clear", id="funnel-orient-clear", n_clicks=0, className="ui-button-secondary funnel-orient-clear",
+                        style={"display": "none"}),
+        ], className="funnel-orient-row funnel-orient-seq"),
+        dcc.Store(id="funnel_orient_seq", data=[]),
         # (the prompt is shown inside the plot when nothing is selected: tools/functions_funnel_plot.py)
         dcc.Loading(
             dcc.Graph(
