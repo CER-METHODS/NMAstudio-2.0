@@ -72,14 +72,26 @@ def _net_field(k, field, label):
                                         debounce=True, className="upload-net-input")], className="upload-net-field")
 
 
-def outcome_upload_rows(outcome_names):
-    """One box per outcome: its relative effects (required), ranking and heterogeneity / global inconsistency
-    (optional)."""
+def outcome_upload_rows(outcome_names, measures=None):
+    """One box per outcome: the effect measure of the results, its relative effects (required), ranking and
+    heterogeneity / global inconsistency (optional). measures: per outcome (choices, chosen) of the effect measure
+    (tools/analysis_data.py; one choice when fixed by the data)."""
+    from tools.analysis_data import MEASURE_NAMES
     rows = []
     for k, name in enumerate(outcome_names or []):
+        choices, chosen = (measures or [])[k] if k < len(measures or []) else ([], None)
         rows.append(html.Div(
             [
                 html.Div(name or f"Outcome {k + 1}", className="upload-outcome-name"),
+                # the effect measure of the uploaded results: the study data (per arm) are converted to it
+                html.Div([html.Span(["Effect measure of your results", html.Span(" *", className="ui-required",
+                                                                                  title="Required")],
+                                    className="upload-slot-label"),
+                          dbc.RadioItems(id={"type": "upres_measure", "index": k}, value=chosen, inline=True,
+                                         className="upload-question-options",
+                                         options=[{"label": MEASURE_NAMES.get(m, m), "value": m,
+                                                   "disabled": len(choices) < 2} for m in choices])],
+                         className="upload-measure"),
                 html.Div([_slot("eff", k, "Relative effects and consistency", True),
                           html.Div([_slot("rank", k, "Ranking", False),
                                     dbc.RadioItems(id={"type": "upres_stype", "index": k}, value="P-score",
@@ -131,7 +143,8 @@ def _change_card():
                           _yes_no("change_compute_funnel")], className="upload-question"),
                 html.Div([html.Span("Produce the rankograms from your study data?", className="upload-question-text"),
                           _yes_no("change_compute_rankograms")], className="upload-question"),
-                html.Div([html.Span("Evaluate the consistency (side-splitting and global test) from your study data, "
+                html.Div([html.Span("Evaluate the consistency (split of direct and indirect evidence and global test) from "
+                                          "your study data, "
                                     "for the outcomes without consistency p-values?",
                                     className="upload-question-text"),
                           _yes_no("change_compute_consistency")], id="change_consistency_row",
@@ -167,7 +180,7 @@ def _explanation():
                                     var("Interventions 1 and 2", ""),
                                     var("NMA estimate", "with lower and upper CI"),
                                     var("Direct, indirect estimates", "with CIs (optional)"),
-                                    var("Side-splitting p-value", "(optional: else NMAstudio can evaluate it)"),
+                                    var("Direct vs indirect p-value", "(optional: else NMAstudio can evaluate it)"),
                                     var("Prediction interval", "lower and upper (optional)"),
                                 ]),
                             ),
@@ -299,6 +312,24 @@ def _project_outcomes(outcome_names, n_outcomes):
     return names[:n] if n > 0 else names
 
 
+_CONVERTED = {}   # (prepared data, measures) -> converted study data (the files are checked again at each change)
+
+
+def _with_measures(net_data, measures):
+    """The study data converted to the effect measures of the uploaded results (data per arm; tools/analysis_data.py);
+    other data as they are."""
+    from tools.analysis_data import reconvert, convertible
+    if not convertible(net_data) or not measures or not all(measures):
+        return net_data
+    import hashlib
+    key = (hashlib.md5(net_data["prepared"].encode("utf-8")).hexdigest(), tuple(measures))
+    if key not in _CONVERTED:
+        if len(_CONVERTED) > 8:
+            _CONVERTED.clear()
+        _CONVERTED[key] = reconvert(net_data, list(measures))
+    return _CONVERTED[key]
+
+
 def _net_df(net_data):
     from tools.utils import get_net_data_json
     return pd.read_json(io.StringIO(get_net_data_json(net_data)), orient="split")
@@ -317,12 +348,20 @@ def _outcome_settings(net_df, n):
     Input("import_page_location", "pathname"),
     State("outcome_names_STORAGE", "data"),
     State("number_outcomes_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
 )
-def show_outcome_rows(_path, outcome_names, n_outcomes):
+def show_outcome_rows(_path, outcome_names, n_outcomes, net_data):
+    from tools.analysis_data import info_df, measure_choices, stored_measure
     names = _project_outcomes(outcome_names, n_outcomes)
     if not names:
         return None
-    return outcome_upload_rows(names)
+    df = info_df(net_data)
+    from tools.analysis_data import convertible
+    # data per arm: no default (the measure must be the one of the uploaded results); else the one of the data
+    measures = [] if df is None else [(measure_choices(net_data, df, k),
+                                       None if convertible(net_data) else stored_measure(df, k))
+                                      for k in range(len(names))]
+    return outcome_upload_rows(names, measures)
 
 
 @callback(
@@ -453,13 +492,14 @@ def _for_outcome(msgs, name):
     Output("upload_rankogram_row", "style"),
     Input("upload_results_tables", "data"),
     Input({"type": "upres_map", "index": ALL, "kind": ALL, "var": ALL}, "value"),
+    Input({"type": "upres_measure", "index": ALL}, "value"),   # the effect measure of the results
     State({"type": "upres_map", "index": ALL, "kind": ALL, "var": ALL}, "id"),
     State({"type": "upres_msgs", "index": ALL}, "id"),
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
     State("number_outcomes_STORAGE", "data"),
 )
-def check_result_files(stored, map_values, map_ids, msg_ids, net_data, outcome_names, n_outcomes):
+def check_result_files(stored, map_values, measures, map_ids, msg_ids, net_data, outcome_names, n_outcomes):
     hidden = {"display": "none"}
     empty = [None] * len(msg_ids)
     names = _project_outcomes(outcome_names, n_outcomes)
@@ -468,6 +508,16 @@ def check_result_files(stored, map_values, map_ids, msg_ids, net_data, outcome_n
         return empty, note, hidden, hidden, None, True, hidden
     if not any((stored or {}).get(str(k), {}).get("effects") for k in range(len(names))):
         return empty, None, hidden, hidden, None, True, hidden
+    from tools.analysis_data import convertible
+    if convertible(net_data) and not all(measures or [None]):
+        missing = [n for n, m in zip(names, list(measures or []) + [None] * len(names)) if not m]
+        return empty, html.P(f"Choose the effect measure of your results ({', '.join(missing)}).",
+                             className="analysis-missing"), hidden, hidden, None, True, hidden
+    try:
+        net_data = _with_measures(net_data, measures)
+    except Exception as e:   # (R: the study data could not be converted)
+        return empty, html.P(f"The study data could not be converted: {e}", className="analysis-missing"), \
+            hidden, hidden, None, True, hidden
     tables, problems, errors, warnings, missing_p = _check(stored, net_data, names, _mapping(map_values, map_ids))
     per_outcome = []
     for k, name in enumerate(names):
@@ -490,7 +540,7 @@ def check_result_files(stored, map_values, map_ids, msg_ids, net_data, outcome_n
     if errors or problems:
         return per_outcome, status, hidden, hidden, None, True, hidden
     if missing_p:
-        q = (f"No consistency p-values for {', '.join(missing_p)}. Evaluate the consistency (side-splitting and "
+        q = (f"No consistency p-values for {', '.join(missing_p)}. Evaluate the consistency (split of direct and indirect evidence and "
              "global test) with NMAstudio from your study data?")
         return per_outcome, status, {}, {}, q, False, {}
     return per_outcome, status, {}, hidden, None, False, {}
@@ -509,6 +559,7 @@ def check_result_files(stored, map_values, map_ids, msg_ids, net_data, outcome_n
     Output("results_ready_STORAGE", "data", allow_duplicate=True),
     Output("upload_results_run_msg", "children"),
     Output("import_page_location", "pathname", allow_duplicate=True),
+    Output("net_data_STORAGE", "data", allow_duplicate=True),   # the study data converted to the measures
     Input("upload_results_use", "n_clicks"),
     State("upload_results_tables", "data"),
     State("upload_compute_pairwise", "value"),
@@ -522,19 +573,28 @@ def check_result_files(stored, map_values, map_ids, msg_ids, net_data, outcome_n
     State("outcome_names_STORAGE", "data"),
     State("number_outcomes_STORAGE", "data"),
     State("league_outcomes_RUN", "data"),
+    State({"type": "upres_measure", "index": ALL}, "value"),
     running=[(Output("upload_results_use", "disabled"), True, False)],
     prevent_initial_call=True,
 )
 def use_uploaded_results(n, stored, do_pairwise, do_funnel, do_consistency, do_rankograms, score_types, map_values, map_ids,
-                         net_data, outcome_names, n_out, league_choice):
+                         net_data, outcome_names, n_out, league_choice, measures=None):
     if not n or not stored or not net_data:
         raise PreventUpdate
     from tools.utils import generate_league_table, run_pairwise_MA, generate_funnel_data
     keep = [no_update] * 10
+    try:
+        original = net_data
+        net_data = _with_measures(net_data, measures)
+    except Exception as e:
+        return keep + [html.Span(f"The study data could not be converted: {e}", className="analysis-missing"),
+                       no_update, no_update]
+    new_net = net_data if net_data is not original else no_update
     tables, problems, errors, _, missing_p = _check(stored, net_data, _project_outcomes(outcome_names, n_out),
                                                     _mapping(map_values, map_ids))
     if errors or problems:
-        return keep + [html.Span("Fix the problems listed above first.", className="analysis-missing"), no_update]
+        return keep + [html.Span("Fix the problems listed above first.", className="analysis-missing"), no_update,
+                       no_update]
     names = _project_outcomes(outcome_names, n_out)
     try:
         produced = _produce(tables, missing_p, net_data, names, n_out, do_pairwise, do_funnel, do_consistency,
@@ -542,15 +602,16 @@ def use_uploaded_results(n, stored, do_pairwise, do_funnel, do_consistency, do_r
                             score_types, league_choice)
     except Exception as e:
         print(f"[upload results] {type(e).__name__}: {e}")
-        return keep + [html.Span(f"The results could not be used: {e}", className="analysis-missing"), no_update]
-    return produced + (html.Span("Results ready.", className="upload-ok"), "/results")
+        return keep + [html.Span(f"The results could not be used: {e}", className="analysis-missing"), no_update,
+                       no_update]
+    return produced + (html.Span("Results ready.", className="upload-ok"), "/results", new_net)
 
 
 def _produce(tables, missing_p, net_data, names, n_out, do_pairwise, do_funnel, do_consistency, do_rankograms,
              score_types,
              league_choice):
     """The stored results from the uploaded tables and the parts NMAstudio is asked to produce: the values of
-    forest, league table, ranking, consistency, side-splitting (2), pairwise, funnel, results_source and
+    forest, league table, ranking, consistency, direct and indirect evidence (2), pairwise, funnel, results_source and
     results_ready stores. The uploaded tables are kept in results_source ("upload"), so the choices can be
     changed later without uploading again (/import-results?change=1)."""
     from tools.utils import generate_league_table, run_pairwise_MA, generate_funnel_data

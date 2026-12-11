@@ -1,4 +1,6 @@
+from tools.analysis_options import options_for
 from tools.utils import *
+import dash
 from dash import html
 import traceback
 
@@ -27,7 +29,7 @@ def __modal_submit_checks_DATACHECKS(
 
 
 def __modal_submit_checks_NMA_new(
-    modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE
+    modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE, analysis_settings=None
 ):
     if modal_data_checks_is_open:
         net_data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
@@ -38,7 +40,8 @@ def __modal_submit_checks_NMA_new(
             for i in range(num_outcome):
                 user_elements_STORAGE[i] = get_network_new(df=net_data, i=i)
                 # net_data.to_csv('db/test_net_data.csv', encoding='utf-8')
-                NMA_data[i] = run_network_meta_analysis(net_data, i)
+                # the options of Set up analysis, resolved for the outcome's data
+                NMA_data[i] = run_network_meta_analysis(net_data, i, options_for(analysis_settings, net_data, i))
             forest_data_STORAGE = [df.to_json(orient="split") for df in NMA_data]
             # user_elements_STORAGE = [df.to_json(orient='split') for df in user_elements_STORAGE]
 
@@ -140,7 +143,7 @@ def __modal_submit_checks_LT(
             LEAGUETABLE_OUTS = (
                 generate_league_table(data, outcome2=False)
                 if "TE2" not in data.columns
-                or dataselectors[1] not in ["MD", "SMD", "OR", "RR", "HR"]
+                or dataselectors[1] not in ["MD", "SMD", "ROM", "OR", "RR", "RD", "HR"]
                 else generate_league_table(data, outcome2=True)
             )
 
@@ -238,6 +241,8 @@ def __modal_submit_checks_LT_new(
     netsplit_all,
     outcome_idx,
     outcome_names=None,
+    analysis_settings=None,
+    old_sidde_jobs=None,
 ):
     """produce new league table from R
 
@@ -246,9 +251,9 @@ def __modal_submit_checks_LT_new(
     """
     if modal_data_checks_is_open:
         if len(outcome_idx) == 0:
-            # If outcome_idx is None, set default values
+            # none chosen: the first two outcomes (one outcome: no combined table)
             outcome_idx1 = 0
-            outcome_idx2 = 1
+            outcome_idx2 = 1 if int(num_outcome or 0) >= 2 else 0
         elif (
             len(outcome_idx) > 0
             and outcome_idx[0] is not None
@@ -265,6 +270,10 @@ def __modal_submit_checks_LT_new(
         # Ensure outcome indices are plain integers (not numpy/pandas types)
         outcome_idx1 = int(outcome_idx1) if outcome_idx1 is not None else 0
         outcome_idx2 = int(outcome_idx2) if outcome_idx2 is not None else 0
+        # (outcomes no longer analysed, e.g. skipped on Set up analysis: the first two)
+        n_out = int(num_outcome or 0)
+        if outcome_idx1 >= n_out or outcome_idx2 >= n_out:
+            outcome_idx1, outcome_idx2 = 0, (1 if n_out >= 2 else 0)
 
         data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
         num_outcome = int(num_outcome)
@@ -277,8 +286,28 @@ def __modal_submit_checks_LT_new(
             net_split_data = [[] for _ in range(num_outcome)]
             netsplit_all = [[] for _ in range(num_outcome)]
 
+            # SIDDE: in its own R process (tools/sidde_jobs.py), no node-splitting until it has finished; the jobs of
+            # the analysis run before are stopped
+            from tools import sidde_jobs
+            from tools.analysis_options import used_settings
+            for job in ((old_sidde_jobs or {}).get("jobs") or {}).values():
+                sidde_jobs.cancel((job or {}).get("id"))
+            limits = (used_settings(analysis_settings) or {}).get("sidde_limit") or {}
+            jobs = {}
+            split_notes = []
             for i in range(num_outcome):
-                LEAGUETABLE_OUTS[i] = generate_league_table(data, i)
+                opts = options_for(analysis_settings, data, i)
+                sidde = opts.get("split") == "SIDDE" or opts.get("model") in ("MH", "NCH")
+                LEAGUETABLE_OUTS[i] = generate_league_table(data, i, dict(opts, split_defer="TRUE") if sidde else opts)
+                if sidde:
+                    name = (outcome_names[i] if outcome_names and i < len(outcome_names) else f"Outcome {i + 1}")
+                    limit = int(limits.get(str(i)) or sidde_jobs.DEFAULT_LIMIT)
+                    jobs[str(i)] = {"id": sidde_jobs.submit(data, i, opts, ask_after=limit), "name": name,
+                                    "mh": opts.get("model") in ("MH", "NCH"), "limit": limit, "state": "queued",
+                                    "elapsed": 0, "msg": ""}
+                    split_notes.append(f"{name}: the split of direct and indirect evidence using the SIDDE method runs in the "
+                                       "background; it "
+                                       "will be shown in Results when it has finished.")
                 (
                     league_table_list[i],
                     ranking_data[i],
@@ -286,9 +315,12 @@ def __modal_submit_checks_LT_new(
                     net_split_data[i],
                     netsplit_all[i],
                 ) = [f.to_json(orient="split") for f in LEAGUETABLE_OUTS[i]]
+            sidde_store = {"fp": sidde_jobs.fingerprint(net_data_STORAGE), "jobs": jobs} if jobs else {}
 
             LEAGUETABLE_both = (
-                generate_league_table_both(data, outcome_idx1, outcome_idx2)
+                generate_league_table_both(data, outcome_idx1, outcome_idx2,
+                                           options_for(analysis_settings, data, outcome_idx1),
+                                           options_for(analysis_settings, data, outcome_idx2))
                 if outcome_idx1 != outcome_idx2
                 else pd.DataFrame()
             )
@@ -329,17 +361,18 @@ def __modal_submit_checks_LT_new(
             return (
                 False,
                 "",
-                html.P(
+                html.Div([html.P(
                     "\u2713"
                     + " Successfully generated league table, consistency tables, ranking data.",
                     style={"color": "green"},
-                ),
+                )] + [html.P(n, className="data-checks-note") for n in split_notes]),
                 "__Para_Done__",
                 LEAGUETABLE_data,
                 ranking_data,
                 consistency_data,
                 net_split_data,
                 netsplit_all,
+                sidde_store,
             )
         except Exception as Rconsole_error_league:
             # Convert exception to string to avoid JSON serialization issues
@@ -364,6 +397,7 @@ def __modal_submit_checks_LT_new(
                 consistency_data,
                 net_split_data,
                 netsplit_all,
+                dash.no_update,
             )
     else:
         return (
@@ -376,6 +410,7 @@ def __modal_submit_checks_LT_new(
             consistency_data,
             net_split_data,
             netsplit_all,
+            dash.no_update,
         )
 
 
@@ -426,8 +461,9 @@ def __modal_submit_checks_FUNNEL(
 
 
 def __modal_submit_checks_FUNNEL_new(
-    lt_data_ts, num_outcome, modal_data_checks_is_open, net_data_STORAGE, FUNNEL_data
+    lt_data_ts, num_outcome, modal_data_checks_is_open, net_data_STORAGE, FUNNEL_data, analysis_settings=None
 ):
+    funnel_data_before = FUNNEL_data
     if modal_data_checks_is_open:
         num_outcome = int(num_outcome)
         try:
@@ -435,7 +471,7 @@ def __modal_submit_checks_FUNNEL_new(
             data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
 
             for i in range(num_outcome):
-                FUNNEL_data[i] = generate_funnel_data(data, i)
+                FUNNEL_data[i] = generate_funnel_data(data, i, options_for(analysis_settings, data, i))
 
             FUNNEL_data = [df.to_json(orient="split") for df in FUNNEL_data]
 
@@ -451,6 +487,8 @@ def __modal_submit_checks_FUNNEL_new(
             )
 
         except Exception as Rconsole_error_funnel:
+            print("=== FUNNEL PLOT ERROR ===")
+            traceback.print_exc()
             return (
                 True,
                 str(Rconsole_error_funnel),
@@ -460,7 +498,8 @@ def __modal_submit_checks_FUNNEL_new(
                     style={"color": "red"},
                 ),
                 "__Para_Done__",
-                FUNNEL_data,
+                # (the results made before the error are tables, not JSON: the stored funnel data are kept)
+                funnel_data_before,
             )
 
     else:

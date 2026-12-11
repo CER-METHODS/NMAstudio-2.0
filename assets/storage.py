@@ -91,7 +91,7 @@ STORAGE_SCHEMA = {
     "treat_instruction_STORAGE": "list",  # Treatment instructions data (list of records)
     "treat_instruction_filename_STORAGE": "strng",  # Uploaded filename for treatment instructions
     # the choices of the last import (Setup, "Submit and setup analysis"): format, columns, outcomes, effect
-    # modifiers... used by "Import new data" (Results) to reopen Setup with them filled in
+    # modifiers... used by "Import additional data" (Results) to reopen Setup with them filled in
     "import_settings_STORAGE": "dict",
     # where the results come from: {} = the analysis of NMAstudio; uploaded results (Setup, "Import existing results"):
     # {"results": "uploaded", "ranking": {k: score type}, "consistency": {k: "uploaded" |
@@ -100,8 +100,12 @@ STORAGE_SCHEMA = {
     # CINeMA evaluation in NMAstudio (pages/CINeMA.py): {"contrib": {"<outcome>|<method>": {"fp": data fingerprint,
     # "rows": [{"comparison": "A:B", "low": %, "moderate": %, "high": %, "nr": %}]}}, "method": "shortestpath" |
     # "randomwalk" (whole evaluation), "sl": {"<outcome>": {"rule": "majority" | "average" | "highest" | None,
-    # "overrides": {"A:B": 1|2|3}}}}
+    # "overrides": {"A:B": 1|2|3}}}, "swd": {"<outcome>": smallest worthwhile difference set in the evaluation},
+    # "kt_swd": {"<outcome>": the one typed in NMA-KIT}} (each page uses the other's as its default)
     "cinema_eval_STORAGE": "dict",
+    # the analysis options chosen on Set up analysis (pages/setup_analysis.py): {"framework": "frequentist" (netmeta) |
+    # "bayesian" (gemtc)}; more options to come
+    "analysis_settings_STORAGE": "dict",
 }
 
 EMPTY_STORAGE = {
@@ -138,6 +142,7 @@ EMPTY_STORAGE = {
     "import_settings_STORAGE": {},  # choices of the last import (see STORAGE_SCHEMA)
     "results_source_STORAGE": {},  # {} = results of NMAstudio (see STORAGE_SCHEMA)
     "cinema_eval_STORAGE": {},  # CINeMA evaluation in NMAstudio (see STORAGE_SCHEMA)
+    "analysis_settings_STORAGE": {},  # options of Set up analysis (see STORAGE_SCHEMA); {} = the defaults
 }
 
 
@@ -215,6 +220,7 @@ def __empty_project():
         dcc.Store(id="import_settings_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="results_source_STORAGE", data=None, storage_type=SESSION_TYPE),
         dcc.Store(id="cinema_eval_STORAGE", data=None, storage_type=SESSION_TYPE),
+        dcc.Store(id="analysis_settings_STORAGE", data=None, storage_type=SESSION_TYPE),
     ]
 
 

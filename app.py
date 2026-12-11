@@ -33,6 +33,7 @@ from assets.alerts import (
     dataupload_error,
 )
 from assets.modal_values import modal_checks  # Data analysis progress modal
+import tools.sidde_jobs  # noqa: F401  (callbacks of the SIDDE jobs)
 
 app = dash.Dash(__name__, use_pages=True, suppress_callback_exceptions=True)
 
@@ -126,6 +127,10 @@ def get_new_layout():
                     # the network graph options, shared by all graphs and kept across pages
                     # (tools/graph_settings.py)
                     dcc.Store(id="graph_settings_STORAGE", storage_type="local"),
+                    # node-splitting by SIDDE in its own R process (tools/sidde_jobs.py): the jobs of the last
+                    # analysis, checked every 5 seconds while one is not finished
+                    dcc.Store(id="sidde_jobs_STORAGE", storage_type="local"),
+                    dcc.Interval(id="sidde_poll", interval=5000, disabled=True),
                 ],
                 style={"display": "none"},
             ),

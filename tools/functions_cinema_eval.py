@@ -84,6 +84,23 @@ def study_robs(net_df, out_idx):
     return study_levels(net_df, out_idx, "sl")
 
 
+_NETMETA_VERSION = []
+
+
+def netmeta_version():
+    """The version of netmeta loaded in R (part of the cache keys: results of another version are computed again,
+    e.g. after an update of netmeta, or by a test server using another version)."""
+    if not _NETMETA_VERSION:
+        try:
+            from tools.utils import R_LOCK
+            import rpy2.robjects as ro
+            with R_LOCK:
+                _NETMETA_VERSION.append(str(ro.r('as.character(packageVersion("netmeta"))')[0]))
+        except Exception:
+            return "?"
+    return _NETMETA_VERSION[0]
+
+
 def contrib_fingerprint(net_df, out_idx, method):
     """Changes only when the data used by the contribution matrix change (studies, comparisons, effects and
     standard errors of the outcome) or the method: not with the order of the rows, tiny rounding differences, the
@@ -99,7 +116,7 @@ def contrib_fingerprint(net_df, out_idx, method):
             d[c] = pd.to_numeric(d[c], errors="coerce").round(8)
     d = d.sort_values([c for c in ("studlab", "treat1", "treat2") if c in d]).reset_index(drop=True)
     h = hashlib.md5(d.to_csv(index=False).encode())
-    h.update(f"|{method}|cinema-v5".encode())   # v5: REML heterogeneity
+    h.update(f"|{method}|cinema-v5|netmeta-{netmeta_version()}".encode())   # v5: REML heterogeneity
     return h.hexdigest()
 
 
@@ -403,7 +420,7 @@ def summary_counts(rows, rule, overrides, show, thresholds=None):
 # purescripts/src/Imprecision/Rules.purs, Inconsistency/Heterogeneity/Nodes.purs, inconsistency/incoherence/update.js;
 # Nikolakopoulou et al. 2020)
 # =====================================================================================================================
-RATIO_MEASURES = ("OR", "RR", "HR")
+from tools.effect_measures import RATIO_MEASURES   # (OR, RR, HR, ROM)
 _EST_MEMO = {}
 
 
@@ -847,7 +864,7 @@ def effective_estimates(net_df, k, uploaded=None):
                 used.add("indirect estimates")
             if _finite(s.get("p-value")):
                 est.loc[i, "p_side"] = float(s["p-value"])
-                used.add("node-splitting p-values")
+                used.add("direct vs indirect p-values")
     cons = _read(uploaded.get("cons"))
     if cons is not None and len(cons):
         p = cons.iloc[0].get("p-value")
@@ -858,7 +875,7 @@ def effective_estimates(net_df, k, uploaded=None):
             if _finite(d):
                 est["df_inc"] = float(d)
     order = ["network estimates", "prediction intervals", "direct estimates", "indirect estimates",
-             "node-splitting p-values", "global inconsistency test"]
+             "direct vs indirect p-values", "global inconsistency test"]
     return est, [u for u in order if u in used]
 
 

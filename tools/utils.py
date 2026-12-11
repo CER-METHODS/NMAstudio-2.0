@@ -220,8 +220,16 @@ def apply_r_func(func, df):
 
 
 @_r_locked
-def apply_r_func_new(func, df, i):
-    """Apply R function with outcome index and proper conversion context."""
+def r_options(opts):
+    """The options of the analysis (tools/analysis_options.py) as an R named list (None: the defaults)."""
+    if not opts:
+        return ro.NULL
+    return ro.ListVector({k: ro.StrVector([str(v)]) for k, v in opts.items() if v not in (None, "")})
+
+
+def apply_r_func_new(func, df, i, opts=None):
+    """Apply R function with outcome index and proper conversion context. opts: the options of the analysis for the
+    outcome (Set up analysis; tools/analysis_options.options_for), passed to R when given."""
     df = _process_rob_column(df)
 
     # Convert DataFrame to R object
@@ -230,7 +238,7 @@ def apply_r_func_new(func, df, i):
 
     # Call R function (outside converter context to avoid recursion issues)
     with R_LOCK:
-        func_r_res = func(dat=df_r, i=i)
+        func_r_res = func(dat=df_r, i=i, opts=r_options(opts)) if opts else func(dat=df_r, i=i)
     r_result = pandas2ri.rpy2py(func_r_res)
 
     if isinstance(r_result, ro.vectors.ListVector):
@@ -249,8 +257,9 @@ def apply_r_func_new(func, df, i):
 
 
 @_r_locked
-def apply_r_func_new_lt(func, df, i, j):
-    """Apply R function for league table with proper conversion context."""
+def apply_r_func_new_lt(func, df, i, j, opts=None, opts2=None):
+    """Apply R function for league table with proper conversion context (opts, opts2: the options of the two
+    outcomes)."""
     df = _process_rob_column(df)
 
     # Convert DataFrame to R object
@@ -259,7 +268,7 @@ def apply_r_func_new_lt(func, df, i, j):
 
     # Call R function (outside converter context to avoid recursion issues)
     with R_LOCK:
-        func_r_res = func(dat=df_r, i=i, j=j)
+        func_r_res = func(dat=df_r, i=i, j=j, opts=r_options(opts), opts2=r_options(opts2))
     r_result = pandas2ri.rpy2py(func_r_res)
 
     if isinstance(r_result, ro.vectors.ListVector):
@@ -962,8 +971,8 @@ def data_checks(df, num_outcomes, outcome_names=None):
 
 
 ## run netmeta for nma forest plots
-def run_network_meta_analysis(df, i):
-    data_forest = apply_r_func_new(func=run_NetMeta_r, df=df, i=i)
+def run_network_meta_analysis(df, i, opts=None):
+    data_forest = apply_r_func_new(func=run_NetMeta_r, df=df, i=i, opts=opts)
     return data_forest
 
 
@@ -994,9 +1003,9 @@ def run_pairwise_MA(df, i):
 #         return leaguetable, pscores, consist, netsplit, netsplit2, netsplit_all, netsplit_all2
 #     else:
 #         return leaguetable, pscores, consist, netsplit, netsplit_all
-def generate_league_table(df, i):
+def generate_league_table(df, i, opts=None):
     leaguetable, pscores, consist, netsplit, netsplit_all = apply_r_func_new(
-        func=league_table_r, df=df, i=i
+        func=league_table_r, df=df, i=i, opts=opts
     )
 
     replace_and_strip = lambda x: x.replace(" (", "\n(").strip()
@@ -1017,8 +1026,8 @@ def generate_league_table(df, i):
     return leaguetable, pscores, consist, netsplit, netsplit_all
 
 
-def generate_league_table_both(df, i, j):
-    leaguetable = apply_r_func_new_lt(func=league_table_r_both, df=df, i=i, j=j)
+def generate_league_table_both(df, i, j, opts=None, opts2=None):
+    leaguetable = apply_r_func_new_lt(func=league_table_r_both, df=df, i=i, j=j, opts=opts, opts2=opts2)
     replace_and_strip = lambda x: x.replace(" (", "\n(").strip()
 
     leaguetable = leaguetable.fillna("")
@@ -1038,8 +1047,8 @@ def generate_league_table_both(df, i, j):
 
 
 ## run netmeta for funnel plots
-def generate_funnel_data(df, i):
-    funnel = apply_r_func_new(func=funnel_plot_r, df=df, i=i)
+def generate_funnel_data(df, i, opts=None):
+    funnel = apply_r_func_new(func=funnel_plot_r, df=df, i=i, opts=opts)
     return funnel
 
 

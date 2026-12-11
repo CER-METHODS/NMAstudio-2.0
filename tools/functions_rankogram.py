@@ -18,10 +18,12 @@ _INK, _MUTED, _LINE = "#1d2b3a", "#5b6b7b", "#c9d3dc"
 _BAR, _TOP = "#9fcfcf", "#1f8a8a"
 
 
-def compute_rankogram(net_json, outcome_idx, direction):
+def compute_rankogram(net_json, outcome_idx, direction, analysis_settings=None):
     """Long table (treatment, rank, probability, sucra) for one outcome; direction: "beneficial" (larger effects
     are better) or "harmful"."""
-    key = (hashlib.md5(net_json.encode("utf-8")).hexdigest(), int(outcome_idx), str(direction))
+    from tools.analysis_options import options_for, options_key
+    key = (hashlib.md5(net_json.encode("utf-8")).hexdigest(), int(outcome_idx), str(direction),
+           options_key(analysis_settings, int(outcome_idx)))
     if key in _CACHE:
         return _CACHE[key]
     import rpy2.robjects as ro
@@ -33,8 +35,10 @@ def compute_rankogram(net_json, outcome_idx, direction):
     small = "desirable" if str(direction) == "harmful" else "undesirable"
     from tools.utils import R_LOCK
     with R_LOCK, localconverter(ro.default_converter + pandas2ri.converter):  # one R call at a time
+        from tools.utils import r_options
         res = ro.conversion.rpy2py(ro.globalenv["run_rankogram"](
-            dat=ro.conversion.py2rpy(df.reset_index(drop=True)), i=int(outcome_idx), small_values=small))
+            dat=ro.conversion.py2rpy(df.reset_index(drop=True)), i=int(outcome_idx), small_values=small,
+            opts=r_options(options_for(analysis_settings, df, int(outcome_idx)))))
         res = pd.DataFrame(res)
     _CACHE[key] = res
     return res

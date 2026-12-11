@@ -8,6 +8,7 @@ Judgements are kept in cinema_eval_STORAGE["rb"][outcome] = {
 Calculations: tools/functions_cinema_rb.py. Grid dropdowns: assets/cinema_rb_grid.js.
 """
 
+from tools.effect_measures import is_ratio
 import dash_ag_grid as dag
 import dash_bootstrap_components as dbc
 import pandas as pd
@@ -604,7 +605,7 @@ def robmen_table(net_df, k, store, pw_rows, uploaded=None):
     pw_overall = {r["key"]: r["_overall"] for r in pw_rows}
     groups = {r["key"]: r["group"] for r in pw_rows}
     sm = str(est["sm"].dropna().iloc[0]) if "sm" in est.columns and est["sm"].notna().any() else ""
-    ratio = sm in ("OR", "RR", "HR")
+    ratio = is_ratio(sm)
     beneficial = _beneficial(net_df, k)
     rows = []
     for _, e in est.iterrows():

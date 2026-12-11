@@ -32,7 +32,7 @@ SCRIPT_FILE = "nmastudio_analysis.R"
 STEPS = [
     ("run_NetMeta_new", "nma", "network meta-analysis (forest plots, NMA-KIT)"),
     ("pairwise_forest_new", "pairwise", "pairwise meta-analyses (forest plots of direct estimates)"),
-    ("league_rank_new", "league", "league table, P-scores, global and local (node-splitting) inconsistency"),
+    ("league_rank_new", "league", "league table, P-scores, global inconsistency and split of direct and indirect evidence"),
     ("funnel_funct_new", "funnel", "comparison-adjusted funnel plot"),
 ]
 
@@ -174,7 +174,7 @@ def _uploaded_steps(source, n):
         steps = [s for s in STEPS if (s[1] == "pairwise" and source.get("pairwise"))
                  or (s[1] == "funnel" and source.get("funnel", source.get("pairwise")))]
         if cons.get(str(i)) == "nmastudio":
-            steps.append(("league_rank_new", "consistency", "consistency evaluation: global test and side-splitting"))
+            steps.append(("league_rank_new", "consistency", "consistency evaluation: global test and split of direct and indirect evidence"))
         if source.get("rankograms"):
             steps.append(("run_rankogram", "rankogram", "rankogram: probability of each rank"))
         out[i] = steps

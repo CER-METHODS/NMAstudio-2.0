@@ -171,13 +171,13 @@
     margin: 0 auto 1.25em;
 }
 
-.cinema-page .cinema-choices {
+:is(.cinema-page, .analysis-page) .cinema-choices {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1em;
 }
 
-.cinema-page .cinema-choice {
+:is(.cinema-page, .analysis-page) .cinema-choice {
     /* !important: dcc.RadioItems puts an inline display on each label */
     display: flex !important;
     align-items: flex-start;
@@ -192,29 +192,29 @@
     transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 
-.cinema-page .cinema-choice:hover {
+:is(.cinema-page, .analysis-page) .cinema-choice:hover {
     border-color: var(--c-primary);
     box-shadow: var(--shadow-md);
 }
 
-.cinema-page .cinema-choice:has(input:checked) {
+:is(.cinema-page, .analysis-page) .cinema-choice:has(input:checked) {
     border-color: var(--c-primary);
     background: var(--c-primary-soft);
 }
 
-.cinema-page .cinema-choice-input {
+:is(.cinema-page, .analysis-page) .cinema-choice-input {
     margin: 0.35em 0 0;
     accent-color: var(--c-primary);
     flex: none;
 }
 
-.cinema-page .cinema-choice-label {
+:is(.cinema-page, .analysis-page) .cinema-choice-label {
     display: flex;
     gap: 0.75em;
     min-width: 0;
 }
 
-.cinema-page .cinema-choice-icon {
+:is(.cinema-page, .analysis-page) .cinema-choice-icon {
     flex: none;
     display: grid;
     place-items: center;
@@ -227,19 +227,19 @@
     border-radius: 50%;
 }
 
-.cinema-page .cinema-choice:has(input:checked) .cinema-choice-icon {
+:is(.cinema-page, .analysis-page) .cinema-choice:has(input:checked) .cinema-choice-icon {
     color: #fff;
     background: var(--c-primary);
 }
 
-.cinema-page .cinema-choice-body {
+:is(.cinema-page, .analysis-page) .cinema-choice-body {
     display: flex;
     flex-direction: column;
     gap: 0.25em;
     min-width: 0;
 }
 
-.cinema-page .cinema-choice-title {
+:is(.cinema-page, .analysis-page) .cinema-choice-title {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -249,13 +249,13 @@
     color: var(--c-ink);
 }
 
-.cinema-page .cinema-choice-text {
+:is(.cinema-page, .analysis-page) .cinema-choice-text {
     font-size: 0.9em;
     line-height: 1.5;
     color: var(--c-ink-muted);
 }
 
-.cinema-page .cinema-choice-badge {
+:is(.cinema-page, .analysis-page) .cinema-choice-badge {
     display: inline-block;
     padding: 0.1em 0.6em;
     font-size: 0.72em;
@@ -1385,3 +1385,26 @@
 /* the demo project: its results were computed with other default options */
 .cinema-page .cinema-eval-demo-note { margin: 0 0 1.25em; }
 .cinema-page #cinema_demo_note { margin: 0.4em 0 1em; }
+
+/* the example in the empty smallest worthwhile difference field: light, so the field does not look filled */
+.cinema-page .cinema-swd-input::placeholder {
+    color: #b3bec8;
+    font-weight: 400;
+    font-style: italic;
+    opacity: 1;
+}
+
+/* a choice card that cannot be chosen (Set up analysis: the framework, with the second outcome and later) */
+:is(.cinema-page, .analysis-page) .cinema-choice:has(input:disabled) {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+:is(.cinema-page, .analysis-page) .cinema-choice:has(input:disabled):hover {
+    border-color: var(--c-border);
+    box-shadow: var(--shadow-sm);
+}
+:is(.cinema-page, .analysis-page) .cinema-choice:has(input:disabled:checked) {
+    opacity: 0.85;
+    border-color: var(--c-primary);
+}
+

@@ -8,6 +8,7 @@ One look for both (_funnel_figure): studies as dots coloured by comparison, the 
 limits dotted, the centre line, standard error growing downwards, and a clear pop-up for each study.
 """
 
+from tools.effect_measures import is_ratio
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -86,7 +87,7 @@ def _named(studlabs, net_data):
 
 
 def _log_name(effect_size):
-    return f"log {effect_size}" if effect_size in ("OR", "RR", "HR") else str(effect_size)
+    return f"log {effect_size}" if is_ratio(effect_size) else str(effect_size)
 
 
 def __Tap_funnelplot(node, outcome_idx, funnel_data, net_data=None):
@@ -160,7 +161,7 @@ def __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data):
             row, sign = pw[((pw["treat1"] == t2) & (pw["treat2"] == t1))], -1
         if not row.empty:
             d = float(row["TE_diamond"].iloc[0])
-            center = sign * (np.log(d) if effect_size in ("OR", "RR", "HR") else d)
+            center = sign * (np.log(d) if is_ratio(effect_size) else d)
     except Exception:
         pass
     n = len(df)

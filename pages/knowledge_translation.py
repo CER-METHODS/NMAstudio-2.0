@@ -1,6 +1,7 @@
 # Knowledge Translation Page
 # Ported from NMAstudio-app-main/tools/layouts_KT.py
 
+from tools.effect_measures import is_ratio
 import dash
 from dash import html, dcc, callback, Input, Output, State, ctx, no_update, clientside_callback, ALL
 import dash_bootstrap_components as dbc
@@ -76,7 +77,8 @@ layout = html.Div(
             id="kt_main_content",
             className="nma-modern nma-kt",
             style={"display": "none"},
-            children=[Sktpage()],
+            # (node-splitting by SIDDE running in the background: tools/sidde_jobs.py)
+            children=[html.Div(id="sidde_status_kit", className="sidde-status-list"), Sktpage()],
         ),
     ],
 )
@@ -1003,20 +1005,24 @@ from tools.functions_ranking_plots import __ranking_plot_skt, __ranking_plot
               State('net_data_STORAGE', 'data'),
               State('outcome_names_STORAGE', 'data'),
               State('results_source_STORAGE', 'data'),
+              State('analysis_settings_STORAGE', 'data'),
               )
-def update_boxplot(cell, out_idx, ranking_data, net_data, outcome_names, source=None):
+def update_boxplot(cell, out_idx, ranking_data, net_data, outcome_names, source=None, analysis_settings=None):
     if not ranking_data or not net_data:
         raise PreventUpdate
     k = int(out_idx or 0)
     names = outcome_names if isinstance(outcome_names, list) else []
     name = names[k] if k < len(names) and names[k] else f"Outcome {k + 1}"
-    score = "P-scores"
-    if isinstance(source, dict) and source.get("results") == "uploaded":
+    from tools.analysis_options import score_name, relabel_scores
+    label = score_name(analysis_settings, source, k)
+    score = "P-scores" if label == "P-score" else label
+    if not _has_ranking(ranking_data, k):   # (not estimated: "No ranking"; or not in the uploaded results)
         from tools.plot_prompt import empty_prompt_figure
-        if not _has_ranking(ranking_data, k):
-            return empty_prompt_figure("No ranking results were uploaded for this outcome"), f"Ranking: {name}"
+        return empty_prompt_figure("No ranking results for this outcome"), f"Ranking: {name}"
+    if isinstance(source, dict) and source.get("results") == "uploaded":
         score = str((source.get("ranking") or {}).get(str(k)) or "scores")
-    return __ranking_plot_skt(ranking_data, net_data, outcome_names, indices=[k]), f"Ranking ({score}): {name}"
+    return (relabel_scores(__ranking_plot_skt(ranking_data, net_data, outcome_names, indices=[k]), label),
+            f"Ranking ({score}): {name}")
 
 
 def _has_ranking(ranking_data, k):
@@ -1096,7 +1102,7 @@ def ranking2_figure(a, b, is_open, ranking_data, net_data, outcome_names):
     if a == b:
         return empty_prompt_figure("Choose two different outcomes")
     if not _has_ranking(ranking_data, a) or not _has_ranking(ranking_data, b):
-        return empty_prompt_figure("No ranking results were uploaded for one of these outcomes")
+        return empty_prompt_figure("No ranking results for one of these outcomes")
     names = outcome_names if isinstance(outcome_names, list) else []
     options = [{"label": n or f"Outcome {i + 1}"} for i, n in enumerate(names)]
     _heat, scatter = __ranking_plot(ranking_data, len(ranking_data), int(a), options, int(b), net_data)
@@ -1866,6 +1872,46 @@ clientside_callback(
 )
 
 
+def _swd_number(v):
+    """A smallest worthwhile difference typed as text (decimal comma accepted): the number, or None."""
+    try:
+        x = float(str(v).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return x if x > 0 else None
+
+
+# the smallest worthwhile difference typed here: kept per outcome (cinema_eval_STORAGE "kt_swd"), used again for the
+# outcome and as the default of the CINeMA evaluation (pages/cinema_evaluation.py) when no value was set there
+@callback(
+    Output("cinema_eval_STORAGE", "data", allow_duplicate=True),
+    Input("range_lower", "value"),
+    State("sktdropdown-out", "value"),
+    State("cinema_eval_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def kt_swd_save(value, out_idx, store):
+    k = str(int(out_idx or 0))
+    x = _swd_number(value)
+    store = store if isinstance(store, dict) else {}
+    kept = (store.get("kt_swd") or {}).get(k)
+    # (the value shown from the CINeMA evaluation is not a value typed here)
+    from_cinema = _swd_number((store.get("swd") or {}).get(k))
+    if x is None:
+        # the field emptied by the user: the value typed before for this outcome is removed
+        if kept is None or str(value or "").strip():
+            raise PreventUpdate
+        new = dict(store)
+        new["kt_swd"] = {kk: v for kk, v in (store.get("kt_swd") or {}).items() if kk != k}
+        return new
+    if (kept is None and from_cinema is not None and abs(x - from_cinema) < 1e-12) \
+            or (_swd_number(kept) is not None and abs(_swd_number(kept) - x) < 1e-12):
+        raise PreventUpdate
+    new = dict(store)
+    new["kt_swd"] = dict(store.get("kt_swd") or {}, **{k: f"{x:g}"})
+    return new
+
+
 @callback(
     Output("KT_advanced_data_STORAGE", "data"),
     Output("KT_advanced_key_SKT", "data"),
@@ -1886,6 +1932,8 @@ clientside_callback(
     State("cinema_net_data_STORAGE", "data"),
     State("KT_advanced_data_STORAGE", "data"),
     State("KT_advanced_key_SKT", "data"),
+    State("analysis_settings_STORAGE", "data"),   # P-score or SUCRA (ranking column)
+    State("results_source_STORAGE", "data"),
     prevent_initial_call=True,
 )
 def generate_kt_advanced_data(
@@ -1902,6 +1950,8 @@ def generate_kt_advanced_data(
     cinema_data,
     stored_rows,
     stored_key,
+    analysis_settings=None,
+    source=None,
 ):
     if not results_ready or not net_data or not forest_data_storage:
         raise PreventUpdate
@@ -1914,10 +1964,11 @@ def generate_kt_advanced_data(
     # the outcome changes). Done here, not in a callback of its own: that one redrew the old rows while this table
     # was being built (the "Preparing the table" message went away, the new table could get the old value).
     lower_field = no_update
-    try:
-        own = float(str(((cinema_eval or {}).get("swd") or {}).get(str(out_idx))).strip().replace(",", "."))
-    except (TypeError, ValueError):
-        own = None
+    # (the value typed here for this outcome first, else the one of the CINeMA evaluation: cinema_eval_STORAGE
+    # "kt_swd" / "swd", per outcome)
+    own = _swd_number(((cinema_eval or {}).get("kt_swd") or {}).get(str(out_idx)))
+    if own is None:
+        own = _swd_number(((cinema_eval or {}).get("swd") or {}).get(str(out_idx)))
     if own is not None and own > 0:
         try:
             same = abs(float(str(lower).replace(",", ".")) - own) < 1e-12
@@ -1926,6 +1977,12 @@ def generate_kt_advanced_data(
         if not same:
             lower_field = f"{own:g}"
         lower = own
+    else:
+        # no value for this outcome (here or in CINeMA): the field empty, no range of equivalence (the value of
+        # another outcome is not used: the smallest worthwhile difference is specific to the outcome)
+        if str(lower or "").strip():
+            lower_field = ""
+        lower = 0
     lower = float(lower or 0)
 
     # results of this outcome unchanged since the table was built: reuse the saved table, with the
@@ -1946,7 +2003,7 @@ def generate_kt_advanced_data(
     dcol = f"outcome{out_idx + 1}_direction"
     direction = str(net_df[dcol].dropna().iloc[0]) if dcol in net_df.columns and net_df[dcol].notna().any() else "beneficial"
     if reuse:
-        columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction)
+        columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction, _score_of(analysis_settings, source, out_idx))
         # (a new value in the field updates the saved table's forest plots: update_kt_plots)
         return no_update, no_update, stored_rows, columnDefs, detailCellRendererParams, lower_field
 
@@ -1980,12 +2037,29 @@ def generate_kt_advanced_data(
     data["index"] = data.index
 
     records = data.to_dict("records")
-    columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction)
+    columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction, _score_of(analysis_settings, source, out_idx))
     return records, key, records, columnDefs, detailCellRendererParams, lower_field
 
 
-def _kt_advanced_grid_defs(effect_size, direction="beneficial"):
-    """Columns and nested-table settings of the Detailed report table."""
+def _prompt_cells(column_defs):
+    """Cells holding a prompt ("Enter a number", "Enter a value for lower", "Enter a reason"...): shown light, as the
+    examples in empty fields (class kt-cell-prompt, assets/theme.css)."""
+    for col in column_defs or []:
+        if isinstance(col, dict) and col.get("field"):
+            rules = dict(col.get("cellClassRules") or {})
+            # (an AG Grid expression: the value of the cell is x)
+            rules["kt-cell-prompt"] = "(params.value + '').indexOf('Enter a ') === 0"
+            col["cellClassRules"] = rules
+
+
+def _score_of(analysis_settings, source, k):
+    """The ranking score of outcome k: P-score or SUCRA (tools/analysis_options.py)."""
+    from tools.analysis_options import score_name
+    return score_name(analysis_settings, source, k)
+
+
+def _kt_advanced_grid_defs(effect_size, direction="beneficial", score="P-score"):
+    """Columns and nested-table settings of the Detailed report table (score: the ranking score of the outcome)."""
     detail = Generate_advanced_detailColumnDefs(effect_size)
     # direction of the forest plots in the column title: each plot shows the row's intervention vs the
     # comparator of the nested table; values to the right favour the intervention for a beneficial outcome,
@@ -1996,7 +2070,13 @@ def _kt_advanced_grid_defs(effect_size, direction="beneficial"):
         if col.get("field") == "Graph":
             col["headerName"] = f"Forest plot\n\u2190 favours {sides[0]} | favours {sides[1]} \u2192"
     # columns start at least as wide as their names (tools/utils.py)
-    columnDefs = fit_header_widths(Generate_advanced_columnDefs(effect_size))
+    columns = Generate_advanced_columnDefs(effect_size)
+    _prompt_cells(columns)
+    _prompt_cells(detail)
+    for col in columns:   # the ranking column: P-scores or SUCRA
+        if col.get("field") == "pscore":
+            col["headerName"] = "Ranking\n(P-scores)" if score == "P-score" else f"Ranking\n({score})"
+    columnDefs = fit_header_widths(columns)
     detailColumnDefs = fit_header_widths(detail)
     getRowStyle = {
         "styleConditions": [
@@ -2587,7 +2667,7 @@ def kt_incons_plot(cell, _close, rowData, out_idx, netsplit_all, net_data, lower
     except (IndexError, ValueError, StopIteration, KeyError, TypeError):
         raise PreventUpdate
     sm = str(nd[f"effect_size{k_out + 1}"].dropna().iloc[0]) if f"effect_size{k_out + 1}" in nd.columns else ""
-    log = sm in ("RR", "OR", "HR")
+    log = is_ratio(sm)
 
     # the comparison as treatment vs comparator (R gives "t1:t2"; the other order is inverted)
     row, flip = None, False
@@ -2650,7 +2730,7 @@ def kt_incons_plot(cell, _close, rowData, out_idx, netsplit_all, net_data, lower
     p_txt = "–" if not np.isfinite(p) else ("< 0.001" if p < 0.001 else f"{p:.3f}")
     eq_txt = (f" · blue band: range of equivalence ({(1 - swd):.2f} to {1 / (1 - swd):.2f})" if log and 0 < swd < 1
               else f" · blue band: range of equivalence ({-swd:g} to {swd:g})" if swd > 0 else "")
-    text = f"Consistency between direct and indirect evidence (side-splitting): p-value = {p_txt}{eq_txt}"
+    text = f"Consistency between direct and indirect evidence: p-value = {p_txt}{eq_txt}"
     return True, f"Direct and indirect evidence: {treat} vs {ref}", text, fig
 
 
@@ -2721,7 +2801,7 @@ def kt_forest_big(req, _close, rowData, out_idx, net_data, lower):
     if not treat:
         raise PreventUpdate
     sm = str(nd[f"effect_size{k_out + 1}"].dropna().iloc[0]) if f"effect_size{k_out + 1}" in nd.columns else ""
-    log = sm in ("RR", "OR", "HR")
+    log = is_ratio(sm)
     num = lambda v: pd.to_numeric(v, errors="coerce")
 
     rows = []
@@ -2804,3 +2884,14 @@ for _prefix, _graph_id in KT_GRAPHS.items():
     register_graph_settings(_graph_id, kt_holders(_prefix))
 # a change made in the graph of one report is made in the graph of the other report too
 register_graph_sync(kt_holders("kt"), kt_holders("kt2"))
+
+
+
+@callback(
+    Output("sidde_status_kit", "children"),
+    Input("sidde_jobs_STORAGE", "data"),
+)
+def sidde_status_kit(store):
+    """SIDDE running / waiting / the question after the time limit (tools/sidde_jobs.py)."""
+    from tools.sidde_jobs import status_children
+    return status_children(store)

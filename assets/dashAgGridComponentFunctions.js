@@ -430,10 +430,10 @@ dagcomponentfuncs.DMC_Button = function (props) {
 
         data = props.node.data;
 
-        // find all outcomes: RR_outX, OR_outX, HR_outX, MD_outX, SMD_outX
+        // find all outcomes: RR_outX, OR_outX, HR_outX, ROM_outX (ratios), MD_outX, SMD_outX, RD_outX (differences)
         const outcomes = [];
         Object.keys(data).forEach(k => {
-            const m = k.match(/^(RR|OR|HR|MD|SMD)_out(\d+)$/);
+            const m = k.match(/^(RR|OR|HR|ROM|MD|SMD|RD)_out(\d+)$/);
             if (m) outcomes.push({ type: m[1], index: m[2] });
         });
 
@@ -447,7 +447,7 @@ dagcomponentfuncs.DMC_Button = function (props) {
             let lo = parseFloat(data[loKey]);
             let hi = parseFloat(data[hiKey]);
 
-            if (type === "RR" || type === "OR" || type === "HR") {
+            if (type === "RR" || type === "OR" || type === "HR" || type === "ROM") {
                 // invert (the lower limit becomes 1 / the upper one)
                 const newLo = 1 / hi;
                 const newHi = 1 / lo;
@@ -455,7 +455,7 @@ dagcomponentfuncs.DMC_Button = function (props) {
                 lo = newLo;
                 hi = newHi;
             } else {
-                // flip sign MD / SMD
+                // flip sign MD / SMD / RD
                 const newLo = -hi;
                 const newHi = -lo;
                 main = -main;

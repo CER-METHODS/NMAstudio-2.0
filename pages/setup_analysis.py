@@ -1,59 +1,1238 @@
 """Set up the analysis (/setup-analysis): opened by "Submit and setup analysis" at the end of the import
-(pages/setup.py). The analysis options are coming; for now "Run default analysis" opens the analysis
-window (modal_data_checks in app.py), whose steps and "Go to the results" are in pages/setup.py.
+(pages/setup.py). 1. a frequentist analysis (R package netmeta) or a Bayesian one (R package gemtc, being built); then
+the steps of each outcome, one outcome at a time as on the import page (Previous / Next): effect measure (the data per
+arm are converted to it when the analysis runs: tools/analysis_data.py), synthesis model, random effects model,
+inconsistency; then the ranking (all outcomes). The choices are kept in analysis_settings_STORAGE
+(tools/analysis_options.py). "Run analysis" opens the analysis window (modal_data_checks in app.py), whose steps and
+"Go to the results" are in pages/setup.py.
 (Results of an analysis run outside NMAstudio: "Import existing results", pages/import_results.py.)"""
 
 import dash
-from dash import html, dcc, Input, Output, State, callback
+import json
+from dash import html, dcc, Input, Output, State, callback, ALL, clientside_callback
 from dash.exceptions import PreventUpdate
+from dash import no_update
+
+from dash import MATCH, ctx
+from tools.analysis_options import (MODELS, EFFECTS, TAU_METHODS, RANDOM_CI, SPLIT_METHODS, RANK_METHODS, DEFAULTS,
+                                    MODELS_BY_TYPE, OUTCOME_KEYS, CHOICES, outcome_options, rank_method, outcome_info,
+                                    resolve)
 
 dash.register_page(__name__, path="/setup-analysis", name="Set up analysis")
 
 
-# example files (psoriasis demo), one per outcome and kind: assets/templates/
+def _choice_label(icon, title, package, text):
+    """A card of the choice of framework (same style as the choices of the CINeMA page: assets/cinema.css)."""
+    return html.Span(
+        [
+            html.Span(icon, className="cinema-choice-icon"),
+            html.Span(
+                [
+                    html.Span([title, html.Span(["R package ", html.Em(package)], className="analysis-package")],
+                              className="cinema-choice-title"),
+                    html.Span(text, className="cinema-choice-text"),
+                ],
+                className="cinema-choice-body",
+            ),
+        ],
+        className="cinema-choice-label",
+    )
+
+
+def _framework_options(locked=False):
+    """The two frameworks (cards); locked: shown but not selectable (the framework is chosen with the first outcome,
+    for all outcomes)."""
+    return [
+        {"label": _choice_label(
+            "F", "Frequentist", "netmeta",
+            "Estimation through weighted least squares using a graph-theoretical approach for network "
+            "meta-analysis. This approach is faster."),
+         "value": "frequentist", "disabled": locked},
+        {"label": _choice_label(
+            "B", "Bayesian", "gemtc",
+            "Estimation through Markov chain Monte Carlo sampling in JAGS using a hierarchical model for "
+            "network meta-analysis. This approach is slower and requires further knowledge about "
+            "prior distributions, convergence checking, etc."),
+         "value": "bayesian", "disabled": locked},
+    ]
+
+
+def _card(title, body, card_id=None):
+    """Step card, as on the import page (pages/setup.py): the number in the badge is filled in by CSS (counter in
+    assets/setup.css), counting only the steps shown."""
+    return html.Div(
+        [html.Div([html.Span(className="ui-badge setup-step-number"), html.P(title, className="ui-card-title")],
+                  className="ui-card-header"),
+         *body],
+        className="ui-card", **({"id": card_id} if card_id else {}),
+    )
+
+
+def _note(*children):
+    """Side note of a step (as on the import page)."""
+    return html.Div([html.Span("i", className="ui-note-icon"), html.Div(list(children), className="analysis-note-text")],
+                    className="ui-note")
+
+
+def _step(card, note, step_id=None):
+    return html.Div([card, note], className="setup-step setup-step-details", **({"id": step_id} if step_id else {}))
+
+
+def _connector(cid=None):
+    return html.Div(html.Span(), className="setup-connector", style={"display": "flex", "justifyContent": "center"},
+                    **({"id": cid} if cid else {}))
+
+
+def _option(key, label, choices, k, value):
+    """One option of outcome k: its name, the choices (pills, as on the import page) and a note on what the data or
+    the model allow (outcome_view)."""
+    return html.Div(
+        [html.P(label, className="ui-subtitle"),
+         dcc.RadioItems(id={"type": "aopt", "key": key, "index": k},
+                        options=[{"label": lbl, "value": v} for v, lbl in choices.items()],
+                        value=value, className="ui-choices"),
+         html.Div(id={"type": "aopt_note", "key": key, "index": k}, className="analysis-option-note")],
+        id={"type": "aopt_row", "key": key, "index": k},
+        className="analysis-option",
+    )
+
+
+def _help(*keys_and_texts):
+    """The side note of an options step: for each option an explanation and its note from the data (dynamic)."""
+    out = []
+    for _key, paragraphs in keys_and_texts:
+        out.extend(html.P(par, className="analysis-help") for par in paragraphs)
+    return out
+
+
+# the side notes of the options, from the help pages of netmeta (netmeta, netmetabin, netsplit, netrank)
+# the publications cited in the side notes (DOIs checked on PubMed)
+REFS = {
+    "Rücker 2012": "10.1002/jrsm.1058",
+    "Efthimiou et al. 2019": "10.1002/sim.8158",
+    "Stijnen et al. 2010": "10.1002/sim.4040",
+    "Evrenoglou et al. 2022": "10.1002/sim.9562",
+    "König et al. 2013": "10.1002/sim.6001",
+    "Rücker and Schwarzer 2015": "10.1186/s12874-015-0060-8",
+    "Salanti et al. 2011": "10.1016/j.jclinepi.2010.03.016",
+}
+
+
+def _ref(name):
+    """A citation linked to the publication (opens in a new tab)."""
+    return html.A(name, href=f"https://doi.org/{REFS[name]}", target="_blank", rel="noopener noreferrer",
+                  className="analysis-ref")
+
+
+HELP = {
+    "model": [
+        [html.B("Inverse variance"), ": can be used for any type of data (", _ref("Rücker 2012"),
+         "), not recommended for networks with rare events."],
+        [html.B("Binary outcomes"), ": the Mantel–Haenszel model (", _ref("Efthimiou et al. 2019"),
+         ") and the non-central hypergeometric model with the Breslow approximation (", _ref("Stijnen et al. 2010"),
+         "), both common-effect only; and logistic regression with penalised likelihood (",
+         _ref("Evrenoglou et al. 2022"), "), common or random effects but only available for odds ratios. These "
+         "models are more appropriate for networks with rare events."],
+    ],
+    "effects": [],
+    "method_tau": [
+        ["The estimator of the between-study variance τ²: DerSimonian–Laird (a method of moments), restricted "
+         "maximum likelihood or maximum likelihood."],
+    ],
+    "random_ci": [
+        ["Confidence intervals and tests of the random-effects estimates: quantiles of the standard normal "
+         "distribution or of the t distribution."],
+    ],
+    "split": [
+        [html.B("Back-calculation"), " (separate indirect from direct evidence, SIDE) derives the indirect estimate "
+         "from the direct evidence proportion (", _ref("König et al. 2013"), "). ", html.B("SIDDE"),
+         " (separate indirect from direct design evidence; ", _ref("Efthimiou et al. 2019"), ") fits the model "
+         "again without each design (takes a lot of time); it is the only method for the Mantel–Haenszel and non-central hypergeometric "
+         "models."],
+    ],
+    "rank": [
+        [html.B("P-score"), " (", _ref("Rücker and Schwarzer 2015"), "): the mean extent of certainty that a "
+         "treatment is better than its competitors (obtained analytically). ",
+         html.B("SUCRA"), " (surface under the cumulative ranking curve; ", _ref("Salanti et al. 2011"),
+         "): equivalent to P-score (computed using resampling)."],
+    ],
+}
+
+# what each binary model implies (shown under the model when chosen)
+MODEL_FACTS = {
+    "MH": "common effect only, split of direct and indirect evidence by SIDDE only",
+    "NCH": "common effect only, split of direct and indirect evidence by SIDDE only",
+    "LRP": "common effect, or heterogeneity as a multiplicative overdispersion term (not τ²; no prediction "
+           "intervals)",
+}
+
+FRAMEWORKS = ("frequentist", "bayesian")
+DEFAULT_FRAMEWORK = "frequentist"
+
+
+
 layout = html.Div(
     [
         # "Go to the results" in the analysis window navigates with this (finalize_analysis, pages/setup.py)
         dcc.Location(id="analysis_page_location", refresh=True),
+        dcc.Store(id="analysis_outcome_idx", data=0),   # the outcome shown (Previous / Next)
         html.Div(
             html.Div(
                 [
                     html.Span("Analysis", className="ui-eyebrow"),
                     html.H2("Setup your analysis", className="ui-heading"),
-                    html.P("Choose how to analyse the dataset you imported.", className="ui-intro"),
+                    html.P("Each step offers the choices your data allow.", className="ui-intro"),
                 ],
                 className="ui-hero-text",
             ),
             className="ui-hero ui-hero-compact",
         ),
+        # "Setup new analysis" (Results, Data import: /setup-analysis?new=1): the options of the last analysis are there
+        html.Div(
+            _note("New analysis: the options of your last analysis are filled in below. Change the effect measure or "
+                  "the analysis of any outcome, skip outcomes or include them again, or choose another ranking, then "
+                  "click \u201cRun analysis\u201d."),
+            id="analysis_new_note", className="setup-hidden-message", style={"display": "none"}),
+        # the outcomes and what their data allow (as the info message of the import page)
+        html.Div(id="analysis_outcomes", className="setup-hidden-message analysis-outcomes"),
+        # ---------- 1. the framework: frequentist (netmeta) or Bayesian (gemtc): two cards with their description,
+        # across the whole width (no side note) ----------
+        html.Div(
+            _card("Analysis framework", [
+                dcc.RadioItems(
+                    id="analysis_framework",
+                    options=_framework_options(),
+                    value=None,   # (none chosen until the user chooses; the one chosen before: analysis_framework_load)
+                    className="cinema-choices analysis-choices",
+                    inputClassName="cinema-choice-input",
+                    labelClassName="cinema-choice",
+                ),
+                # (outcome 2, 3...: the framework is shown but cannot be changed, framework_locked)
+                html.Div(id="analysis_framework_lock", className="analysis-option-note"),
+                # Bayesian: not available yet (the steps below hidden: analysis_reveal_view)
+                html.Div(
+                    _note(html.B("Coming soon: "), "the Bayesian network meta-analysis with the R package gemtc "
+                          "(model, priors, MCMC settings and convergence checks) is being built. For now, choose the "
+                          "frequentist analysis."),
+                    id="analysis_bayes_note", className="analysis-bayes-note", style={"display": "none"}),
+            ]),
+            className="setup-step setup-step-details analysis-step-wide",
+            id="analysis_step_fw", n_clicks=0,   # (a click in the card reveals the steps of the outcomes)
+        ),
+        _connector("analysis_conn_fw"),
+        # the cards appear one after the other, as on the import page (analysis_reveal_update / analysis_reveal_view)
+        dcc.Store(id="analysis_reveal"),
+        # ---------- the steps of each outcome, one outcome at a time (as the outcomes of the import page) ----------
         html.Div(
             [
-                html.H3("Coming soon...", className="analysis-soon-title"),
-                html.P("Options to set up the analysis will be available here. For now, you can run the "
-                       "default analysis.", className="analysis-soon-text"),
-                html.Div(id="analysis_data_status", className="analysis-soon-text"),
-                html.Button("Run default analysis", id="run_default_analysis", n_clicks=0,
-                            className="ui-button ui-button-accent setup-run-button"),
+                html.Button("\u2190 Previous", id="analysis_outcome_prev", n_clicks=0, className="ui-button-secondary"),
+                html.Span(id="analysis_outcome_label", className="setup-pager-label analysis-pager-label"),
+                html.Button("Next \u2192", id="analysis_outcome_next", n_clicks=0, className="ui-button"),
+                # "Skip this outcome": one per outcome, the one of the outcome shown (outcome_panels_render)
+                html.Div(id="analysis_skip_slot", className="analysis-skip-slot"),
             ],
-            className="ui-card analysis-soon",
+            id="analysis_pager",
+            className="analysis-pager",
+        ),
+        _connector("analysis_conn_pager"),
+        html.Div(id="analysis_outcome_panels"),
+        # the same Previous / Next after the steps of the outcome (no scrolling back up to change outcome)
+        html.Div(
+            [
+                html.Button("\u2190 Previous", id="analysis_outcome_prev2", n_clicks=0, className="ui-button-secondary"),
+                html.Span(id="analysis_outcome_label2", className="setup-pager-label analysis-pager-label"),
+                html.Button("Next \u2192", id="analysis_outcome_next2", n_clicks=0, className="ui-button"),
+                # the options of the outcome shown back to the defaults (options_reset)
+                html.Button("Restore default analysis for this outcome", id="analysis_opt_reset", n_clicks=0,
+                            className="ui-button-secondary analysis-reset-outcome"),
+            ],
+            id="analysis_pager2",
+            className="analysis-pager",
+        ),
+        _connector("analysis_conn_pager2"),
+        # ---------- ranking (all outcomes; frequentist) ----------
+        html.Div(
+            [
+                _step(_card("Ranking (all outcomes)", [html.Div([
+                    html.P("Ranking measure", className="ui-subtitle"),
+                    dcc.RadioItems(id="analysis_opt_rank",
+                                   options=[{"label": lbl, "value": v} for v, lbl in RANK_METHODS.items()],
+                                   value=None, className="ui-choices"),   # (nothing preselected: rank_load)
+                    # (until every outcome is specified: analysis_ready)
+                    html.Div(id="analysis_rank_note", className="analysis-option-note")],
+                    className="analysis-option")]),
+                      _note(*_help(("rank", HELP["rank"])))),
+                _connector(),
+            ],
+            id="analysis_frequentist_step", n_clicks=0,   # (a click in the card reveals "Run the analysis")
+        ),
+        # ---------- running the analysis ----------
+        html.Div(
+            _card("Run the analysis", [
+                html.Div(id="analysis_data_status"),
+                html.Div(id="analysis_framework_note"),   # (the Bayesian analysis: not available yet)
+                html.Div([
+                    html.Button("Run analysis", id="run_default_analysis", n_clicks=0,
+                                className="ui-button ui-button-accent setup-run-button"),
+                ], className="analysis-run-row"),
+            ]),
+            className="setup-step setup-step-details analysis-step-wide analysis-step-run",
+            id="analysis_step_run",
         ),
     ],
     className="nma-modern setup-page analysis-page",
 )
 
+def framework_of(settings):
+    """The framework chosen (analysis_settings_STORAGE), else the default (frequentist)."""
+    fw = (settings or {}).get("framework")
+    return fw if fw in FRAMEWORKS else DEFAULT_FRAMEWORK
+
+
+@callback(
+    Output("analysis_framework", "value"),
+    Input("analysis_page_location", "pathname"),
+    State("analysis_settings_STORAGE", "data"),
+)
+def analysis_framework_load(_path, settings):
+    """The choice made before (kept with the project); none when not chosen yet."""
+    fw = (settings or {}).get("framework")
+    return fw if fw in FRAMEWORKS else None
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input("analysis_framework", "value"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def analysis_framework_save(framework, settings):
+    if framework not in FRAMEWORKS or (settings or {}).get("framework") == framework:
+        raise PreventUpdate
+    return dict(settings or {}, framework=framework)
+
+
+def _data_fingerprint(net_data):
+    """A short key of the imported data (the outcomes seen are kept for these data only)."""
+    import hashlib
+    nd = net_data if isinstance(net_data, dict) else {}
+    return hashlib.md5(str(nd.get("prepared") or nd.get("full_data") or nd.get("data") or "").encode("utf-8")
+                       ).hexdigest()[:12]
+
+
+def _seen(settings, net_data):
+    """The outcomes whose analysis was specified (their steps shown), for these data."""
+    seen = (settings or {}).get("seen_outcomes") or {}
+    return set(seen.get("outcomes") or []) if seen.get("data") == _data_fingerprint(net_data) else set()
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input("analysis_reveal", "data"),
+    Input({"type": "aopt_mode", "index": ALL}, "value"),
+    State({"type": "aopt_mode", "index": ALL}, "id"),
+    State("analysis_framework", "value"),
+    State("analysis_settings_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def outcome_seen(reveal, mode_values, mode_ids, framework, settings, net_data):
+    """The outcomes whose steps were all done are counted as specified (analysis_settings_STORAGE["seen_outcomes"],
+    for these data): their steps are shown at once when the page is opened again."""
+    if not net_data or not isinstance(reveal, dict):
+        raise PreventUpdate
+    if not reveal.get("fw"):
+        raise PreventUpdate
+    seen = _seen(settings, net_data)
+    modes = {str(i["index"]): v for i, v in zip(mode_ids or [], mode_values or []) if v}
+    shown = {int(k) for k in (reveal.get("o") or {})}
+    done = {k for k in shown if _complete(reveal, k, set(), framework, modes)}
+    new = (seen - shown) | done
+    if new == seen:
+        raise PreventUpdate
+    return dict(settings or {}, seen_outcomes={"data": _data_fingerprint(net_data), "outcomes": sorted(new)})
+
 
 @callback(
     Output("run_default_analysis", "disabled"),
     Output("analysis_data_status", "children"),
+    Output("analysis_framework_note", "children"),
+    Output("analysis_opt_rank", "options"),
+    Output("analysis_rank_note", "children"),
+    Input("analysis_page_location", "pathname"),
+    Input("analysis_framework", "value"),
+    Input("analysis_settings_STORAGE", "data"),
+    Input({"type": "aopt_panel", "index": ALL}, "id"),
+    Input("analysis_reveal", "data"),
+    Input({"type": "aopt_mode", "index": ALL}, "value"),
+    Input({"type": "aopt_skip", "index": ALL}, "value"),
+    State({"type": "aopt_mode", "index": ALL}, "id"),
+    State({"type": "aopt_skip", "index": ALL}, "id"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+)
+def analysis_ready(_path, framework, settings, panel_ids, reveal, mode_values, skip_values, mode_ids, skip_ids,
+                   net_data, names):
+    from tools.analysis_data import all_names
+    names = all_names(net_data, names)
+    """The analysis needs an imported dataset (Setup, "Submit and setup analysis") and the analysis of every outcome
+    specified (each outcome's steps shown, Previous / Next) before the ranking can be chosen and the analysis run; the
+    Bayesian analysis is not available yet."""
+    note = (html.Span("The Bayesian analysis with gemtc is being built: its options (model, priors, MCMC settings) "
+                      "will be set here. For now, choose the frequentist analysis.", className="analysis-missing")
+            if framework == "bayesian" else None)
+    rank_opts = lambda off: [{"label": lbl, "value": v, "disabled": off} for v, lbl in RANK_METHODS.items()]
+    if not net_data:
+        return (True, html.Span(["No imported dataset yet. Go to ", html.A("Setup", href="/setup"),
+                                 " and import your dataset first."], className="analysis-missing"), note,
+                rank_opts(True), None)
+    n = len(panel_ids or [])
+    skip = ({int(i["index"]) for i, v in zip(skip_ids or [], skip_values or []) if "skip" in (v or [])}
+            if skip_ids else set((settings or {}).get("skip") or []))
+    if n and all(k in skip for k in range(n)):
+        return (True, html.Span("Every outcome is skipped: include at least one to run the analysis.",
+                                className="analysis-missing"), note, rank_opts(True), None)
+    # (as the cards shown: analysis_reveal_view; the page opened again: the outcomes specified before)
+    modes = {str(i["index"]): v for i, v in zip(mode_ids or [], mode_values or []) if v}
+    if isinstance(reveal, dict) and reveal.get("o"):
+        todo = [k for k in range(n) if not (reveal.get("fw") and _complete(reveal, k, skip, framework, modes))]
+    else:
+        todo = [k for k in range(n) if k not in skip and k not in _seen(settings, net_data)]
+    if todo:
+        left = ", ".join(_name(names, k) for k in todo)
+        msg = (f"Specify the analysis of every outcome first: {len(todo)} outcome{'s' if len(todo) > 1 else ''} "
+               f"still to specify ({left}; use Next).")
+        return (True, html.Span(msg, className="analysis-missing"), note, rank_opts(True),
+                "Chosen once the analysis of every outcome is specified.")
+    return framework == "bayesian", None, note, rank_opts(False), None
+
+
+# ---------- the steps of each outcome ----------
+
+def _net(net_data):
+    """The data to read the outcomes from (converted, or prepared when not converted yet)."""
+    from tools.analysis_data import info_df
+    return info_df(net_data)
+
+
+def _n_outcomes(df, names):
+    return len(names or []) or sum(1 for c in df.columns if str(c).startswith("effect_size"))
+
+
+def _name(names, k):
+    return names[k] if names and k < len(names) and names[k] else f"Outcome {k + 1}"
+
+
+def _info(net_data, df, names, k, measure=None):
+    """Outcome k and what its data allow, with the measure chosen for it."""
+    from tools.analysis_data import convertible
+    return outcome_info(df, k, _name(names, k), measure, True if convertible(net_data) else None)
+
+
+def _outcome_infos(net_data, names, measures=None):
+    """All the outcomes (with the measures chosen: one per outcome)."""
+    df = _net(net_data) if net_data else None
+    if df is None:
+        return []
+    measures = list(measures or [])
+    return [_info(net_data, df, names, k, measures[k] if k < len(measures) else None)
+            for k in range(_n_outcomes(df, names))]
+
+
+def _measure_step(net_data, df, names, k, chosen):
+    """Effect measure of outcome k (required): the measures its data allow (data per arm: converted to it; effect
+    estimates: the measure of the estimates); chosen: the measure chosen (or the only one possible), else None."""
+    from tools.analysis_data import measure_choices, MEASURE_NAMES, convertible, estimates
+    choices = measure_choices(net_data, df, k)
+    fixed_note = None if len(choices) > 1 or convertible(net_data) or estimates(net_data) else (
+        "The measure of the stored data (demo project, or a project saved with an earlier version: import the data "
+        "again to choose it).")
+    return html.Div(
+        _card(["Effect measure", html.Span(" *", className="ui-required", title="Required")], [
+            dcc.RadioItems(id={"type": "analysis_measure", "index": k},
+                           options=[{"label": MEASURE_NAMES.get(m, m), "value": m, "disabled": len(choices) < 2}
+                                    for m in choices],
+                           value=chosen, className="ui-choices"),
+            html.Div(fixed_note, id={"type": "analysis_measure_note", "index": k}, className="analysis-option-note"),
+            html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend"),
+        ]),
+        className="setup-step setup-step-details analysis-step-wide analysis-step-run",
+    )
+
+
+N_STEPS = 5   # the steps of an outcome: effect measure, analysis options (default / specify), synthesis model,
+#               random effects model, inconsistency
+DONE = N_STEPS + 1   # (analysis_reveal "o": the number of steps shown; DONE: the last one done too)
+
+
+MODES = {"default": "Use default analysis", "custom": "Specify analysis"}
+
+
+def _mode_step(k, mode):
+    """Analysis options of outcome k (frequentist): the default analysis (the outcome specified, the page moved to the
+    outcome bar below) or the options specified in the cards that follow."""
+    return html.Div(
+        _card("Analysis options", [
+            dcc.RadioItems(id={"type": "aopt_mode", "index": k},
+                           options=[{"label": lbl, "value": v} for v, lbl in MODES.items()],
+                           value=mode if mode in MODES else None, className="ui-choices"),
+            html.Div("Default analysis: inverse variance model, random effects (REML estimator for heterogeneity), "
+                     "normal-distribution confidence intervals, back-calculation (SIDE) to split direct and indirect evidence.",
+                     className="analysis-default-hint"),
+        ]),
+        className="setup-step setup-step-details analysis-step-wide analysis-step-run",
+    )
+
+
+def _reveal_block(k, step, children):
+    """A step of outcome k (with the line to the next): shown once the step before it is done (a click in it)."""
+    return html.Div(children, id={"type": "astep", "index": k, "step": step}, n_clicks=0, style={"display": "none"})
+
+
+def _skip_choice(k, skipped):
+    """"Skip this outcome" of outcome k (in the top outcome bar, shown with its outcome)."""
+    return html.Div(
+        [
+            dcc.Checklist(id={"type": "aopt_skip", "index": k},
+                          options=[{"label": "Skip this outcome (it will not be analysed)", "value": "skip"}],
+                          value=["skip"] if skipped else [], className="ui-choices ui-choices-skip"),
+        ],
+        id={"type": "aopt_skiprow", "index": k}, className="analysis-outcome-actions",
+        style={} if k == 0 else {"display": "none"})
+
+
+def _only_model(info):
+    """The model when the data allow only one (inverse variance): selected also with "Specify your analysis"."""
+    return info["models"][0] if len(info["models"]) == 1 else None
+
+
+def _specify_values(settings, k, info):
+    """The choices of outcome k while its analysis is being specified (nothing preselected): those made, the model when
+    the data allow only one."""
+    mine = ((((settings or {}).get("frequentist") or {}).get("outcomes") or {}).get(str(int(k))) or {})
+    out = {key: mine.get(key) if mine.get(key) in CHOICES[key] else None for key in OUTCOME_KEYS}
+    out["model"] = out["model"] or _only_model(info)
+    return out
+
+
+def _limit_option(settings, k):
+    """SIDDE: the minutes after which the user is asked whether to wait longer (tools/sidde_jobs.py); shown with SIDDE
+    only (limit_shown)."""
+    from tools.sidde_jobs import LIMITS, DEFAULT_LIMIT
+    v = ((settings or {}).get("sidde_limit") or {}).get(str(k))
+    return html.Div(
+        [html.P("Time limit", className="ui-subtitle"),
+         dcc.RadioItems(id={"type": "aopt_limit", "index": k},
+                        options=[{"label": f"{m} minutes", "value": m} for m in LIMITS],
+                        value=v if v in LIMITS else DEFAULT_LIMIT, className="ui-choices"),
+         html.Div("SIDDE runs in the background: the other results are shown at once, and the split of direct and "
+                  "indirect evidence when SIDDE has finished. If it is still running after this time, you are asked whether to wait longer "
+                  "(up to 30 minutes), use back-calculation (SIDE) or not split direct and indirect evidence.",
+                  className="analysis-option-note")],
+        id={"type": "aopt_limit_row", "index": k}, className="analysis-option", style={"display": "none"})
+
+
+def _outcome_panel(net_data, df, names, settings, k, measure):
+    """The steps of outcome k: effect measure (both frameworks), then synthesis model, random effects model and
+    inconsistency (frequentist)."""
+    from tools.analysis_data import explicit_measure
+    info = _info(net_data, df, names, k, measure)
+    explicit = explicit_measure(settings, net_data, df, k)
+    o = outcome_options(settings, k, info)
+    # "Specify your analysis" not finished: only the choices made
+    if (((settings or {}).get("mode") or {}).get(str(k)) == "custom" and k not in _seen(settings, net_data)):
+        o = dict(o, **_specify_values(settings, k, info))
+    models = {m: MODELS[m] for m in MODELS_BY_TYPE[info["type"]]}
+    model_help = HELP["model"] if info["type"] == "binary" else HELP["model"][:1]
+    skipped = k in set((settings or {}).get("skip") or [])
+    return html.Div(
+        [
+            # skip this outcome: not analysed (its steps hidden; outcome_skip)
+            html.Div(
+                [html.Div("This outcome is skipped: it will not be analysed, and Results, CINeMA and NMA-KIT will show the "
+                          "other outcomes only. Untick to include it again.",
+                          id={"type": "aopt_skipnote", "index": k}, className="analysis-option-note",
+                          style={} if skipped else {"display": "none"})],
+                className="analysis-skip-row"),
+            html.Div([
+            _reveal_block(k, 0, [_measure_step(net_data, df, names, k, explicit), _connector()]),
+            html.Div(
+                [
+                    _reveal_block(k, 1, [_mode_step(k, ((settings or {}).get("mode") or {}).get(str(k))),
+                                         _connector()]),
+                    _reveal_block(k, 2, [
+                        _step(_card("Synthesis model", [_option("model", "Model", models, k, o["model"]),
+                                                        _option("effects", "Modeling assumption", EFFECTS, k,
+                                                                o["effects"])]),
+                              _note(*_help(("model", model_help)))),
+                        _connector()]),
+                    _reveal_block(k, 3, [
+                        _step(_card("Random effects model",
+                                    [_option("method_tau", "Heterogeneity estimator", TAU_METHODS, k,
+                                             o["method_tau"]),
+                                     _option("random_ci", "Confidence intervals", RANDOM_CI, k, o["random_ci"])]),
+                              _note(*_help(("method_tau", HELP["method_tau"]), ("random_ci", HELP["random_ci"])))),
+                        _connector()]),
+                    _reveal_block(k, 4, [
+                        _step(_card("Inconsistency", [_option("split", "Method to split direct and indirect evidence", SPLIT_METHODS, k,
+                                                              o["split"]),
+                                                      _limit_option(settings, k)]),
+                              _note(*_help(("split", HELP["split"])))),
+                        _connector()]),
+                ],
+                id={"type": "aopt_freq", "index": k},
+            ),
+            ], id={"type": "aopt_steps", "index": k}, style={"display": "none"} if skipped else {}),
+        ],
+        id={"type": "aopt_panel", "index": k},
+        style={"display": "block" if k == 0 else "none"},
+    )
+
+
+@callback(
+    Output("analysis_outcome_panels", "children"),
+    Output("analysis_reveal", "data"),
+    Output("analysis_outcome_idx", "data"),
+    Output("analysis_skip_slot", "children"),
     Input("analysis_page_location", "pathname"),
     State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),
 )
-def analysis_data_ready(_path, net_data):
-    """The analysis needs an imported dataset (Setup, "Submit and setup analysis")."""
-    if net_data:
-        return False, None
-    return True, html.Span(["No imported dataset yet. Go to ", html.A("Setup", href="/setup"),
-                            " and import your dataset first."], className="analysis-missing")
+def outcome_panels_render(_path, net_data, names, settings):
+    """One panel of steps per outcome (all the outcomes, also those skipped), the first one shown; the pager only
+    with several outcomes."""
+    from tools.analysis_data import chosen_measures, all_names
+    names = all_names(net_data, names)
+    df = _net(net_data) if net_data else None
+    if df is None:
+        return html.P("Import a dataset first (Setup).", className="analysis-missing"), None, 0, None
+    n = _n_outcomes(df, names)
+    measures = chosen_measures(settings, net_data, df, n)
+    panels = [_outcome_panel(net_data, df, names, settings, k, measures[k]) for k in range(n)]
+    # what is shown at first: everything for the outcomes already specified (or skipped), else the framework only
+    seen = _seen(settings, net_data)
+    skip = set((settings or {}).get("skip") or [])
+    modes = (settings or {}).get("mode") or {}
+    bayes = (settings or {}).get("framework") == "bayesian"
+    from tools.analysis_data import explicit_measure
+    measured = {k for k in range(n) if explicit_measure(settings, net_data, df, k)}
+    done = {k for k in seen & measured if bayes or modes.get(str(k)) in MODES} | skip
+    reveal = {"fw": bool(seen), "rank": bool(seen),
+              "o": {str(k): (DONE if k in done else 0 if k not in measured and k not in seen
+                             else 1 if k not in measured else 3 if modes.get(str(k)) == "custom"
+                             else 2 if k in seen else 0) for k in range(n)}}
+    if reveal["fw"] and reveal["o"].get("0", 0) < 1:
+        reveal["o"]["0"] = 1
+    skip = set((settings or {}).get("skip") or [])
+    return panels, reveal, 0, [_skip_choice(k, k in skip) for k in range(n)]
+
+
+@callback(
+    Output("analysis_outcome_idx", "data", allow_duplicate=True),
+    Output({"type": "aopt_panel", "index": ALL}, "style"),
+    Output("analysis_outcome_label", "children"),
+    Output("analysis_outcome_prev", "disabled"),
+    Output("analysis_outcome_next", "disabled"),
+    Output("analysis_outcome_label2", "children"),
+    Output("analysis_outcome_prev2", "disabled"),
+    Output("analysis_outcome_next2", "disabled"),
+    Output({"type": "aopt_skiprow", "index": ALL}, "style"),
+    Input("analysis_outcome_prev", "n_clicks"),
+    Input("analysis_outcome_next", "n_clicks"),
+    Input("analysis_outcome_prev2", "n_clicks"),
+    Input("analysis_outcome_next2", "n_clicks"),
+    Input("analysis_outcome_panels", "children"),
+    State("analysis_outcome_idx", "data"),
+    State({"type": "aopt_panel", "index": ALL}, "id"),
+    State("outcome_names_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    prevent_initial_call="initial_duplicate",
+)
+def outcome_pager(_prev, _next, _prev2, _next2, _panels, idx, ids, names, net_data=None):
+    """Previous / Next: the panel of one outcome at a time (as the outcomes of the import page)."""
+    from tools.analysis_data import all_names
+    names = all_names(net_data, names)
+    n = len(ids or [])
+    if not n:
+        raise PreventUpdate
+    idx = int(idx or 0)
+    if ctx.triggered_id in ("analysis_outcome_prev", "analysis_outcome_prev2"):
+        idx -= 1
+    elif ctx.triggered_id in ("analysis_outcome_next", "analysis_outcome_next2"):
+        idx += 1
+    elif ctx.triggered_id == "analysis_outcome_panels":
+        idx = 0
+    idx = max(0, min(n - 1, idx))
+    from tools.functions_project_setup import outcome_panel_label
+    label = outcome_panel_label(_name(names, idx), idx, n)
+    return (idx, [{"display": "block" if i == idx else "none"} for i in range(n)],
+            label, idx == 0, idx == n - 1, label, idx == 0, idx == n - 1,
+            [{} if i == idx else {"display": "none"} for i in range(n)])
+
+
+# Previous / Next (top or bottom): the page scrolls to the top of the outcome's steps (the pager above its effect
+# measure)
+clientside_callback(
+    """
+    function(p1, n1, p2, n2) {
+        if (!(p1 || n1 || p2 || n2)) { return window.dash_clientside.no_update; }
+        setTimeout(function () {
+            var el = document.getElementById('analysis_pager');
+            if (el) { el.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+        }, 60);
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("analysis_pager", "title"),
+    Input("analysis_outcome_prev", "n_clicks"),
+    Input("analysis_outcome_next", "n_clicks"),
+    Input("analysis_outcome_prev2", "n_clicks"),
+    Input("analysis_outcome_next2", "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
+# "Use default analysis": the page moves to the outcome bar below the steps (Next outcome), once it is shown
+clientside_callback(
+    """
+    function(values) {
+        var trig = (window.dash_clientside.callback_context.triggered || [])[0];
+        if (!trig || trig.value !== 'default') { return window.dash_clientside.no_update; }
+        var tries = 0;
+        var go = function () {
+            var el = document.getElementById('analysis_pager2');
+            if (el && el.offsetParent) { el.scrollIntoView({behavior: 'smooth', block: 'center'}); }
+            else if (tries++ < 40) { setTimeout(go, 100); }
+        };
+        setTimeout(go, 150);
+        return window.dash_clientside.no_update;
+    }
+    """,
+    Output("analysis_pager2", "title"),
+    Input({"type": "aopt_mode", "index": ALL}, "value"),
+    prevent_initial_call=True,
+)
+
+
+@callback(
+    Output("analysis_new_note", "style"),
+    Input("analysis_page_location", "search"),
+)
+def new_analysis_note(search):
+    """The note of "Setup new analysis" (the page opened with ?new=1)."""
+    return {} if "new=1" in (search or "") else {"display": "none"}
+
+
+@callback(
+    Output("analysis_framework", "options"),
+    Output("analysis_framework_lock", "children"),
+    Input("analysis_outcome_idx", "data"),
+    State("analysis_framework", "value"),
+)
+def framework_locked(idx, framework):
+    """The framework applies to all outcomes: it can be changed only with the first outcome shown."""
+    locked = int(idx or 0) > 0
+    name = "Bayesian" if framework == "bayesian" else "Frequentist"
+    return (_framework_options(locked),
+            f"The framework chosen ({name}) applies to all outcomes: go back to the first outcome to change it."
+            if locked else None)
+
+
+@callback(
+    Output({"type": "aopt_steps", "index": MATCH}, "style"),
+    Output({"type": "aopt_skipnote", "index": MATCH}, "style"),
+    Input({"type": "aopt_skip", "index": MATCH}, "value"),
+)
+def outcome_skip(value):
+    """A skipped outcome: its steps hidden, a note instead."""
+    skipped = "skip" in (value or [])
+    return ({"display": "none"}, {}) if skipped else ({}, {"display": "none"})
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input({"type": "aopt_skip", "index": ALL}, "value"),
+    State({"type": "aopt_skip", "index": ALL}, "id"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def skip_save(values, ids, settings):
+    """The outcomes skipped (analysis_settings_STORAGE["skip"]: their positions among all the outcomes)."""
+    skip = sorted(int(i["index"]) for i, v in zip(ids or [], values or []) if "skip" in (v or []))
+    if sorted((settings or {}).get("skip") or []) == skip:
+        raise PreventUpdate
+    return dict(settings or {}, skip=skip)
+
+
+@callback(
+    [Output({"type": "aopt", "key": key, "index": MATCH}, "value", allow_duplicate=True) for key in OUTCOME_KEYS],
+    Output({"type": "aopt_skip", "index": MATCH}, "value", allow_duplicate=True),
+    Input({"type": "aopt_mode", "index": MATCH}, "value"),
+    State({"type": "analysis_measure", "index": MATCH}, "value"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def use_default_analysis(mode, measure, net_data, names):
+    """"Use default analysis": the default options for the outcome (inverse variance, random effects, REML, normal
+    intervals, back-calculation), not skipped; the outcome is counted as specified (analysis_reveal_update).
+    "Specify your analysis": nothing preselected in the cards that follow (but the model when the data allow only
+    one); each card is done once its choices are made."""
+    if mode == "default":
+        return [DEFAULTS[key] for key in OUTCOME_KEYS] + [[]]
+    if mode != "custom":
+        raise PreventUpdate
+    from tools.analysis_data import all_names
+    first = ctx.outputs_list[0]
+    k = (first[0] if isinstance(first, list) else first)["id"]["index"]
+    df = _net(net_data)
+    if df is None:
+        raise PreventUpdate
+    model = _only_model(_info(net_data, df, all_names(net_data, names), k, measure))
+    return [model if key == "model" else None for key in OUTCOME_KEYS] + [no_update]
+
+
+def _why_not(o, key):
+    """Why the heterogeneity estimator / the intervals are not used by the options o of an outcome."""
+    if o["model"] in ("MH", "NCH"):
+        return f"{MODELS[o['model']]} fits a common-effect model"
+    if o["model"] == "LRP":
+        return ("penalised likelihood models heterogeneity as a multiplicative overdispersion term, not as τ²"
+                if key == "method_tau" else "penalised likelihood gives its own intervals")
+    return ("τ² is estimated only for random effects" if key == "method_tau" else
+            "the choice concerns the intervals of random-effects estimates")
+
+
+@callback(
+    [Output({"type": "aopt", "key": key, "index": MATCH}, "options") for key in OUTCOME_KEYS],
+    [Output({"type": "aopt_note", "key": key, "index": MATCH}, "children") for key in OUTCOME_KEYS],
+    [Output({"type": "aopt_row", "key": key, "index": MATCH}, "className") for key in OUTCOME_KEYS],
+    [Input({"type": "aopt", "key": key, "index": MATCH}, "value") for key in OUTCOME_KEYS],
+    Input({"type": "analysis_measure", "index": MATCH}, "value"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+)
+def outcome_view(*args):
+    """What the data and the model of the outcome allow: the choices that do not apply are disabled (models the data do
+    not allow; random effects with a common-effect model; the heterogeneity estimator and the intervals when the model
+    or the assumption do not use them; back-calculation with Mantel-Haenszel / NCH), with a note why."""
+    *values, measure, net_data, names = args
+    from tools.analysis_data import all_names
+    names = all_names(net_data, names)
+    first = ctx.outputs_list[0]
+    k = (first[0] if isinstance(first, list) else first)["id"]["index"]
+    df = _net(net_data)
+    if df is None:
+        raise PreventUpdate
+    info = _info(net_data, df, names, k, measure)
+    chosen = dict(DEFAULTS, **{key: v for key, v in zip(OUTCOME_KEYS, values) if v})
+    o, _ = resolve(chosen, info)
+    m = o["model"]
+    notes = {key: None for key in OUTCOME_KEYS}
+    off = set()   # options not used at all (their choices disabled)
+
+    # the model: the models of its type of data; the binary models need odds ratios with the arm-level data
+    allowed = set(info["models"])
+    model_choices = MODELS_BY_TYPE[info["type"]]
+    model_options = [{"label": MODELS[mm], "value": mm, "disabled": mm not in allowed} for mm in model_choices]
+    if info["type"] != "binary":
+        pass   # (inverse variance, the only model offered: no note)
+    elif chosen["model"] != m:
+        notes["model"] = (f"{MODELS[chosen['model']]} is not available: it needs odds ratios with the events and "
+                          "participants of each arm. Inverse variance is used.")
+    elif m != "Inverse":
+        notes["model"] = f"{MODELS[m]}: {MODEL_FACTS[m]}."
+    elif allowed == {"Inverse"}:
+        notes["model"] = ("The other models need odds ratios with the events and participants of each arm ("
+                          + (f"this outcome uses {info['sm']})." if info["arms"] else "this outcome has effect "
+                             "estimates only)."))
+
+    # the assumption: random effects not available with a common-effect model
+    common_only = m in ("MH", "NCH")
+    effects_options = [{"label": lbl, "value": v, "disabled": common_only and v == "random"}
+                       for v, lbl in EFFECTS.items()]
+    if common_only:
+        notes["effects"] = f"Random effects are not available: {MODELS[m]} fits a common-effect model only."
+
+    # heterogeneity estimator and intervals: inverse variance with random effects only
+    for key in ("method_tau", "random_ci"):
+        if not o[key]:
+            off.add(key)
+            notes[key] = f"Not used: {_why_not(o, key)}."
+    tau_options = [{"label": lbl, "value": v, "disabled": "method_tau" in off} for v, lbl in TAU_METHODS.items()]
+    ci_options = [{"label": lbl, "value": v, "disabled": "random_ci" in off} for v, lbl in RANDOM_CI.items()]
+
+    # node-splitting: SIDDE only with Mantel-Haenszel / NCH; SIDDE runs in its own process (tools/sidde_jobs.py)
+    split_options = [{"label": lbl, "value": v, "disabled": common_only and v == "Back-calculation"}
+                     for v, lbl in SPLIT_METHODS.items()]
+    if common_only:
+        notes["split"] = f"{MODELS[m]} allows the split of direct and indirect evidence by SIDDE only."
+
+    classes = ["analysis-option is-not-used" if key in off else "analysis-option" for key in OUTCOME_KEYS]
+    return ([model_options, effects_options, tau_options, ci_options, split_options]
+            + [notes[key] for key in OUTCOME_KEYS] + classes)
+
+
+@callback(
+    Output({"type": "aopt", "key": "effects", "index": MATCH}, "value", allow_duplicate=True),
+    Output({"type": "aopt", "key": "split", "index": MATCH}, "value", allow_duplicate=True),
+    Input({"type": "aopt", "key": "model", "index": MATCH}, "value"),
+    State({"type": "analysis_measure", "index": MATCH}, "value"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def common_model_choices(model, measure, net_data, names):
+    from tools.analysis_data import all_names
+    names = all_names(net_data, names)
+    """Mantel-Haenszel / NCH: "Common effect" and SIDDE selected (the other choices are disabled then)."""
+    first = ctx.outputs_list[0]
+    k = (first[0] if isinstance(first, list) else first)["id"]["index"]
+    df = _net(net_data)
+    if df is None:
+        raise PreventUpdate
+    o, _ = resolve(dict(DEFAULTS, model=model or "Inverse"), _info(net_data, df, names, k, measure))
+    if o["model"] in ("MH", "NCH"):
+        return "common", "SIDDE"
+    raise PreventUpdate
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input({"type": "aopt", "key": ALL, "index": ALL}, "value"),
+    Input("analysis_opt_rank", "value"),
+    State({"type": "aopt", "key": ALL, "index": ALL}, "id"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def options_save(values, rank, ids, settings):
+    """The options of each outcome and the ranking (analysis_settings_STORAGE["frequentist"])."""
+    if not ids:
+        raise PreventUpdate
+    outcomes = {}
+    for i, v in zip(ids, values):
+        if v:
+            outcomes.setdefault(str(i["index"]), {})[i["key"]] = v
+    chosen = {"rank": rank if rank in RANK_METHODS else None, "outcomes": outcomes}   # (the ranking: once chosen)
+    if (settings or {}).get("frequentist") == chosen:
+        raise PreventUpdate
+    return dict(settings or {}, frequentist=chosen)
+
+
+@callback(
+    Output({"type": "aopt_limit_row", "index": MATCH}, "style"),
+    Input({"type": "aopt", "key": "split", "index": MATCH}, "value"),
+)
+def limit_shown(split):
+    """The time limit of SIDDE: with SIDDE only."""
+    return {} if split == "SIDDE" else {"display": "none"}
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input({"type": "aopt_limit", "index": ALL}, "value"),
+    State({"type": "aopt_limit", "index": ALL}, "id"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def limit_save(values, ids, settings):
+    """The time limit of SIDDE of each outcome (analysis_settings_STORAGE["sidde_limit"], minutes)."""
+    lim = {str(i["index"]): v for i, v in zip(ids or [], values or []) if v}
+    if ((settings or {}).get("sidde_limit") or {}) == lim:
+        raise PreventUpdate
+    return dict(settings or {}, sidde_limit=lim)
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input({"type": "aopt_mode", "index": ALL}, "value"),
+    State({"type": "aopt_mode", "index": ALL}, "id"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def mode_save(values, ids, settings):
+    """Default analysis or options specified, for each outcome (analysis_settings_STORAGE["mode"])."""
+    mode = {str(i["index"]): v for i, v in zip(ids or [], values or []) if v}
+    if ((settings or {}).get("mode") or {}) == mode:
+        raise PreventUpdate
+    return dict(settings or {}, mode=mode)
+
+
+@callback(
+    Output({"type": "aopt", "key": ALL, "index": ALL}, "value", allow_duplicate=True),
+    Input("analysis_opt_reset", "n_clicks"),
+    State({"type": "aopt", "key": ALL, "index": ALL}, "id"),
+    State("analysis_outcome_idx", "data"),
+    prevent_initial_call=True,
+)
+def options_reset(n, ids, idx):
+    """The options of the outcome shown back to the defaults (the other outcomes, the effect measure and the ranking
+    unchanged)."""
+    if not n:
+        raise PreventUpdate
+    k = int(idx or 0)
+    return [DEFAULTS[i["key"]] if int(i["index"]) == k else no_update for i in ids]
+
+
+@callback(
+    Output("analysis_opt_rank", "value", allow_duplicate=True),
+    Input("analysis_page_location", "pathname"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call="initial_duplicate",
+)
+def rank_load(_path, settings):
+    """The ranking chosen before (nothing preselected otherwise)."""
+    rank = ((settings or {}).get("frequentist") or {}).get("rank")
+    return rank if rank in RANK_METHODS else None
+
+
+@callback(
+    Output({"type": "aopt_freq", "index": ALL}, "style"),
+    Input("analysis_framework", "value"),
+    Input("analysis_outcome_panels", "children"),
+    State({"type": "aopt_freq", "index": ALL}, "id"),
+)
+def frequentist_steps_shown(framework, _panels, ids):
+    """The steps of the frequentist analysis (analysis options, model, random effects, inconsistency): hidden for
+    Bayesian (the ranking: analysis_reveal_view)."""
+    style = {} if framework != "bayesian" else {"display": "none"}
+    return [style] * len(ids or [])
+
+
+def _complete(reveal, k, skip, framework, modes=None):
+    """Outcome k specified: skipped, or its last step done (Bayesian: the effect measure; frequentist: also the default
+    analysis or the options specified chosen, modes: {outcome index: "default" / "custom"})."""
+    if k in skip:
+        return True
+    if framework != "bayesian" and (modes or {}).get(str(k)) not in MODES:
+        return False
+    need = 2 if framework == "bayesian" else DONE
+    return int(((reveal or {}).get("o") or {}).get(str(k), 0)) >= need
+
+
+@callback(
+    Output("analysis_reveal", "data", allow_duplicate=True),
+    Input("analysis_step_fw", "n_clicks"),
+    Input({"type": "astep", "index": ALL, "step": ALL}, "n_clicks"),
+    Input("analysis_outcome_idx", "data"),
+    Input("analysis_frequentist_step", "n_clicks"),
+    Input({"type": "aopt_mode", "index": ALL}, "value"),   # default analysis: the outcome done; specify: the next card
+    Input({"type": "aopt", "key": ALL, "index": ALL}, "value"),   # specify: a card done once its choices are made
+    Input({"type": "analysis_measure", "index": ALL}, "value"),   # the effect measure (required): then the next card
+    # the choices of the cards (a card without any choice to make: the next one appears at once)
+    Input({"type": "aopt", "key": ALL, "index": ALL}, "options"),
+    Input({"type": "analysis_measure", "index": ALL}, "options"),
+    State({"type": "aopt", "key": ALL, "index": ALL}, "id"),
+    State({"type": "analysis_measure", "index": ALL}, "id"),
+    State({"type": "aopt_mode", "index": ALL}, "id"),
+    State("analysis_reveal", "data"),
+    State("analysis_framework", "value"),
+    prevent_initial_call=True,
+)
+def analysis_reveal_update(_fw, _steps, idx, _rank, mode_values, opt_values, measure_values, opt_options,
+                           measure_options, opt_ids, measure_ids, mode_ids, reveal, framework):
+    """A click in a card reveals the next one: the framework, then the steps of the outcome one after the other
+    (Bayesian: the effect measure only), then the ranking (once every outcome is specified), then "Run the analysis"."""
+    if not isinstance(reveal, dict):
+        raise PreventUpdate
+    r = {"fw": reveal.get("fw", False), "rank": reveal.get("rank", False), "o": dict(reveal.get("o") or {})}
+    t = ctx.triggered_id
+    k = str(int(idx or 0))
+    # the choice of the analysis options (its click also reaches its card, astep: the choice decides)
+    mode_value = None
+    for trig in ctx.triggered or []:
+        if '"aopt_mode"' in trig["prop_id"] and trig.get("value"):
+            t, mode_value = json.loads(trig["prop_id"].rsplit(".", 1)[0]), trig["value"]
+            break
+    if t == "analysis_step_fw":
+        r["fw"] = True
+        r["o"][k] = max(int(r["o"].get(k, 0)), 1)
+    elif isinstance(t, dict) and t.get("type") == "astep":
+        if not any((v or 0) > 0 for v in (_steps or [])):
+            raise PreventUpdate
+        kk, step = str(t["index"]), int(t["step"])
+        # (every card is done by its choices, below: the effect measure, the analysis options, the options)
+    elif t == "analysis_outcome_idx":
+        if r["fw"]:
+            r["o"][k] = max(int(r["o"].get(k, 0)), 1)
+    elif t == "analysis_frequentist_step":
+        if not _rank:
+            raise PreventUpdate
+        r["rank"] = True
+    elif isinstance(t, dict) and t.get("type") == "aopt_mode":
+        if not mode_value:
+            raise PreventUpdate
+        r["fw"] = True
+        kk = str(t["index"])
+        r["o"][kk] = DONE if mode_value == "default" else 3   # (specify: the cards one after the other)
+
+    # cards without any choice (every choice but one disabled, e.g. a fixed effect measure, the random-effects
+    # options with a common effect): the next card appears at once
+    def enabled(options):
+        return sum(1 for o in (options or []) if not o.get("disabled"))
+    choices, values = {}, {}
+    for i, opts, v in zip(opt_ids or [], opt_options or [], opt_values or []):
+        choices[(int(i["index"]), i["key"])] = enabled(opts)
+        values[(int(i["index"]), i["key"])] = v if any(o.get("value") == v and not o.get("disabled")
+                                                       for o in (opts or [])) else None
+    for i, opts in zip(measure_ids or [], measure_options or []):
+        choices[(int(i["index"]), "measure")] = enabled(opts)
+
+    def no_choice(kk, step):
+        if step == 1:   # default analysis or specify: always a choice
+            return False
+        keys = {0: ["measure"], 2: ["model", "effects"], 3: ["method_tau", "random_ci"], 4: ["split"]}[step]
+        return all(choices.get((kk, key), 2) <= 1 for key in keys)
+
+    STEP_KEYS = {2: ["model", "effects"], 3: ["method_tau", "random_ci"], 4: ["split"]}
+
+    def chosen(kk, step):
+        """Specify your analysis: a card done once each of its options with a choice to make has a value."""
+        return all(choices.get((kk, key), 2) <= 1 or values.get((kk, key)) for key in STEP_KEYS[step])
+
+    modes = {str(i["index"]): v for i, v in zip(mode_ids or [], mode_values or [])}
+    measured = {str(i["index"]) for i, v in zip(measure_ids or [], measure_values or []) if v}
+    need = 2 if framework == "bayesian" else DONE
+    for kk, shown in list(r["o"].items()):
+        shown = int(shown)
+        if shown == 1 and kk in measured:   # the effect measure chosen: the next card
+            shown = 2
+        if framework != "bayesian" and modes.get(kk) == "custom" and shown >= 3:
+            shown = 3
+            while shown < DONE and chosen(int(kk), shown - 1):
+                shown += 1
+            r["o"][kk] = shown
+            continue
+        while 0 < shown < need and no_choice(int(kk), shown - 1):
+            shown = need if framework == "bayesian" else shown + 1
+        r["o"][kk] = shown
+    if r == reveal:
+        raise PreventUpdate
+    return r
+
+
+@callback(
+    Output({"type": "astep", "index": ALL, "step": ALL}, "style"),
+    Output("analysis_conn_fw", "style"),
+    Output("analysis_pager", "style"),
+    Output("analysis_conn_pager", "style"),
+    Output("analysis_outcome_panels", "style"),
+    Output("analysis_pager2", "style"),
+    Output("analysis_conn_pager2", "style"),
+    Output("analysis_frequentist_step", "style"),
+    Output("analysis_step_run", "style"),
+    Output("analysis_bayes_note", "style"),
+    Input("analysis_reveal", "data"),
+    Input("analysis_framework", "value"),
+    Input("analysis_outcome_idx", "data"),
+    Input({"type": "aopt_skip", "index": ALL}, "value"),
+    Input({"type": "aopt_mode", "index": ALL}, "value"),
+    Input("analysis_opt_rank", "value"),   # "Run the analysis" once the ranking is chosen
+    State({"type": "astep", "index": ALL, "step": ALL}, "id"),
+    State({"type": "aopt_skip", "index": ALL}, "id"),
+    State({"type": "aopt_mode", "index": ALL}, "id"),
+)
+def analysis_reveal_view(reveal, framework, idx, skip_values, mode_values, rank, step_ids, skip_ids, mode_ids):
+    """What is shown (analysis_reveal): the steps revealed, the outcome bars, the ranking and "Run the analysis"
+    once every outcome is specified (or skipped)."""
+    hide, show = {"display": "none"}, {}
+    line = {"display": "flex", "justifyContent": "center"}
+    r = reveal if isinstance(reveal, dict) else {}
+    fw = bool(r.get("fw"))
+    skip = {int(i["index"]) for i, v in zip(skip_ids or [], skip_values or []) if "skip" in (v or [])}
+    n = len(skip_ids or [])
+    k = int(idx or 0)
+    default = {int(i["index"]) for i, v in zip(mode_ids or [], mode_values or []) if v == "default"}
+    steps = [show if fw and int(i["step"]) < int((r.get("o") or {}).get(str(i["index"]), 0))
+             and not (int(i["step"]) >= 2 and int(i["index"]) in default) else hide
+             for i in (step_ids or [])]
+    modes = {str(i["index"]): v for i, v in zip(mode_ids or [], mode_values or []) if v}
+    all_done = fw and n > 0 and all(_complete(r, j, skip, framework, modes) for j in range(n))
+    current_done = fw and _complete(r, k, skip, framework, modes)
+    bayes = framework == "bayesian"
+    if bayes:   # (not available yet: the "coming soon" note of the framework card only)
+        return ([hide] * len(step_ids or []), hide, hide, hide, hide, hide, hide, hide, hide, {})
+    return (steps,
+            line if fw else hide,
+            show if fw else hide,   # (the top bar: the outcome shown, also with one outcome)
+            line if fw else hide,
+            show if fw else hide,
+            show if current_done else hide,
+            line if current_done else hide,
+            show if all_done and not bayes else hide,
+            show if all_done and (rank in RANK_METHODS or bayes) else hide,
+            {"display": "none"})
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Output({"type": "analysis_measure_note", "index": ALL}, "children"),
+    Input({"type": "analysis_measure", "index": ALL}, "value"),
+    State("analysis_settings_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    State({"type": "analysis_measure_note", "index": ALL}, "children"),
+    prevent_initial_call=True,
+)
+def measures_save(values, settings, net_data, notes):
+    """The measures chosen (analysis_settings_STORAGE["measures"]: {outcome index: measure}); a note when the data
+    will be converted to another measure (and judgements of CINeMA made before should be checked)."""
+    from tools.analysis_data import stored_measure, convertible, converted
+    if not values:
+        raise PreventUpdate
+    df = _net(net_data)
+    new_notes = list(notes)
+    if convertible(net_data) and df is not None:
+        for k, v in enumerate(values):
+            old = stored_measure(df, k)
+            msgs = []
+            if converted(net_data) and v and old and v != old:
+                msgs.append(f"The last analysis used {old}: the data will be converted to {v} when you run the "
+                            f"analysis. A CINeMA evaluation made with {old} should then be checked again.")
+            if v == "ROM":
+                from tools.analysis_data import nonpositive_means
+                bad, total = nonpositive_means(net_data, k)
+                if bad:
+                    msgs.append(f"The ratio of means needs positive means: {bad} of {total} arms have a mean of zero "
+                                "or less (e.g. changes from baseline), and their comparisons are left out of the "
+                                "analysis.")
+            new_notes[k] = " ".join(msgs) or None
+    measures = {str(k): v for k, v in enumerate(values) if v}
+    if (settings or {}).get("measures") == measures:
+        return no_update, new_notes
+    return dict(settings or {}, measures=measures), new_notes
+
+
+@callback(
+    Output("analysis_outcomes", "children"),
+    Input("analysis_page_location", "pathname"),
+    Input({"type": "analysis_measure", "index": ALL}, "value"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+)
+def outcomes_summary(_path, measures, net_data, names):
+    """Your outcomes: the type of each outcome and its data (per arm, or effect estimates with their measure)."""
+    from tools.analysis_data import convertible, all_names
+    names = all_names(net_data, names)
+    infos = _outcome_infos(net_data, names, measures)
+    if not infos:
+        return _note(html.Span("Import a dataset first (Setup): the choices offered depend on its outcomes.",
+                               className="analysis-missing"))
+
+    def described(i):
+        kind = ("binary" if i["binary"] else "continuous" if i["sm"] in ("MD", "SMD", "ROM") else
+                "time to event" if i["sm"] == "HR" else "")
+        if i["binary"] and i["arms"]:
+            data = "events and participants of each arm"
+        elif kind == "continuous" and convertible(net_data):
+            data = "means, standard deviations and participants of each arm"
+        else:
+            data = "effect estimates"
+        return f"{kind}, {data}" if kind else data
+
+    return _note(html.Span("Your outcomes", className="analysis-outcomes-title"),
+                 html.Ul([html.Li([html.B(i["name"]), ": ", described(i)]) for i in infos],
+                         className="analysis-outcomes-list"))
 
 
 _STEPS = ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-data", "para-FA-data"]
@@ -63,15 +1242,76 @@ _STEPS = ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-da
     [Output("modal_data_checks", "is_open", allow_duplicate=True)]
     + [Output(s, "data", allow_duplicate=True) for s in _STEPS]
     + [Output(s + "-modal", "children", allow_duplicate=True) for s in _STEPS]
-    + [Output("results_source_STORAGE", "data", allow_duplicate=True)],
+    + [Output("results_source_STORAGE", "data", allow_duplicate=True),
+       Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+       Output("net_data_STORAGE", "data", allow_duplicate=True),
+       Output("analysis_data_status", "children", allow_duplicate=True),
+       # (skipped outcomes: the outcomes analysed, renumbered; the CINeMA evaluation / reports and the outcomes of
+       # the league table of two outcomes moved with them)
+       Output("outcome_names_STORAGE", "data", allow_duplicate=True),
+       Output("number_outcomes_STORAGE", "data", allow_duplicate=True),
+       Output("cinema_eval_STORAGE", "data", allow_duplicate=True),
+       Output("cinema_net_data_STORAGE", "data", allow_duplicate=True),
+       Output("cinema_filename_STORAGE", "data", allow_duplicate=True),
+       Output("league_outcomes_RUN", "data", allow_duplicate=True)],
     Input("run_default_analysis", "n_clicks"),
     State("net_data_STORAGE", "data"),
+    State("analysis_framework", "value"),
+    State("analysis_settings_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    State("cinema_eval_STORAGE", "data"),
+    State("cinema_net_data_STORAGE", "data"),
+    State("cinema_filename_STORAGE", "data"),
+    State("league_outcomes_RUN", "data"),
     prevent_initial_call=True,
+    running=[(Output("run_default_analysis", "disabled"), True, False)],
 )
-def run_default_analysis(n, net_data):
+def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=None, cinema_reports=None,
+                         cinema_files=None, league_pair=None):
     """Opens the analysis window: its steps start when it opens (pages/setup.py). The imported dataset is
     kept, so the analysis can be run again from here without importing it again; the progress of a previous
     run is cleared first."""
-    if not n or not net_data:
+    if not n or not net_data or framework == "bayesian":   # (the Bayesian analysis: coming)
         raise PreventUpdate
-    return [True] + [None] * len(_STEPS) + [None] * len(_STEPS) + [{}]  # results of NMAstudio
+    # first step: the data of all the outcomes converted to the effect measures chosen (data per arm), then the
+    # outcomes not skipped only, numbered 1, 2, ... (tools/analysis_data.py)
+    from tools.analysis_data import chosen_measures, build_analysis_data, all_names, analysed, remap_outcomes
+    names_all = all_names(net_data, names)
+    df = _net(net_data)
+    n_all = len(names_all) or sum(1 for c in df.columns if str(c).startswith("effect_size"))
+    measures = chosen_measures(settings, net_data, df, n_all)
+    keep = [k for k in range(n_all) if k not in set((settings or {}).get("skip") or [])]
+    keep_out = [no_update] * 6
+    try:
+        new_net = build_analysis_data(net_data, measures, keep)
+    except Exception as e:   # (R: the data could not be converted)
+        msg = html.Span(f"The data could not be converted to the effect measures chosen: {e}",
+                        className="analysis-missing")
+        return [no_update] * (1 + 2 * len(_STEPS) + 2) + [no_update, msg] + keep_out
+    new_net["all_names"] = names_all
+    prev = analysed(net_data, n_all)
+    if prev != keep:
+        cinema_eval, cinema_reports, cinema_files = remap_outcomes(cinema_eval, cinema_reports, cinema_files,
+                                                                   prev, keep)
+        pair = (league_pair or [None])[0] if isinstance(league_pair, list) else None
+        if isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, int) for x in pair):
+            olds = [prev[x] if x < len(prev) else None for x in pair]
+            league_pair = [[keep.index(o) for o in olds]] if all(o in keep for o in olds) else []
+        cinema_out = [cinema_eval, cinema_reports, cinema_files, league_pair]
+    else:
+        cinema_out = [no_update] * 4
+    # the options of this run, kept for the Results page (tools/analysis_options.used_settings), numbered as the
+    # outcomes analysed
+    settings = dict(settings or {})
+    freq = dict(settings.get("frequentist") or {})
+    own = freq.get("outcomes") or {}
+    freq["outcomes"] = {str(j): own[str(k)] for j, k in enumerate(keep) if str(k) in own}
+    # the outcomes specified stay so for the data as converted now ("Setup new analysis": the options shown at once)
+    if settings.get("seen_outcomes"):
+        settings["seen_outcomes"] = dict(settings["seen_outcomes"], data=_data_fingerprint(new_net))
+    limits = settings.get("sidde_limit") or {}
+    settings["used"] = {"framework": "frequentist", "frequentist": freq,
+                        "measures": {str(j): measures[k] for j, k in enumerate(keep)},
+                        "sidde_limit": {str(j): limits[str(k)] for j, k in enumerate(keep) if str(k) in limits}}
+    return ([True] + [None] * len(_STEPS) + [None] * len(_STEPS)   # results of NMAstudio
+            + [{}, settings, new_net, None, [names_all[k] for k in keep], len(keep)] + cinema_out)

@@ -1629,7 +1629,7 @@
 .nma-results #data_tab::after { content: "the studies as analysed (converted) and as imported"; }
 .nma-results #forest_tab::after { content: "every intervention against the one chosen in the network graph"; }
 .nma-results #league_tab::after { content: "every pair of interventions"; }
-.nma-results #consis_tab::after { content: "global test and node-splitting (direct vs indirect estimates)"; }
+.nma-results #consis_tab::after { content: "global test and split of direct and indirect evidence"; }
 .nma-results #ranking_tab::after { content: "P-scores of the interventions"; }
 .nma-results #tab2::after { content: "pairwise meta-analysis of the comparison chosen in the network graph"; }
 .nma-results #league_tab_both::after { content: "one outcome on each side of the diagonal"; }

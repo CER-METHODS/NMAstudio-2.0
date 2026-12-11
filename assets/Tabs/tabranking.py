@@ -63,7 +63,7 @@ scatter_content = html.Div(
     children=[
         html.Div(
             [html.Span("i", className="ui-note-icon"),
-             html.Span("The P-scores scatter plot compares two outcomes. Your analysis has only one outcome.")],
+             html.Span("The scatter plot compares the rankings of two outcomes. Your analysis has only one outcome.")],
             className="two-outcome-note",
         ),
         dbc.Col(

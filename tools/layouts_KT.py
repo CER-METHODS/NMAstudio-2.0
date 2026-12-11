@@ -833,7 +833,7 @@ def skt_layout():
                                                         html.Div([
                                                             html.Div([html.Span('Smallest worthwhile difference', className='kt-option-head'),
                                                                       kt_info_button("swd", "options")], className='kt-option-label'),
-                                                            dcc.Input(id="range_lower", type="text", name='risk', value=0.2, persistence=True, persistence_type="local",
+                                                            dcc.Input(id="range_lower", type="text", name='risk', value=None,  # (per outcome: set when the table is built)
                                                                       placeholder="e.g. 0.2", className='kt-scale-input'),
                                                         ], className='kt-option'),
                                                         html.Div([

@@ -142,7 +142,7 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
                             ),
                             dcc.Download(id="download_consistency_all"),
                             dbc.Tooltip(
-                                "All net-split results with indirect comparisons",
+                                "All comparisons, also those with indirect evidence only",
                                 style={
                                     "color": "black",
                                     "font-size": "medium",
@@ -157,7 +157,7 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
                     html.Div(
                         [
                             html.P(
-                                "Side-splitting model",
+                                "Split of direct and indirect evidence",
                                 style={
                                     "font-size": "medium",
                                     "margin-top": "0.8%",
@@ -177,6 +177,9 @@ def tab_consistency(consistency_data=CONSISTENCY_DATA):
                             ),
                         ]
                     ),
+                    # split of direct and indirect evidence by SIDDE still running for the outcome (pages/results.py netsplit_sidde_note):
+                    # a message instead of the empty table
+                    html.Div(id="netsplit_sidde_note"),
                     html.Div(
                         dash_table.DataTable(
                             id="netsplit_table-container",

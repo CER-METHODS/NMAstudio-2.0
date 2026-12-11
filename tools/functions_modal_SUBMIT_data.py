@@ -600,6 +600,21 @@ def __data_modal(
     #     return modal_data_is_open, modal_data_checks_is_open and (modal_data_is_open), net_data_STORAGE, filename_exists, '', False, treat_list
 
 
+def convert_prepared(data_user, data_format, number_outcomes):
+    """The data of the analysis (one row per comparison) from the prepared data (columns named, effect measure of
+    each outcome in effect_size<k>): R (meta::pairwise) for data per arm."""
+    data = adjust_data(data_user, data_format, number_outcomes)
+    # meta::pairwise adds the arm number to extra columns (study_name -> study_name1 / study_name2):
+    # the study-level value of the first arm is kept under the original name
+    for base in (["study_name"] + [f"rob_o{k + 1}" for k in range(number_outcomes)]
+                 + [f"indir_o{k + 1}" for k in range(number_outcomes)]):
+        if base not in data.columns and f"{base}1" in data.columns:
+            data = data.rename(columns={f"{base}1": base})
+            if f"{base}2" in data.columns:
+                data = data.drop(columns=[f"{base}2"])
+    return data
+
+
 def __data_trans(
     #  trans_to_results,
     upload,
@@ -900,16 +915,16 @@ def __data_trans(
             ]
 
         try:
-            data = adjust_data(data_user, search_value_format, number_outcomes)
-            # meta::pairwise adds the arm number to extra columns (study_name -> study_name1 / study_name2):
-            # the study-level value of the first arm is kept under the original name
-            for base in (["study_name"] + [f"rob_o{k + 1}" for k in range(number_outcomes)]
-                         + [f"indir_o{k + 1}" for k in range(number_outcomes)]):
-                if base not in data.columns and f"{base}1" in data.columns:
-                    data = data.rename(columns={f"{base}1": base})
-                    if f"{base}2" in data.columns:
-                        data = data.drop(columns=[f"{base}2"])
-            net_data_STORAGE = {"data": data.to_json(orient="split")}
+            if search_value_format in ("long", "contrast"):
+                # data per arm: kept as prepared (columns named), converted to comparisons with the effect measures
+                # chosen when the analysis is run (Set up analysis) or the results are imported (Import existing
+                # results): tools/analysis_data.py
+                net_data_STORAGE = {"prepared": data_user.to_json(orient="split"), "format": search_value_format,
+                                    "n_outcomes": int(number_outcomes)}
+            else:
+                # effect estimates: their measure is set here, no conversion needed later
+                data = convert_prepared(data_user, search_value_format, number_outcomes)
+                net_data_STORAGE = {"data": data.to_json(orient="split"), "format": search_value_format}
             # data.to_csv('db/update_dat.csv', encoding='utf-8')
 
         # except:

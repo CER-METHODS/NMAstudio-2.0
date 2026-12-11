@@ -25,7 +25,7 @@ EFFECT_COLS = ["outcome", "treat1", "treat2", "nma", "nma_lci", "nma_uci"]
 OPTIONAL_EFFECT_COLS = ["direct", "direct_lci", "direct_uci", "indirect", "indirect_lci", "indirect_uci",
                         "p_consistency", "pi_lci", "pi_uci"]
 RANKING_COLS = ["outcome", "intervention", "score"]
-RATIO = ("RR", "OR", "HR")
+from tools.effect_measures import RATIO_MEASURES as RATIO   # (OR, RR, HR, ROM)
 
 # the variables asked for each file: (variable, label, required, other usual column names)
 EFFECT_VARS = [
@@ -40,7 +40,7 @@ EFFECT_VARS = [
     ("indirect", "Indirect estimate", False, ["indir", "indirect_est", "te_indirect"]),
     ("indirect_lci", "Indirect lower CI", False, ["indirect_lower", "indirect_lb", "indir_lci", "indirect_low"]),
     ("indirect_uci", "Indirect upper CI", False, ["indirect_upper", "indirect_ub", "indir_uci", "indirect_up"]),
-    ("p_consistency", "Side-splitting p-value", False, ["p", "pval", "p_value", "p_value_", "p_val", "p_netsplit", "p_inconsistency",
+    ("p_consistency", "Direct vs indirect p-value", False, ["p", "pval", "p_value", "p_value_", "p_val", "p_netsplit", "p_inconsistency",
                                                           "p_split", "p_nodesplit"]),
     ("pi_lci", "Prediction interval lower", False, ["pi_lower", "pred_lower", "lower_pi", "pi_lb"]),
     ("pi_uci", "Prediction interval upper", False, ["pi_upper", "pred_upper", "upper_pi", "pi_ub"]),

@@ -3386,3 +3386,20 @@ img.kt-print-netimg { display: none; }
         display: none !important;
     }
 }
+
+/* the example in an empty field (smallest worthwhile difference, scale): light, so the field does not look filled */
+.nma-kt .kt-scale-input::placeholder {
+    color: #b3bec8;
+    font-weight: 400;
+    font-style: italic;
+    opacity: 1;
+}
+
+/* the example in the empty PICOS box: light, so the box does not look filled */
+.nma-kt #picos_textarea::placeholder,
+.nma-kt #picos_textarea_advanced::placeholder {
+    color: #b3bec8;
+    font-weight: 400;
+    font-style: italic;
+    opacity: 1;
+}

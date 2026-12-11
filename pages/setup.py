@@ -130,7 +130,7 @@ layout = html.Div(
     className="nma-modern setup-page",
     children=[
         dcc.Location(id="setup_page_location", refresh=True),
-        # "Import new data" (Results -> /setup?edit=1): the choices of the last import, used as the starting
+        # "Import additional data" (Results -> /setup?edit=1): the choices of the last import, used as the starting
         # values of the steps (restore_import below)
         dcc.Store(id="import_edit_RUN", storage_type="memory"),
         # STORAGE moved to app.py global layout for proper localStorage persistence
@@ -215,7 +215,7 @@ layout = html.Div(
         ),
         # Message shown when uploader is hidden (project loaded): at the top, under the title card
         html.Div(
-            __note("Import new data: the dataset and the choices of your last import are filled in below. Add "
+            __note("Import additional data: the dataset and the choices of your last import are filled in below. Add "
                    "outcomes, optional variables or effect modifiers, change any step, or upload an updated file "
                    "(the choices are kept where its columns are the same), then click \u201cSubmit and setup "
                    "analysis\u201d."),
@@ -231,9 +231,10 @@ layout = html.Div(
             style={"display": "none"},
         ),
         html.Div(
-            __note("To upload a new dataset, first reset the project with the Reset data button above. To run a new "
-                   "analysis of the dataset already imported, use ", html.A("Setup new analysis", href="/setup-analysis"),
-                   "."),
+            __note("To upload a new dataset, first reset the project with the Reset data button above. To add outcomes, "
+                   "variables or effect modifiers to the dataset already imported, or upload an updated file, use ",
+                   html.A("Import additional data", href="/setup?edit=1"), ". To run a new analysis of the dataset "
+                   "already imported, use ", html.A("Setup new analysis", href="/setup-analysis?new=1"), "."),
             id="uploader-hidden-message",
             className="setup-hidden-message",
             style={"display": "none"},
@@ -366,25 +367,8 @@ layout = html.Div(
                     style={"display": "none", "justifyContent": "center"},
                     id="dropdowns-DIV2",
                 ),
-                __connector("arrow_step_2"),
-                # 4. study-level variables
-                html.Div(
-                    [
-                        __card(
-                            "Select overall variables",
-                            [html.Div(id="select-box-1"), html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
-                        ),
-                        __note(
-                            *__overall_variables_note(None),
-                            text_id="overall-variables-note",
-                        ),
-                    ],
-                    className="setup-step",
-                    style={"display": "none", "justifyContent": "center"},
-                    id="select-overall",
-                ),
                 __connector("arrow_step_3"),
-                # 5. number of outcomes
+                # 4. number of outcomes
                 html.Div(
                     [
                         __card(
@@ -416,18 +400,36 @@ layout = html.Div(
                     className="setup-step",
                 ),
                 __connector("arrow_step_primary"),
-                # 6. outcome types and names
+                # 5. outcome types and names
                 html.Div(
                     [
                         __card(
                             "Outcome types and names",
                             [html.Div(id="outcomes_type", className="setup-outcome-list")],
                         ),
-                        __note("Select binary or continuous and enter the name of each outcome."),
+                        __note("Select the type of each outcome (binary or continuous; also time-to-event for "
+                               "inverse-variance data) and enter its name."),
                     ],
                     className="setup-step",
                     style={"display": "none", "justifyContent": "center"},
                     id="select-out-type",
+                ),
+                __connector("arrow_step_2"),
+                # 6. study-level variables (after the outcomes)
+                html.Div(
+                    [
+                        __card(
+                            "Select overall variables",
+                            [html.Div(id="select-box-1"), html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
+                        ),
+                        __note(
+                            *__overall_variables_note(None),
+                            text_id="overall-variables-note",
+                        ),
+                    ],
+                    className="setup-step",
+                    style={"display": "none", "justifyContent": "center"},
+                    id="select-overall",
                 ),
                 __connector("arrow_step_4"),
                 # 7. outcomes for the league table
@@ -671,7 +673,7 @@ def load_psr(_nclicks, storagium):
     return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], "/results"]
 
 
-# "Import new data" (Results): /setup?edit=1 reopens the import with the dataset already imported (no new
+# "Import additional data" (Results): /setup?edit=1 reopens the import with the dataset already imported (no new
 # upload needed) and the choices of the last import as starting values of every step (import_edit_RUN)
 @callback(
     Output("datatable-upload2", "contents", allow_duplicate=True),
@@ -711,7 +713,7 @@ def restore_import(search, raw_data, settings, net_data, n_out, names, modifiers
             net_df = pd.read_json(io.StringIO(get_net_data_json(net_data)), orient="split")
             settings = infer_import_settings(df, net_df, n_out, names, modifiers)
         except Exception as e:  # keep the dataset; the steps then start empty
-            print(f"[import new data] choices could not be reconstructed: {e}")
+            print(f"[import additional data] choices could not be reconstructed: {e}")
     stem = str(settings.get("filename") or "dataset").rsplit(".", 1)[0]
     n = settings.get("n")
     return (contents, f"{stem}.csv", settings or None, settings.get("format") or dash.no_update,
@@ -793,17 +795,28 @@ def update_outcomes_type(number_outcomes, click, preset=None, data_format=None):
     [
         Input("number-outcomes", "value"),
         Input({"type": "outcometype", "index": ALL}, "value"),
+        Input({"type": "dataselectors_1", "index": ALL}, "value"),   # (after the overall variables)
     ],
     [
         State({"type": "nameoutcomes", "index": ALL}, "value"),
         State({"type": "outcomeprimary", "index": ALL}, "value"),
         State({"type": "noprimary", "index": ALL}, "value"),
         State("import_edit_RUN", "data"),
+        State("radio-format", "value"),
     ],
 )
-def update_primary_outcomes(number_outcomes, outcometype, names, primary, skip, preset=None):
+def update_primary_outcomes(number_outcomes, outcometype, dataselectors, names, primary, skip, preset=None,
+                            data_format=None):
+    hidden = {"display": "none", "justifyContent": "center"}
+    overall = _overall_ok(data_format, dataselectors)
+    trig = dash.callback_context.triggered_id
+    if isinstance(trig, dict) and trig.get("type") == "dataselectors_1":
+        # the overall variables changed: the step shown or hidden, its choices kept
+        n = int(number_outcomes) if number_outcomes else 0
+        show = overall and n > 2 and bool(outcometype) and all(outcometype)
+        return dash.no_update, _shown(show), _shown(show)
     n = int(number_outcomes) if number_outcomes else 0
-    # "Import new data": the two outcomes chosen in the last import, until the user chooses
+    # "Import additional data": the two outcomes chosen in the last import, until the user chooses
     if preset and not any(primary or []) and preset.get("league"):
         primary = preset.get("league")
     if n in (1, 2):
@@ -812,9 +825,10 @@ def update_primary_outcomes(number_outcomes, outcometype, names, primary, skip, 
         # carry that choice, so the following steps and the analysis work as before.
         primary, skip = ([[0, 1]], [[]]) if n == 2 else ([[]], [["no"]])
         children, _, _ = __primaryout_selection(n, outcometype, names, primary, skip)
-        hidden = {"display": "none", "justifyContent": "center"}
         return children, hidden, hidden
-    return __primaryout_selection(number_outcomes, outcometype, names, primary, skip)
+    children, conn, step = __primaryout_selection(number_outcomes, outcometype, names, primary, skip)
+    # (shown after the overall variables, step 6)
+    return (children, conn, step) if overall else (children, hidden, hidden)
 
 
 def _name_typed_or_stop(n_names):
@@ -949,9 +963,14 @@ def guess_variables_from_names(names, values, outcometype, data_format, contents
         Input({"type": "outcometype", "index": ALL}, "value"),
         Input({"type": "outcomeprimary", "index": ALL}, "value"),
         Input({"type": "noprimary", "index": ALL}, "value"),
+        Input({"type": "dataselectors_1", "index": ALL}, "value"),
     ],
+    State("radio-format", "value"),
 )
-def show_variable_selection(outcometype, primary, skip):
+def show_variable_selection(outcometype, primary, skip, dataselectors=None, data_format=None):
+    if not _overall_ok(data_format, dataselectors):   # (after the overall variables, step 6)
+        hide = {"display": "none", "justifyContent": "center"}
+        return hide, hide
     types_ok = bool(outcometype) and all(outcometype)
     primary_ok = bool(primary) and primary[0] is not None and len(primary[0]) == 2
     skip_ok = bool(skip) and bool(skip[0]) and "no" in skip[0]
@@ -976,6 +995,20 @@ def _outcome_variable_groups(variables, outcometype, data_format):
         groups.append(list((variables or [])[k:k + n]))
         k += n
     return groups
+
+
+def _with_optional(groups, rob, indir):
+    """The columns of each outcome with its risk of bias and indirectness columns (optional), by outcome index."""
+    out = []
+    for i, g in enumerate(groups):
+        extra = [(rob or {}).get(str(i)), (indir or {}).get(str(i))]
+        out.append(list(g) + [c for c in extra if c not in (None, "")])
+    return out
+
+
+def _optional_by_outcome(values, ids):
+    """{outcome index: column} of the risk of bias / indirectness drop-downs."""
+    return {str(i["index"]): v for i, v in zip(ids or [], values or [])}
 
 
 def _overall_clash(columns, overall):
@@ -1003,15 +1036,22 @@ def _duplicates(columns):
     Output({"type": "outcomedup", "index": ALL}, "children"),
     Input({"type": "variableselectors", "index": ALL}, "value"),
     Input({"type": "dataselectors_1", "index": ALL}, "value"),
+    Input({"type": "robselectors", "index": ALL}, "value"),
+    Input({"type": "indirselectors", "index": ALL}, "value"),
     State({"type": "outcometype", "index": ALL}, "value"),
     State("radio-format", "value"),
     State("number-outcomes", "value"),
+    State({"type": "robselectors", "index": ALL}, "id"),
+    State({"type": "indirselectors", "index": ALL}, "id"),
 )
-def outcome_duplicate_message(variables, overall, outcometype, data_format, number_outcomes):
+def outcome_duplicate_message(variables, overall, rob, indir, outcometype, data_format, number_outcomes,
+                              rob_ids=None, indir_ids=None):
     """The same column for two variables of one outcome (e.g. events and participants), or a column already
     chosen in the overall variables (e.g. the study ID): a message; the outcome cannot be completed until it is
-    fixed. The same column for different outcomes is fine."""
-    groups = _outcome_variable_groups(variables, outcometype, data_format)
+    fixed. The same column for different outcomes is fine. (With the risk of bias and indirectness columns of the
+    outcome.)"""
+    groups = _with_optional(_outcome_variable_groups(variables, outcometype, data_format),
+                            _optional_by_outcome(rob, rob_ids), _optional_by_outcome(indir, indir_ids))
     out = []
     for i in range(len(dash.callback_context.outputs_list)):
         dup = _duplicates(groups[i]) if i < len(groups) else []
@@ -1034,15 +1074,23 @@ def outcome_duplicate_message(variables, overall, outcometype, data_format, numb
     Input({"type": "directionselectors", "index": ALL}, "value"),
     Input({"type": "variableselectors", "index": ALL}, "value"),
     Input({"type": "dataselectors_1", "index": ALL}, "value"),
+    Input({"type": "robselectors", "index": ALL}, "value"),
+    Input({"type": "indirselectors", "index": ALL}, "value"),
     State({"type": "outcometype", "index": ALL}, "value"),
     State("radio-format", "value"),
+    State({"type": "robselectors", "index": ALL}, "id"),
+    State({"type": "indirselectors", "index": ALL}, "id"),
 )
 def next_outcome(
-    number_outcomes, effect, direction, variables, overall, outcometype, data_format
+    number_outcomes, effect, direction, variables, overall, rob, indir, outcometype, data_format, rob_ids=None,
+    indir_ids=None
 ):
-    # a column twice in one outcome, or already an overall variable: the outcome is not complete
+    # a column twice in one outcome (with its risk of bias and indirectness), or already an overall variable: the
+    # outcome is not complete
     groups_dup = [_duplicates(g) + _overall_clash(g, overall)
-                  for g in _outcome_variable_groups(variables, outcometype, data_format)]
+                  for g in _with_optional(_outcome_variable_groups(variables, outcometype, data_format),
+                                          _optional_by_outcome(rob, rob_ids),
+                                          _optional_by_outcome(indir, indir_ids))]
     # one value per "Next" button on the page: right after the number of outcomes changes, the page
     # still has the buttons of the previous number
     n_out = len(dash.callback_context.outputs_list)
@@ -1154,17 +1202,59 @@ def next_outcome_display(number_outcomes, click, click_previous, style):
 
 
 @callback(
-    [
-        Output("select-box-1", "children"),
-        Output("arrow_step_2", "style"),
-        Output("select-overall", "style"),
-    ],
+    Output("select-box-1", "children"),
     [Input("radio-format", "value")],
     [State("datatable-upload2", "contents"), State("datatable-upload2", "filename"),
      State("import_edit_RUN", "data")],
 )
 def update_selectbox1_options(search_value_format, contents, filename, preset=None):
-    return __selectbox1_options(search_value_format, contents, filename, preset=preset)
+    return __selectbox1_options(search_value_format, contents, filename, preset=preset)[0]
+
+
+def _shown(ok):
+    return {"display": "grid" if ok else "none", "justifyContent": "center"}
+
+
+def _overall_ok(data_format, dataselectors):
+    """The required overall variables (study ID, interventions) chosen."""
+    if data_format == "long":
+        idx = {1, 3, 4}  # study name, intervention class, year (optional) for long format
+    else:
+        idx = {1, 4, 5, 6}  # study name, intervention 1/2 class, year (optional) for contrast/iv format
+    required = [val for i, val in enumerate(dataselectors or []) if i not in idx]
+    return bool(required) and all(required)
+
+
+# Step 6: the overall variables, once the type of every outcome is chosen (steps 4-5: number and types of the
+# outcomes, right after the format)
+@callback(
+    Output("arrow_step_2", "style"),
+    Output("select-overall", "style"),
+    Input("radio-format", "value"),
+    Input({"type": "outcometype", "index": ALL}, "value"),
+)
+def show_overall_variables(data_format, outcometype):
+    ok = data_format is not None and bool(outcometype) and all(outcometype)
+    return _shown(ok), _shown(ok)
+
+
+# time-to-event: an outcome type for inverse-variance data only (the format can change after the outcomes are
+# entered)
+@callback(
+    Output({"type": "outcometype", "index": ALL}, "options"),
+    Output({"type": "outcometype", "index": ALL}, "value", allow_duplicate=True),
+    Input("radio-format", "value"),
+    State({"type": "outcometype", "index": ALL}, "value"),
+    prevent_initial_call=True,
+)
+def outcome_type_choices(data_format, values):
+    from tools.functions_project_setup import options_outcomes
+    n = len(values or [])
+    if not n:
+        raise PreventUpdate
+    options = options_outcomes + ([dict(label="time-to-event", value="time-to-event")] if data_format == "iv" else [])
+    return ([options] * n,
+            [None if v == "time-to-event" and data_format != "iv" else dash.no_update for v in values])
 
 
 @callback(
@@ -1175,31 +1265,13 @@ def update_overall_variables_note(data_format):
     return __overall_variables_note(data_format)
 
 
+# Step 4: the number of outcomes, once the format is chosen
 @callback(
     [Output("number-outcomes-input", "style"), Output("arrow_step_3", "style")],
     Input("radio-format", "value"),
-    Input({"type": "dataselectors_1", "index": ALL}, "value"),
 )
-def modal_ENABLE_UPLOAD_button(format, dataselectors):
-    # Exclude rob and year indices (they are optional)
-    if format == "long":
-        idx = {1, 3, 4}  # study name, intervention class, year (optional) for long format
-    else:
-        idx = {1, 4, 5, 6}  # study name, intervention 1/2 class, year (optional) for contrast/iv format
-
-    show_style = {"display": "grid", "justifyContent": "center"}
-    hide_style = {"display": "none", "justifyContent": "center"}
-
-    # Filter out optional fields (rob and year)
-    filtered_values = [val for i, val in enumerate(dataselectors) if i not in idx]
-
-    if len(filtered_values):
-        if all(filtered_values):
-            return show_style, show_style
-        else:
-            return hide_style, hide_style
-    else:
-        return hide_style, hide_style
+def modal_ENABLE_UPLOAD_button(format):
+    return _shown(format is not None), _shown(format is not None)
 
 
 @callback(Output("num_outcomes_button", "disabled"), Input("number-outcomes", "value"))
@@ -1271,7 +1343,7 @@ def update_effect_modifier_options(
     search_value_format, overall_columns, outcome_columns, rob_columns, contents, filename, current, current_skip,
     preset=None, indir_columns=None,
 ):
-    # "Import new data": the effect modifiers (or Skip) of the last import, until the user chooses
+    # "Import additional data": the effect modifiers (or Skip) of the last import, until the user chooses
     if preset and not current and not current_skip:
         current = preset.get("modifiers") or []
         current_skip = ["no"] if preset.get("skip") else []
@@ -1292,16 +1364,22 @@ def update_effect_modifier_options(
     Input({"type": "effectselectors", "index": ALL}, "value"),
     Input({"type": "directionselectors", "index": ALL}, "value"),
     Input({"type": "dataselectors_1", "index": ALL}, "value"),
+    Input({"type": "robselectors", "index": ALL}, "value"),
+    Input({"type": "indirselectors", "index": ALL}, "value"),
     State({"type": "outcometype", "index": ALL}, "value"),
     State("radio-format", "value"),
+    State({"type": "robselectors", "index": ALL}, "id"),
+    State({"type": "indirselectors", "index": ALL}, "id"),
 )
-def show_effect_modifier_section(variableselectors, effectselectors, directionselectors, overall, outcometype,
-                                 data_format):
+def show_effect_modifier_section(variableselectors, effectselectors, directionselectors, overall, rob, indir,
+                                 outcometype, data_format, rob_ids=None, indir_ids=None):
     def complete(values):
         return len(values) > 0 and all(v not in (None, "") for v in values)
 
     groups = _outcome_variable_groups(variableselectors, outcometype, data_format)
-    no_dup = not any(_duplicates(g) or _overall_clash(g, overall) for g in groups)
+    no_dup = not any(_duplicates(g) or _overall_clash(g, overall)
+                     for g in _with_optional(groups, _optional_by_outcome(rob, rob_ids),
+                                             _optional_by_outcome(indir, indir_ids)))
     # inverse variance: the numbers of participants (3rd and 4th columns) are optional
     required = [v for g in groups for v in (g[:2] if data_format == "iv" else g)] if groups else variableselectors
     if complete(required) and complete(effectselectors) and complete(directionselectors) and no_dup:
@@ -1321,9 +1399,12 @@ def show_effect_modifier_section(variableselectors, effectselectors, directionse
     Output("arrow_step4", "style"),
     Input("effect_modifier_checkbox", "value"),
     Input("no_effect_modifier", "value"),
+    Input("effect_modifier_select", "style"),
 )
-def enable_run_analysis_button(effect_mod, no_effect_mod):
-    if effect_mod or no_effect_mod:
+def enable_run_analysis_button(effect_mod, no_effect_mod, modifiers_style=None):
+    # (only with the effect modifier step shown: every step before it complete, e.g. no column chosen twice)
+    shown = (modifiers_style or {}).get("display") != "none"
+    if (effect_mod or no_effect_mod) and shown:
         return (
             False,
             False,
@@ -1484,7 +1565,7 @@ def __treatment_names_display(treatment_options):
         # Output("cinema_net_data_STORAGE", "data", allow_duplicate=True),
         Output("cinema_net_data_STORAGE2", "data", allow_duplicate=True),
         Output("treatment_fullnames_SKT", "data", allow_duplicate=True),
-        Output("import_settings_STORAGE", "data", allow_duplicate=True),  # for "Import new data" (Results)
+        Output("import_settings_STORAGE", "data", allow_duplicate=True),  # for "Import additional data" (Results)
     ],
     [
         Input("upload_modal_data2", "n_clicks"),
@@ -1662,7 +1743,7 @@ def data_trans(
             # [],  # cinema_net_data_STORAGE
             [],  # cinema_net_data_STORAGE2
             SKT_EMPTY_STORAGE["treatment_fullnames_SKT"],  # treatment_fullnames_SKT
-            {  # the choices of this import ("Import new data" reopens Setup with them)
+            {  # the choices of this import ("Import additional data" reopens Setup with them)
                 "filename": filename,
                 "format": search_value_format,
                 "overall": list(overall_variables or []),
@@ -1755,18 +1836,19 @@ def __step_done(alert_open):
         State("number_outcomes_STORAGE", "data"),
         State("net_data_STORAGE", "data"),
         State("forest_data_STORAGE", "data"),
+        State("analysis_settings_STORAGE", "data"),   # the options of Set up analysis
     ],
     prevent_initial_call=True,
 )
 def modal_submit_checks_NMA_new(
-    modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE
+    modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE, analysis_settings=None
 ):
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
         return [dash.no_update] * 6
 
     result = __modal_submit_checks_NMA_new(
-        modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE
+        modal_data_checks_is_open, num_outcome, net_data_STORAGE, forest_data_STORAGE, analysis_settings
     )
     # result is (alert_open, error_msg, children, data_marker, forest_data)
     # Output: alert, error_msg, marker to Store, children to modal, forest_data, done signal
@@ -1832,6 +1914,7 @@ def modal_submit_checks_PAIRWISE(
         Output("net_split_data_STORAGE", "data"),
         Output("net_split_ALL_data_STORAGE", "data"),
         Output("league_done_RUN", "data"),
+        Output("sidde_jobs_STORAGE", "data", allow_duplicate=True),   # SIDDE in its own process (tools/sidde_jobs.py)
     ],
     Input("pairwise_done_RUN", "data"),
     [
@@ -1845,6 +1928,8 @@ def modal_submit_checks_PAIRWISE(
         State("net_split_ALL_data_STORAGE", "data"),
         State("league_outcomes_RUN", "data"),  # box 7 of Setup, saved by data_trans
         State("outcome_names_STORAGE", "data"),
+        State("analysis_settings_STORAGE", "data"),   # the options of Set up analysis
+        State("sidde_jobs_STORAGE", "data"),          # (the SIDDE jobs of the analysis before: stopped)
     ],
     prevent_initial_call=True,
 )
@@ -1860,12 +1945,14 @@ def modal_submit_checks_LT(
     netsplit_all,
     outcome_index,
     outcome_names,
+    analysis_settings=None,
+    sidde_store=None,
 ):
     # Use stored number of outcomes (fallback to 1)
     num_outcome = num_outcome_storage if num_outcome_storage else 1
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
-        return [dash.no_update] * 10
+        return [dash.no_update] * 11
 
     result = __modal_submit_checks_LT_new(
         pw_data_ts,
@@ -1880,6 +1967,8 @@ def modal_submit_checks_LT(
         # box 7 of Setup; none saved (e.g. a loaded project): the first two outcomes
         outcome_index if isinstance(outcome_index, list) else [],
         outcome_names,
+        analysis_settings,
+        sidde_store,
     )
     # result is (alert, error, children, data_marker, league, ranking, consistency, netsplit, netsplit_all)
     # Output: alert, error, marker to Store, children to modal, league, ranking, consistency, netsplit, netsplit_all
@@ -1894,6 +1983,7 @@ def modal_submit_checks_LT(
         result[7],
         result[8],
         __step_done(result[0]),
+        result[9],
     ]
 
 
@@ -1913,6 +2003,7 @@ def modal_submit_checks_LT(
         State("modal_data_checks", "is_open"),
         State("net_data_STORAGE", "data"),
         State("funnel_data_STORAGE", "data"),
+        State("analysis_settings_STORAGE", "data"),   # the options of Set up analysis
     ],
     prevent_initial_call=True,
 )
@@ -1922,6 +2013,7 @@ def modal_submit_checks_FUNNEL(
     modal_data_checks_is_open,
     net_data_STORAGE,
     funnel_data,
+    analysis_settings=None,
 ):
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
@@ -1936,6 +2028,7 @@ def modal_submit_checks_FUNNEL(
         modal_data_checks_is_open,
         net_data_STORAGE,
         funnel_data,
+        analysis_settings,
     )
     # result is (alert, error, children, data_marker, funnel_data)
     # Output: alert, error, marker to Store, children to modal, funnel_data
@@ -2008,6 +2101,20 @@ def modal_submit_button(
     )
 
 
+# results ready as soon as every step of the analysis has finished (also when the analysis window is closed and the
+# pages are opened from the menu instead of its button)
+@callback(
+    Output("results_ready_STORAGE", "data", allow_duplicate=True),
+    [Input(i, "data") for i in ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-data",
+                                "para-FA-data"]],
+    prevent_initial_call=True,
+)
+def results_ready_when_done(*steps):
+    if all(st == "__Para_Done__" for st in steps):
+        return True
+    raise PreventUpdate
+
+
 # Callback to set results_ready when user clicks Submit
 @callback(
     [
@@ -2044,7 +2151,7 @@ def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=Non
     # Base style for the uploader element
     base_style = {"display": "block"}
     if "edit=1" in str(search or ""):
-        return base_style, {"display": "none"}  # "Import new data": the uploader stays available
+        return base_style, {"display": "none"}  # "Import additional data": the uploader stays available
     if results_ready_STORAGE:
         return {"display": "none"}, {"display": "block"}  # Hide uploader, show message
     return base_style, {"display": "none"}  # Show uploader, hide message

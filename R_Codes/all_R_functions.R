@@ -22,6 +22,110 @@ invisible(settings.meta(method.tau = "REML", method.tau.netmeta = "REML", quietl
 
 iswhole <- function(x, tol = .Machine$double.eps^0.5) abs(x - round(x)) < tol
 
+# ratio measures (analysed on the log scale, back-transformed with exp, null value 1); the others (MD, SMD, RD) are
+# differences (null value 0). Keep in step with tools/effect_measures.py
+RATIO_MEASURES <- c("OR", "RR", "HR", "ROM")
+is_ratio_sm <- function(sm) isTRUE(as.character(sm)[1] %in% RATIO_MEASURES)
+
+#------------------------------- options of the analysis (Set up analysis) -------------------------------#
+# opts: a named list from tools/analysis_options.py, already resolved for the outcome (choices its data do not allow
+# replaced): model ("Inverse" | "MH" | "NCH" | "LRP"), effects ("random" | "common"), method_tau ("REML" | "DL" |
+# "ML"), random_ci ("classic" | "t-dist"), split ("Back-calculation" | "SIDDE"), rank ("P-score" | "SUCRA").
+# NULL (or a missing element) = the defaults: inverse variance, random effects, REML, normal intervals,
+# back-calculation, P-scores.
+opt_get <- function(opts, key, default) {
+  v <- if (is.null(opts)) NULL else opts[[key]]
+  if (is.null(v) || length(v) == 0 || is.na(v[1]) || identical(v[1], "")) default else as.character(v[1])
+}
+
+# the network meta-analysis of outcome i with the options: dat1 has studlab, treat1, treat2 and the outcome's TE /
+# seTE (te, se: their column names), already filtered; dat: all the data (the events and participants of each arm,
+# event1{i}, n1{i}, event2{i}, n2{i}, for the models of netmetabin)
+# the fits are kept (the same model is needed by several steps of the analysis: forest plots, league table, ranking,
+# funnel plot; the binary models take up to a minute): the last NMA_CACHE_MAX fits, by their data and options
+.nma_cache <- new.env()
+NMA_CACHE_MAX <- 12
+nma_fit <- function(dat1, te, se, sm, opts = NULL, dat = NULL, i = 0, reference.group = NULL, backtransf = TRUE) {
+  # the data the model uses: the contrasts, or (binary models) the arm-level rows of the studies kept
+  arms <- nma_arms(dat1, dat, i, opt_get(opts, "model", "Inverse"))
+  key <- digest::digest(list(if (is.null(arms)) dat1[, intersect(c("studlab", "treat1", "treat2", te, se), names(dat1))]
+                             else arms, sm, as.list(opts), i, backtransf))   # (not the reference: it changes no estimate)
+  hit <- .nma_cache[[key]]
+  if (!is.null(hit)) return(hit)
+  fit <- nma_fit_new(dat1, te, se, sm, opts, arms, i, reference.group, backtransf)
+  keys <- ls(.nma_cache)
+  if (length(keys) >= NMA_CACHE_MAX) rm(list = keys[order(sapply(keys, function(k) attr(.nma_cache[[k]], "nma_time")))[1]],
+                                         envir = .nma_cache)
+  attr(fit, "nma_time") <- as.numeric(Sys.time())
+  assign(key, fit, envir = .nma_cache)
+  fit
+}
+
+# the arm-level rows (studlab, treat1, treat2, event1, n1, event2, n2) for the binary models of netmetabin, of the
+# studies in dat1; NULL for inverse variance or when the data have no events and participants per arm
+nma_arms <- function(dat1, dat, i, model) {
+  if (model == "Inverse" || is.null(dat)) return(NULL)
+  cols <- paste0(c("event1", "n1", "event2", "n2"), i + 1)
+  if (!all(cols %in% names(dat))) return(NULL)
+  d <- dat[stats::complete.cases(dat[, cols]) & dat$studlab %in% dat1$studlab, c("studlab", "treat1", "treat2", cols),
+           drop = FALSE]
+  names(d) <- c("studlab", "treat1", "treat2", "event1", "n1", "event2", "n2")
+  rownames(d) <- NULL
+  d
+}
+
+nma_fit_new <- function(dat1, te, se, sm, opts = NULL, arms = NULL, i = 0, reference.group = NULL, backtransf = TRUE) {
+  model <- opt_get(opts, "model", "Inverse")
+  random <- opt_get(opts, "effects", "random") == "random"
+  ref <- if (is.null(reference.group)) dat1$treat2[1] else reference.group
+  if (!is.null(arms)) {
+    return(netmetabin(event1 = arms$event1, n1 = arms$n1, event2 = arms$event2, n2 = arms$n2,
+                      treat1 = arms$treat1, treat2 = arms$treat2, studlab = arms$studlab, sm = sm, method = model,
+                      common = TRUE, random = (model == "LRP") && random,
+                      backtransf = backtransf, reference.group = ref))
+  }
+  netmeta(TE = dat1[[te]], seTE = dat1[[se]], treat1 = dat1$treat1, treat2 = dat1$treat2, studlab = dat1$studlab,
+          sm = sm, common = TRUE, random = random,
+          method.tau = opt_get(opts, "method_tau", "REML"),
+          method.random.ci = opt_get(opts, "random_ci", "classic"),
+          backtransf = backtransf, reference.group = ref)
+}
+
+# node-splitting with the method chosen. SIDDE refits the model for every design and can take very long (hours for
+# networks with many designs, and R serves every user): it gets SIDDE_LIMIT seconds, then back-calculation is used
+# (Mantel-Haenszel / non-central hypergeometric models: SIDDE only, so no node-splitting). Returns list(ne, method):
+# ne NULL when node-splitting could not be done; method the one used, with the reason when it changed.
+# repetitions of the simulations for SUCRA and rankograms (netmeta's default is 1000: the simulation error then
+# changes the second decimal of the SUCRA values by up to 0.02; with 5000 by less than 0.01, about 0.4 s per outcome)
+RANK_NSIM <- 5000
+
+SIDDE_LIMIT <- 120
+nma_split <- function(x, opts = NULL) {
+  method <- opt_get(opts, "split", "Back-calculation")
+  mh <- inherits(x, "netmetabin") && !(x$method %in% c("Inverse", "LRP"))
+  if (mh) method <- "SIDDE"
+  # SIDDE in its own R process (tools/sidde_jobs.py, R_Codes/sidde_job.R): no node-splitting until it has finished
+  if (method == "SIDDE" && identical(opt_get(opts, "split_defer", ""), "TRUE"))
+    return(list(ne = NULL, method = "SIDDE running"))
+  if (method == "SIDDE") {
+    ne <- tryCatch({
+      setTimeLimit(elapsed = SIDDE_LIMIT, transient = TRUE)
+      on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+      netsplit(x, method = "SIDDE")
+    }, error = function(e) NULL)
+    setTimeLimit(elapsed = Inf)
+    if (!is.null(ne)) return(list(ne = ne, method = "SIDDE"))
+    if (mh) return(list(ne = NULL, method = "none (SIDDE took too long)"))
+    return(list(ne = netsplit(x, method = "Back-calculation"),
+                method = "Back-calculation (SIDDE took too long)"))
+  }
+  list(ne = netsplit(x, method = "Back-calculation"), method = "Back-calculation")
+}
+
+# "random" or "common": which estimates of the model are reported
+nma_sfx <- function(x) if (isTRUE(x$random)) "random" else "common"
+nma_get <- function(x, field) x[[paste0(field, ".", nma_sfx(x))]]
+
 #--------------------------------------- NMA forest plots -------------------------------------------------#
 run_NetMeta <- function(dat){
   ALL_DFs <- list()
@@ -51,7 +155,7 @@ run_NetMeta <- function(dat){
       TEweights <- 1 / nma_temp$seTE.random[, treatment] # Precision
       TEweights <- TEweights[which(TE_names != treatment)]
       tau2 <- nma_temp$tau^2
-      if(sm=="MD" | sm=="SMD"){df <- data.frame(treatment_list, TE,  ci_lo, ci_up, TEweights, tau2)
+      if(!is_ratio_sm(sm)){df <- data.frame(treatment_list, TE,  ci_lo, ci_up, TEweights, tau2)
       }else{df <- data.frame(treatment_list, exp(TE),  exp(ci_lo),  exp(ci_up), TEweights, tau2)}
       colnames(df) <- c("Treatment", sm, "CI_lower", "CI_upper", "WEIGHT", "tau2")
       df['Reference'] <- treatment
@@ -62,7 +166,7 @@ run_NetMeta <- function(dat){
   return(ALL_DFs)
 }
 
-run_NetMeta_new <- function(dat, i){
+run_NetMeta_new <- function(dat, i, opts = NULL){
   ALL_DFs <- list()
   sm <- dat[[paste0("effect_size", i+1)]][1] 
 
@@ -82,48 +186,52 @@ run_NetMeta_new <- function(dat, i){
   if(sum(sel.narms) >= 1){ dat <- dat %>% filter(!studlab %in% names(tabnarms)[sel.narms]) }
 
   # Run network meta-analysis
-  nma_temp <- netmeta(
-    TE = dat[[TE_col]], seTE = dat[[seTE_col]], treat1 = dat$treat1, treat2 = dat$treat2, studlab = dat$studlab,
-    sm = sm, random = TRUE, backtransf = TRUE, reference.group = treatments[1]
-  )
+  # (the options of Set up analysis: model, effects, heterogeneity estimator, intervals)
+  nma_temp <- nma_fit(dat, TE_col, seTE_col, sm, opts, dat = dat, i = i, reference.group = treatments[1])
+  sfx <- nma_sfx(nma_temp)
 
   # Loop over treatments to extract all values
   for (treatment in treatments){
     treatment_list <- nma_temp$trts[nma_temp$trts != treatment]
 
-    TE <- nma_temp$TE.random[, treatment]
+    TE <- nma_get(nma_temp, "TE")[, treatment]
     TE_names <- names(TE)[sapply(TE, is.numeric)]
     TE <- TE[which(TE_names != treatment)]
 
-    se <- nma_temp$seTE.random[, treatment]
+    se <- nma_get(nma_temp, "seTE")[, treatment]
     se <- se[which(TE_names != treatment)]
 
-    ci_lo <- TE - 1.96 * se
-    ci_up <- TE + 1.96 * se
+    # the intervals of the model (normal or t distribution, as chosen)
+    ci_lo <- nma_get(nma_temp, "lower")[, treatment][which(TE_names != treatment)]
+    ci_up <- nma_get(nma_temp, "upper")[, treatment][which(TE_names != treatment)]
 
-    TEweights <- 1 / nma_temp$seTE.random[, treatment]
-    TEweights <- TEweights[which(TE_names != treatment)]
+    TEweights <- 1 / se
 
-    tau2 <- nma_temp$tau^2
+    # (NA_real_: a logical NA becomes the integer -2147483648 in Python)
+    tau2 <- if (sfx == "random" && !is.null(nma_temp$tau)) as.numeric(nma_temp$tau^2) else NA_real_
 
-    pre_lo <- nma_temp$lower.predict[, treatment]
-    pre_up <- nma_temp$upper.predict[, treatment]
-    pre_lo <- pre_lo[which(TE_names != treatment)]
-    pre_up <- pre_up[which(TE_names != treatment)]
+    # prediction intervals: random effects only
+    if (sfx == "random" && !is.null(nma_temp$lower.predict)) {
+      pre_lo <- nma_temp$lower.predict[, treatment][which(TE_names != treatment)]
+      pre_up <- nma_temp$upper.predict[, treatment][which(TE_names != treatment)]
+    } else {
+      pre_lo <- rep(NA_real_, length(TE)); pre_up <- rep(NA_real_, length(TE))
+    }
 
     # Direct and indirect values
-    direct <- -nma_temp$TE.direct.random[treatment, treatment_list]
-    direct_up <- -nma_temp$lower.direct.random[treatment, treatment_list]
-    direct_lo <- -nma_temp$upper.direct.random[treatment, treatment_list]
+    dget <- function(f) { m <- nma_get(nma_temp, f); if (is.null(m)) rep(NA_real_, length(treatment_list)) else m[treatment, treatment_list] }
+    direct <- -dget("TE.direct")
+    direct_up <- -dget("lower.direct")
+    direct_lo <- -dget("upper.direct")
 
-    indirect <- -nma_temp$TE.indirect.random[treatment, treatment_list]
-    indirect_up <- -nma_temp$lower.indirect.random[treatment, treatment_list]
-    indirect_lo <- -nma_temp$upper.indirect.random[treatment, treatment_list]
+    indirect <- -dget("TE.indirect")
+    indirect_up <- -dget("lower.indirect")
+    indirect_lo <- -dget("upper.indirect")
 
    
 
     # Exponentiate if needed
-    if(!(sm %in% c("MD", "SMD"))){
+    if(is_ratio_sm(sm)){
       TE <- exp(TE)
       ci_lo <- exp(ci_lo)
       ci_up <- exp(ci_up)
@@ -398,7 +506,8 @@ league_rank <- function(dat, outcome2=FALSE){
 
 
 
-league_rank_new <- function(dat, i){
+# the network meta-analysis of outcome i (league_rank_new, and the SIDDE job in its own process: R_Codes/sidde_job.R)
+lt_fit <- function(dat, i, opts = NULL){
     sm <- dat[[paste0("effect_size", i+1)]][1] 
     TE_col <- paste0("TE", i+1)  # Generating the column name dynamically
     seTE_col <- paste0("seTE", i+1)  
@@ -410,48 +519,50 @@ league_rank_new <- function(dat, i){
     tabnarms <- table(dat1$studlab)
     sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
     if (sum(sel.narms) >= 1){dat1 <- dat1 %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
-    nma_primary <- netmeta(dat1[[paste0("TE", i+1)]], dat1[[paste0("seTE", i+1)]],
-                         treat1=dat1$treat1, treat2=dat1$treat2,
-                         studlab=dat1$studlab,
-                         sm = sm,
-                         random=TRUE, backtransf=TRUE,
-                         reference.group=dat1$treat2[1])
-    sortedseq <- sort(nma_primary$trts)
-    netleague_table <- netleague(nma_primary, digits = 2,
-                                seq=sortedseq,
-                                bracket="(",
-                                backtransf=TRUE, ci=TRUE, separator=',')
-    lt <- netleague_table$random
-    colnames(lt) <- sortedseq
-    rownames(lt) <- sortedseq
-    #p-scores
-    rank1 <- netrank(nma_primary, small.values = "bad")
-    rank <- data.frame(names(rank1$Pscore.random), as.numeric(round(rank1$Pscore.random,2)))
-    colnames(rank)  <-  c("treatment", "pscore")
-    #consistency
-    consistency <- data.frame(nma_primary$Q.inconsistency, nma_primary$df.Q.inconsistency, nma_primary$pval.Q.inconsistency)
-    colnames(consistency)  <-  c("Q", "df(Q)", "p-value")
-    #consistency node-split
-    ne <- netsplit(nma_primary)
-    comparison <- ne$compare.random$comparison[!is.na(ne$compare.random$p)]
+    # (the options of Set up analysis)
+    nma_primary <- nma_fit(dat1, TE_col, seTE_col, sm, opts, dat = dat, i = i)
+    list(nma = nma_primary, sm = sm)
+}
+
+# the node-splitting tables of a model (sp: nma_split, or the SIDDE job): list(df_cons, netsplit_all)
+split_tables <- function(nma_primary, sp, sm) {
+    sfx <- nma_sfx(nma_primary)
+    ne <- sp$ne
+    if (is.null(ne)) {
+      # no node-splitting (Mantel-Haenszel / non-central hypergeometric, SIDDE too long): the network estimates only
+      nn <- nma_get(nma_primary, "TE"); lo <- nma_get(nma_primary, "lower"); up <- nma_get(nma_primary, "upper")
+      tr <- nma_primary$trts; pr <- t(utils::combn(tr, 2))
+      ratio <- is_ratio_sm(sm)
+      tf <- function(v) if (ratio) exp(v) else v
+      netsplit_all <- data.frame(comparison = paste(pr[, 1], pr[, 2], sep = ":"), k = NA_real_,
+                                 direct = NA_real_, direct_low = NA_real_, direct_up = NA_real_,
+                                 nma = tf(nn[pr]), indirect = NA_real_, indirect_low = NA_real_,
+                                 indirect_up = NA_real_, p = NA_real_)
+      colnames(netsplit_all)[10] <- "p-value"
+      netsplit_all$split_method <- sp$method
+      df_cons <- data.frame(comparison = character(0), direct = character(0), indirect = character(0), p = numeric(0))
+      colnames(df_cons) <- c("comparison", "direct", "indirect", "p-value")
+      return(list(df_cons, netsplit_all))
+    }
+    comparison <- ne[[paste0("compare.", sfx)]]$comparison[!is.na(ne[[paste0("compare.", sfx)]]$p)]
     
-    if (sm == "OR" || sm == "RR" || sm == "HR") {  # ratio measures: back from the log scale
-        direct <- exp(ne$direct.random$TE[!is.na(ne$compare.random$p)])
-        di_lower <- exp(ne$direct.random$lower[!is.na(ne$compare.random$p)])
-        di_upper <- exp(ne$direct.random$upper[!is.na(ne$compare.random$p)])
-        indirect <- exp(ne$indirect.random$TE[!is.na(ne$compare.random$p)])
-        indi_lower <- exp(ne$indirect.random$lower[!is.na(ne$compare.random$p)])
-        indi_upper <- exp(ne$indirect.random$upper[!is.na(ne$compare.random$p)])
+    if (is_ratio_sm(sm)) {  # ratio measures: back from the log scale
+        direct <- exp(ne[[paste0("direct.", sfx)]]$TE[!is.na(ne[[paste0("compare.", sfx)]]$p)])
+        di_lower <- exp(ne[[paste0("direct.", sfx)]]$lower[!is.na(ne[[paste0("compare.", sfx)]]$p)])
+        di_upper <- exp(ne[[paste0("direct.", sfx)]]$upper[!is.na(ne[[paste0("compare.", sfx)]]$p)])
+        indirect <- exp(ne[[paste0("indirect.", sfx)]]$TE[!is.na(ne[[paste0("compare.", sfx)]]$p)])
+        indi_lower <- exp(ne[[paste0("indirect.", sfx)]]$lower[!is.na(ne[[paste0("compare.", sfx)]]$p)])
+        indi_upper <- exp(ne[[paste0("indirect.", sfx)]]$upper[!is.na(ne[[paste0("compare.", sfx)]]$p)])
     } else {
-        direct <- ne$direct.random$TE[!is.na(ne$compare.random$p)]
-        di_lower <- ne$direct.random$lower[!is.na(ne$compare.random$p)]
-        di_upper <- ne$direct.random$upper[!is.na(ne$compare.random$p)]
-        indirect <- ne$indirect.random$TE[!is.na(ne$compare.random$p)]
-        indi_lower <- ne$indirect.random$lower[!is.na(ne$compare.random$p)]
-        indi_upper <- ne$indirect.random$upper[!is.na(ne$compare.random$p)]
+        direct <- ne[[paste0("direct.", sfx)]]$TE[!is.na(ne[[paste0("compare.", sfx)]]$p)]
+        di_lower <- ne[[paste0("direct.", sfx)]]$lower[!is.na(ne[[paste0("compare.", sfx)]]$p)]
+        di_upper <- ne[[paste0("direct.", sfx)]]$upper[!is.na(ne[[paste0("compare.", sfx)]]$p)]
+        indirect <- ne[[paste0("indirect.", sfx)]]$TE[!is.na(ne[[paste0("compare.", sfx)]]$p)]
+        indi_lower <- ne[[paste0("indirect.", sfx)]]$lower[!is.na(ne[[paste0("compare.", sfx)]]$p)]
+        indi_upper <- ne[[paste0("indirect.", sfx)]]$upper[!is.na(ne[[paste0("compare.", sfx)]]$p)]
     }
     
-    p <- ne$compare.random$p[!is.na(ne$compare.random$p)]
+    p <- ne[[paste0("compare.", sfx)]]$p[!is.na(ne[[paste0("compare.", sfx)]]$p)]
     direct <- ifelse(
                   length(direct) > 0 & !is.na(direct),
                   paste0(round(direct, 2), " (", round(di_lower, 2), ", ", round(di_upper, 2), ")"),
@@ -465,41 +576,77 @@ league_rank_new <- function(dat, i){
     )
     df_cons <- data.frame(comparison, direct, indirect, p)
     colnames(df_cons) <- c("comparison", "direct", "indirect", "p-value")
-    comp_all <- ne$compare.random$comparison
+    comp_all <- ne[[paste0("compare.", sfx)]]$comparison
     k_all <- ne$k
     
-    if (sm == "OR" || sm == "RR" || sm == "HR") {  # ratio measures: back from the log scale
-        direct_all <- exp(ne$direct.random$TE)
-        direct_low <- exp(ne$direct.random$lower)
-        direct_up  <- exp(ne$direct.random$upper)
-        nma_all <- exp(ne$random$TE)
-        indirect_all <- exp(ne$indirect.random$TE)
-        indirect_low <- exp(ne$indirect.random$lower)
-        indirect_up  <- exp(ne$indirect.random$upper)
+    if (is_ratio_sm(sm)) {  # ratio measures: back from the log scale
+        direct_all <- exp(ne[[paste0("direct.", sfx)]]$TE)
+        direct_low <- exp(ne[[paste0("direct.", sfx)]]$lower)
+        direct_up  <- exp(ne[[paste0("direct.", sfx)]]$upper)
+        nma_all <- exp(ne[[sfx]]$TE)
+        indirect_all <- exp(ne[[paste0("indirect.", sfx)]]$TE)
+        indirect_low <- exp(ne[[paste0("indirect.", sfx)]]$lower)
+        indirect_up  <- exp(ne[[paste0("indirect.", sfx)]]$upper)
     } else {
-        direct_all <- ne$direct.random$TE
-        direct_low <- ne$direct.random$lower
-        direct_up  <- ne$direct.random$upper
-        nma_all <- ne$random$TE
-        indirect_all <- ne$indirect.random$TE
-        indirect_low <- ne$indirect.random$lower
-        indirect_up  <- ne$indirect.random$upper
+        direct_all <- ne[[paste0("direct.", sfx)]]$TE
+        direct_low <- ne[[paste0("direct.", sfx)]]$lower
+        direct_up  <- ne[[paste0("direct.", sfx)]]$upper
+        nma_all <- ne[[sfx]]$TE
+        indirect_all <- ne[[paste0("indirect.", sfx)]]$TE
+        indirect_low <- ne[[paste0("indirect.", sfx)]]$lower
+        indirect_up  <- ne[[paste0("indirect.", sfx)]]$upper
     }
     
-    p_all <- ne$compare.random$p
+    p_all <- ne[[paste0("compare.", sfx)]]$p
     netsplit_all <- data.frame(comp_all, k_all, direct_all,direct_low, direct_up, nma_all, indirect_all, indirect_low, indirect_up, p_all)
     colnames(netsplit_all) <- c("comparison", "k", "direct", 'direct_low', 'direct_up', "nma", "indirect",'indirect_low', 'indirect_up', "p-value")
-    if (all(is.na(ne$compare.random$p)) == TRUE){
+    netsplit_all$split_method <- sp$method   # (the node-splitting method used; see nma_split)
+    if (all(is.na(ne[[paste0("compare.", sfx)]]$p)) == TRUE){
         df_cons <- data.frame(comp_all, direct_all, indirect_all, p_all)
         colnames(df_cons) <- c("comparison", "direct", "indirect", "p-value")
         }
   
-    return(list(lt, rank, consistency, df_cons, netsplit_all))
+    return(list(df_cons, netsplit_all))
+}
+
+league_rank_new <- function(dat, i, opts = NULL){
+    fit <- lt_fit(dat, i, opts)
+    nma_primary <- fit$nma
+    sm <- fit$sm
+    sfx <- nma_sfx(nma_primary)
+    sortedseq <- sort(nma_primary$trts)
+    netleague_table <- netleague(nma_primary, digits = 2,
+                                seq=sortedseq,
+                                bracket="(",
+                                backtransf=TRUE, ci=TRUE, separator=',')
+    lt <- netleague_table[[sfx]]
+    colnames(lt) <- sortedseq
+    rownames(lt) <- sortedseq
+    #p-scores
+    # P-scores, or SUCRA values (by simulation) as chosen
+    rank_method <- opt_get(opts, "rank", "P-score")
+    if (rank_method == "none") {
+      # no ranking estimated (Set up analysis: "No ranking"): the scores missing, as for uploaded results without one
+      rank <- data.frame(treatment = nma_primary$trts, pscore = NA_real_)
+    } else {
+      if (rank_method == "SUCRA") set.seed(2026)
+      rank1 <- netrank(nma_primary, small.values = "bad", method = rank_method, nsim = RANK_NSIM)
+      rk <- rank1[[paste0("ranking.", sfx)]]
+      rank <- data.frame(names(rk), as.numeric(round(rk, 2)))
+      colnames(rank)  <-  c("treatment", "pscore")
+    }
+    #consistency
+    consistency <- data.frame(nma_primary$Q.inconsistency, nma_primary$df.Q.inconsistency, nma_primary$pval.Q.inconsistency)
+    colnames(consistency)  <-  c("Q", "df(Q)", "p-value")
+    #consistency node-split
+    sp <- nma_split(nma_primary, opts)
+    st <- split_tables(nma_primary, sp, sm)
+    return(list(lt, rank, consistency, st[[1]], st[[2]]))
 }
 
 
 
-league_both <- function(dat, i, j){
+league_both <- function(dat, i, j, opts = NULL, opts2 = NULL){
     # ---- Outcome i (primary) ----
     sm1 <- dat[[paste0("effect_size", i+1)]][1] 
     TE_col <- paste0("TE", i+1)
@@ -512,17 +659,12 @@ league_both <- function(dat, i, j){
     sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
     if (sum(sel.narms) >= 1){dat1 <- dat1 %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
     
-    nma_primary <- netmeta(dat1[[TE_col]], dat1[[seTE_col]],
-                         treat1=dat1$treat1, treat2=dat1$treat2,
-                         studlab=dat1$studlab,
-                         sm=sm1,
-                         random=TRUE, backtransf=TRUE,
-                         reference.group=dat1$treat2[1])
+    nma_primary <- nma_fit(dat1, TE_col, seTE_col, sm1, opts, dat = dat, i = i)
     
     l1_treats <- sort(nma_primary$trts)
     netleague_table1 <- netleague(nma_primary, digits=2, seq=l1_treats,
                                   bracket="(", backtransf=TRUE, ci=TRUE, separator=',')
-    lt1 <- netleague_table1$random
+    lt1 <- netleague_table1[[nma_sfx(nma_primary)]]
     colnames(lt1) <- l1_treats
     rownames(lt1) <- l1_treats
 
@@ -538,17 +680,12 @@ league_both <- function(dat, i, j){
     sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
     if (sum(sel.narms) >= 1){dat2 <- dat2 %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
     
-    nma_secondary <- netmeta(dat2[[TE_col2]], dat2[[seTE_col2]],
-                        treat1=dat2$treat1, treat2=dat2$treat2,
-                        studlab=dat2$studlab,
-                        sm=sm2,
-                        random=TRUE, backtransf=TRUE,
-                        reference.group=dat2$treat2[1])
+    nma_secondary <- nma_fit(dat2, TE_col2, seTE_col2, sm2, opts2, dat = dat, i = j)
     
     l2_treats <- sort(nma_secondary$trts)
     netleague_table2 <- netleague(nma_secondary, digits=2, seq=l2_treats,
                                   bracket="(", backtransf=TRUE, ci=TRUE, separator=',')
-    lt2 <- netleague_table2$random
+    lt2 <- netleague_table2[[nma_sfx(nma_secondary)]]
     colnames(lt2) <- l2_treats
     rownames(lt2) <- l2_treats
 
@@ -685,7 +822,7 @@ funnel_funct <- function(dat){
 
 
 
-funnel_funct_new <- function(dat,i){
+funnel_funct_new <- function(dat, i, opts = NULL){
 
   ALL_DFs <- list()
   sm <- dat[[paste0("effect_size", i+1)]][1]
@@ -706,13 +843,11 @@ funnel_funct_new <- function(dat,i){
   if (sum(sel.narms) >= 1){dat <- dat %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
   treatments <- unique(c(dat$treat1, dat$treat2))
 
-  x <- netmeta(dat[[paste0("TE", i+1)]], dat[[paste0("seTE", i+1)]],
-                 treat1=dat$treat1, treat2=dat$treat2,
-                 studlab=dat$studlab,
-                 sm = sm,
-                 random = TRUE,
-                 backtransf = FALSE,
-                 reference.group = treatments[1])
+  # the study estimates are needed: inverse variance, with the effects and heterogeneity estimator chosen (Set up
+  # analysis); the direct estimates of the same model centre the plot
+  opts_iv <- if (is.null(opts)) NULL else modifyList(as.list(opts), list(model = "Inverse"))
+  x <- nma_fit(dat, paste0("TE", i+1), paste0("seTE", i+1), sm, opts_iv, reference.group = treatments[1],
+               backtransf = FALSE)
   for (treatment in treatments){
     ordered_strategies <- unique(c(dat$treat1, dat$treat2))
     ordered_strategies <- ordered_strategies[ordered_strategies!=treatment]
@@ -755,13 +890,9 @@ funnel_funct_new <- function(dat,i){
     res <- data.frame(studlab, treat1, treat2, comparison, comp, TE, TE.direct = NA, TE.adj = NA, seTE)
     if (is.numeric(treat1)){treat1 <- as.character(treat1)}
     if (is.numeric(treat2)){treat2 <- as.character(treat2)}
-    if (x$fixed == TRUE){
-           for (i in seq_along(res$TE))
-               res$TE.direct[i] <- x$TE.direct.fixed[treat1[i], treat2[i]]
-    }else{
-           for (i in seq_along(res$TE))
-             res$TE.direct[i] <- x$TE.direct.random[treat1[i], treat2[i]]
-    }
+    direct_m <- nma_get(x, "TE.direct")
+    for (i in seq_along(res$TE))
+      res$TE.direct[i] <- direct_m[treat1[i], treat2[i]]
     res$TE.adj <- res$TE - res$TE.direct
     #netfun <- funnel(nma, order=ordered_strategies)
     funneldata <- droplevels(subset(res, treat2==treatment))
@@ -826,7 +957,7 @@ pairwise_forest_new <- function(dat,i){
     TEweights <- model_temp$w.random
     tau2 <- model_temp$tau^2
     I2 <- model_temp$I2
-    if(sm=="MD" | sm=="SMD"){df <- data.frame(TE, TE_diamond, id, studlab, t1, t2, ci_lo_individual,
+    if(!is_ratio_sm(sm)){df <- data.frame(TE, TE_diamond, id, studlab, t1, t2, ci_lo_individual,
                                                 ci_up_individual, ci_lo, ci_up, predict_lo, predict_up,
                                                 TEweights, tau2, I2)
     }else{df <- data.frame(exp(TE), exp(TE_diamond), id, studlab, t1, t2, exp(ci_lo_individual),
@@ -855,7 +986,7 @@ get_pairwise_data_long_new <- function(dat, num_outcome=1){
    extra_cols_list <- list()
    for (i in 1:num_outcome){
     sm <- dat[[paste0("effect_size", i)]][1] 
-    if(sm %in% c('RR','OR')) {
+    if(sm %in% c('RR','OR','RD')) {   # binary measures (events and participants)
 
         pair_dat <- meta::pairwise(data=dat,
                                        event=dat[[paste0("r", i)]],
@@ -1042,7 +1173,7 @@ get_pairwise_data_contrast_new <- function(dat, num_outcome=1){
 # Probability of each rank for every intervention (netmeta::rankogram, resampling), outcome i (0-based), with
 # the same data handling as run_NetMeta_new. small_values: "desirable" (small effects are good, e.g. a harmful
 # outcome) or "undesirable". Long table: treatment, rank, probability, sucra.
-run_rankogram <- function(dat, i, small_values = "undesirable", nsim = 1000){
+run_rankogram <- function(dat, i, small_values = "undesirable", nsim = RANK_NSIM, opts = NULL){
   sm <- dat[[paste0("effect_size", i+1)]][1]
   TE_col <- paste0("TE", i+1)
   seTE_col <- paste0("seTE", i+1)
@@ -1052,24 +1183,28 @@ run_rankogram <- function(dat, i, small_values = "undesirable", nsim = 1000){
   tabnarms <- table(dat$studlab)
   sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
   if (sum(sel.narms) >= 1){dat <- dat %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
-  nma <- netmeta(dat[[TE_col]], dat[[seTE_col]], dat$treat1, dat$treat2, dat$studlab,
-                 sm = sm, common = FALSE, random = TRUE)
+  # (the options of Set up analysis; rankograms are not available in netmeta for the binary models of netmetabin:
+  # then the inverse variance model with the same effects)
+  opts_rg <- if (opt_get(opts, "model", "Inverse") == "Inverse") opts else modifyList(as.list(opts), list(model = "Inverse"))
+  nma <- nma_fit(dat, TE_col, seTE_col, sm, opts_rg, dat = dat, i = i)
+  sfx <- nma_sfx(nma)
+  is_random <- sfx == "random"
   if (length(nma$trts) == 2) {
     # two interventions: rankogram() of netmeta fails (it drops to a vector), and the probabilities are
     # exact: P(first) = P(the estimate is on the better side) = pnorm(TE / seTE); the SUCRA is P(first)
     a <- nma$trts[1]; b <- nma$trts[2]
-    z <- nma$TE.random[a, b] / nma$seTE.random[a, b]
+    z <- nma_get(nma, "TE")[a, b] / nma_get(nma, "seTE")[a, b]
     p_a <- if (small_values == "desirable") pnorm(-z) else pnorm(z)
     return(data.frame(treatment = c(a, b, a, b), rank = c(1, 1, 2, 2),
                       probability = c(p_a, 1 - p_a, 1 - p_a, p_a), sucra = c(p_a, 1 - p_a, p_a, 1 - p_a)))
   }
   set.seed(2026)  # the same probabilities each time
-  rg <- rankogram(nma, nsim = nsim, common = FALSE, random = TRUE, small.values = small_values)
-  m <- rg$ranking.matrix.random
+  rg <- rankogram(nma, nsim = nsim, common = !is_random, random = is_random, small.values = small_values)
+  m <- rg[[paste0("ranking.matrix.", sfx)]]
   out <- data.frame(treatment = rep(rownames(m), ncol(m)),
                     rank = rep(seq_len(ncol(m)), each = nrow(m)),
                     probability = as.vector(m))
-  out$sucra <- as.numeric(rg$ranking.random[out$treatment])
+  out$sucra <- as.numeric(rg[[paste0("ranking.", sfx)]][out$treatment])
   out
 }
 
@@ -1130,7 +1265,7 @@ cinema_estimates <- function(dat, i) {
     if (sum(sel.narms) >= 1){dat1 <- dat1 %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
     nma <- netmeta(dat1[[TE_col]], dat1[[seTE_col]], treat1 = dat1$treat1, treat2 = dat1$treat2,
                    studlab = dat1$studlab, sm = sm, random = TRUE, reference.group = dat1$treat2[1])
-    ratio <- sm %in% c("OR", "RR", "HR")
+    ratio <- is_ratio_sm(sm)
     tr <- function(x) if (ratio) exp(x) else x
     trts <- sort(nma$trts)
     pairs <- t(combn(trts, 2))
@@ -1202,7 +1337,7 @@ cinema_smallstudy <- function(dat, i, model = "unrelated", ref = NULL) {
     sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
     if (sum(sel.narms) >= 1) dat1 <- dat1[!dat1$studlab %in% names(tabnarms)[sel.narms], ]
     trts <- sort(unique(c(dat1$treat1, dat1$treat2)))
-    ratio <- sm %in% c("OR", "RR", "HR")
+    ratio <- is_ratio_sm(sm)
     tr <- function(x) if (ratio) exp(x) else x
     pairs <- t(combn(trts, 2))
     empty <- data.frame(comparison = paste(pairs[, 1], pairs[, 2], sep = ":"), nmr_te = NA_real_,

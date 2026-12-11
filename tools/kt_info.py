@@ -179,7 +179,8 @@ KT_INFO = {
     "indirect": ("Indirect effect (95% CI)",
                  "The estimate from the rest of the network only, through common comparators."),
     "pvalue": ("p-value (Consistency)",
-               "Tests whether the direct and the indirect estimates agree (node-splitting). A small p-value "
+               "Tests whether the direct and the indirect estimates agree (split of direct and indirect evidence). "
+               "A small p-value "
                "(e.g. below 0.05) suggests they disagree for this comparison: interpret the mixed estimate "
                "with caution and look for reasons (e.g. differences in effect modifiers).",
                "Click a p-value to see the direct and the indirect estimates of the comparison in a forest plot, "

@@ -1,3 +1,4 @@
+from tools.effect_measures import is_ratio
 import plotly.express as px, plotly.graph_objects as go
 import pandas as pd
 import dash_bootstrap_components as dbc
@@ -114,7 +115,7 @@ def display_modal_barplot(cell, value, rowdata, dots=False):
     header = html.P(f"{treatment} VS {compare}")
 
     # Only display barplot for RR/OR metrics
-    if metric not in ["RR", "OR", "HR"]:
+    if not is_ratio(metric):
         empty_fig = go.Figure()
         empty_fig.update_layout(
             xaxis=dict(visible=False),
@@ -135,10 +136,10 @@ def display_modal_barplot(cell, value, rowdata, dots=False):
     # risk with the intervention from the comparator's risk: OR on the odds, HR on survival (it used to be
     # risk x effect for all, which is only right for RR)
     from tools.skt_data_helpers import risk_per_1000
-    if metric in ["RR", "OR", "HR"] and dots:
+    if is_ratio(metric) and dots:
         return (_dots_figure(treatment, compare, risk_per_1000(value, effect, metric), value), header,
                 {"display": "block"}, {"display": "block"})
-    if metric in ["RR", "OR", "HR"]:
+    if is_ratio(metric):
         ab_treat = risk_per_1000(value, effect, metric)
 
         x_data = [ab_treat, int(value)]
@@ -183,7 +184,7 @@ def display_modal_barplot(cell, value, rowdata, dots=False):
     fig = go.Figure()
 
     # --- gray background bar (1000) ---
-    if metric in ["RR", "OR", "HR"]:
+    if is_ratio(metric):
         fig.add_bar(
             x=[1000, 1000],
             y=y_data,
@@ -218,7 +219,7 @@ def display_modal_barplot(cell, value, rowdata, dots=False):
             showline=False,
             showticklabels=False,
             zeroline=False,
-            range=[0, 1000] if metric in ["RR", "OR", "HR"] else None,
+            range=[0, 1000] if is_ratio(metric) else None,
         ),
         yaxis=dict(showgrid=False, showline=False),
     )
@@ -377,7 +378,7 @@ def display_modal_text(cell, value, rowdata, outcome_names, net_data):
     ]
 
     # -------- RR / OR --------
-    if metric in ["RR", "OR", "HR"]:
+    if is_ratio(metric):
         from tools.skt_data_helpers import compute_reference_ranges
         from tools.utils import get_net_data_json
         # Load modal data
@@ -484,7 +485,7 @@ def _study_effects(df, idx, metric, sizes=None):
     sizes = sizes if sizes is not None else _study_sizes(df, idx)
     df["study_size"] = df["studlab"].astype(str).map(sizes) if "studlab" in df.columns else None
     te, se = df[te_col], df[se_col]
-    if metric in ("RR", "OR", "HR"):  # analysed on the log scale
+    if is_ratio(metric):  # analysed on the log scale
         est, lo, hi = np.exp(te), np.exp(te - 1.96 * se), np.exp(te + 1.96 * se)
     else:
         est, lo, hi = te, te - 1.96 * se, te + 1.96 * se

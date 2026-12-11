@@ -1,3 +1,4 @@
+from tools.effect_measures import is_ratio
 import numpy as np, pandas as pd
 import plotly.express as px, plotly.graph_objects as go
 from pandas.api.types import is_numeric_dtype
@@ -94,7 +95,7 @@ def __update_forest_pairwise(
 
         # ---------- draw (shared look: tools/forest_plot_builder.py) ----------
         effect_size = df.columns[0]
-        log = effect_size in ("RR", "OR", "HR")
+        log = is_ratio(effect_size)
         if orient:
             df = _orient_pairwise(df, orient, effect_size, log)
         first = df.iloc[0]
@@ -152,7 +153,7 @@ def __update_forest_pairwise(
         left, right = (f"Favours {t1}", f"Favours {t2}") if outcome_direction else (f"Favours {t2}", f"Favours {t1}")
 
         heterogeneity = (
-            f"Heterogeneity: I² = {'NA' if not np.isfinite(I2) else f'{I2:g}%'}, "
+            f"Heterogeneity: I² = {'NA' if not np.isfinite(I2) else f'{100 * I2:.1f}%'}, "
             f"τ² = {'NA' if not np.isfinite(tau2) else f'{tau2:.3f}'}"
         ) if many else None
 
@@ -170,7 +171,9 @@ def __update_forest_pairwise(
             ref_line=center if many else None,
             title=f"{t1} vs {t2}",  # the comparison, also in the downloaded image
         )
-        style_pair.update({"height": height})
+        from tools.forest_plot_builder import min_figure_width
+        # (the plot keeps at least MIN_PLOT_PX: with many columns the figure is wider and the box scrolls)
+        style_pair.update({"height": height, "minWidth": f"{min_figure_width(fig)}px"})
         return fig, style_pair
 
     return empty_prompt_figure(
@@ -281,5 +284,5 @@ def pairwise_heterogeneity(src, trgt, outcome_idx, forest_data_prws):
     except (TypeError, ValueError):
         i2 = np.nan
     tau_txt = "NA" if not np.isfinite(tau2) else ("< 0.001" if 0 < tau2 < 0.001 else f"{tau2:.3f}")
-    i2_txt = "NA" if not np.isfinite(i2) else f"{i2:g}%"
+    i2_txt = "NA" if not np.isfinite(i2) else f"{100 * i2:.1f}%"   # (meta gives I² as a proportion)
     return f"Pairwise meta-analysis of {k} studies (random effects): τ² = {tau_txt}, I² = {i2_txt}"

@@ -24,6 +24,14 @@ PI_BAND = "#f6c4b7"  # light red-orange (prediction intervals)
 ROW_PX = 24          # height of one row
 FONT_PX = 13         # fixed font size (assets/results_figures.js keeps it: meta.nmaFixedFont)
 CHAR_PX = 7.9        # approximate width of one character at FONT_PX (for margins and column widths)
+MIN_PLOT_PX = 300    # the plot area is at least this wide: a wider figure (the box scrolls) rather than a squeezed plot
+
+
+def min_figure_width(fig):
+    """The smallest width of the figure (px) that leaves MIN_PLOT_PX for the plot between its margins (the names on
+    the left, the value columns on the right)."""
+    m = fig.layout.margin
+    return int((m.l or 0) + (m.r or 0) + MIN_PLOT_PX)
 NAME_GAP = 14        # space between the row names and the plot
 BADGE_R = 9          # radius (px) of the coloured circles of a symbol column (e.g. risk of bias)
 

@@ -1,3 +1,4 @@
+from tools.effect_measures import is_ratio
 from dash import html
 from dash import dcc
 import dash_bootstrap_components as dbc
@@ -92,8 +93,8 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
 
         up_rng_, low_rng_ = df.CI_upper.max(), df.CI_lower.min()
 
-        up_rng = 10 ** np.floor(np.log10(up_rng_)) if effect_size in ["RR", "OR", "HR"] else up_rng_ + 1
-        low_rng = 10 ** np.floor(np.log10(low_rng_)) if effect_size in ["RR", "OR", "HR"] else max(0, low_rng_ - 1)
+        up_rng = 10 ** np.floor(np.log10(up_rng_)) if is_ratio(effect_size) else up_rng_ + 1
+        low_rng = 10 ** np.floor(np.log10(low_rng_)) if is_ratio(effect_size) else max(0, low_rng_ - 1)
 
         fig = px.scatter(
             df,
@@ -103,9 +104,9 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
             ),
             error_x_minus="lower_error",
             error_x="CI_width_hf",
-            log_x=True if effect_size in ["RR", "OR", "HR"] else False,
+            log_x=True if is_ratio(effect_size) else False,
             size_max=10,
-            range_x=[min(low_rng, 0.1), max([up_rng, 10])] if effect_size in ["RR", "OR", "HR"] else [low_rng, up_rng],
+            range_x=[min(low_rng, 0.1), max([up_rng, 10])] if is_ratio(effect_size) else [low_rng, up_rng],
             range_y=[-1, len(df.studlab) + 1],
             size=df.WEIGHT,
         )
@@ -116,8 +117,8 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
             y0=0,
             y1=1,
             xref="x",
-            x0=1 if effect_size in ["RR", "OR", "HR"] else 0,
-            x1=1 if effect_size in ["RR", "OR", "HR"] else 0,
+            x0=1 if is_ratio(effect_size) else 0,
+            x1=1 if is_ratio(effect_size) else 0,
             line=dict(color="black", width=1),
             layer="below",
         )
@@ -126,7 +127,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
             paper_bgcolor="rgba(0,0,0,0)",  # transparent bg
             plot_bgcolor="rgba(0,0,0,0)",
             showlegend=False,
-            xaxis_type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
+            xaxis_type="log" if is_ratio(effect_size) else "linear",
             modebar=dict(orientation="h", bgcolor="rgba(0,0,0,0.5)"),
             xaxis=dict(showgrid=False, tick0=0, title=""),
             yaxis=dict(showgrid=False, title=""),
@@ -198,7 +199,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
                     text=f"{effect_size}",
                 ),
                 dict(
-                    x=np.floor(np.log10(min(low_rng, 0.1))) if effect_size in ["RR", "OR", "HR"] else low_rng,
+                    x=np.floor(np.log10(min(low_rng, 0.1))) if is_ratio(effect_size) else low_rng,
                     ax=0,
                     y=0,
                     ay=-0.1,
@@ -214,7 +215,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
                     arrowcolor="black",
                 ),
                 dict(
-                    x=np.floor(np.log10(max([up_rng, 10]))) if effect_size in ["RR", "OR", "HR"] else up_rng,
+                    x=np.floor(np.log10(max([up_rng, 10]))) if is_ratio(effect_size) else up_rng,
                     ax=0,
                     y=0,
                     ay=-0.1,
@@ -230,7 +231,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
                     arrowcolor="green",
                 ),  # '#751225'
                 dict(
-                    x=np.floor(np.log10(min(low_rng, 0.1))) / 2 if effect_size in ["RR", "OR", "HR"] else low_rng/2,
+                    x=np.floor(np.log10(min(low_rng, 0.1))) / 2 if is_ratio(effect_size) else low_rng/2,
                     y=0,
                     xref="x",
                     yref="paper",
@@ -241,7 +242,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
                     showarrow=False,
                 ),
                 dict(
-                    x=np.floor(np.log10(max([up_rng, 10]))) / 2 if effect_size in ["RR", "OR", "HR"] else up_rng / 2,
+                    x=np.floor(np.log10(max([up_rng, 10]))) / 2 if is_ratio(effect_size) else up_rng / 2,
                     y=0,
                     xref="x",
                     yref="paper",
@@ -252,7 +253,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
                     showarrow=False,
                 ),
                 dict(
-                    x= 0 if effect_size not in ["RR", "OR", "HR"] else -0.2,
+                    x= 0 if not is_ratio(effect_size) else -0.2,
                     y=1,
                     xanchor="left",
                     yanchor="top",
@@ -437,7 +438,7 @@ def __show_forest_plot(cell, style_pair, forest_df, rowdata, effect_size):
             error_x=None,
             log_x=False,
             size_max=10,
-            range_x=[min(0, 0.1), max([1, 10])] if effect_size in ["RR", "OR", "HR"] else [df.CI_lower.min()-1, df.CI_upper.max()+1],
+            range_x=[min(0, 0.1), max([1, 10])] if is_ratio(effect_size) else [df.CI_lower.min()-1, df.CI_upper.max()+1],
             range_y=[-1, len(df.studlab) + 1],
             size=None,
         )

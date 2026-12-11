@@ -157,7 +157,7 @@ tab_forests = dcc.Tabs(
                                             },
                                         ),
                                         html.P(
-                                            "Add comparison-specific tau2",
+                                            "Add (direct) comparison-specific τ²",
                                             style={
                                                 "display": "inline-block",
                                                 "margin": "auto",

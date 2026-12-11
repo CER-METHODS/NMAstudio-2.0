@@ -286,6 +286,8 @@
     font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 2px;
+    /* a link inside the text: no padding (a global link style added space before and after it) */
+    padding: 0;
 }
 
 /* ---------- file drop zone ---------- */
@@ -1511,4 +1513,47 @@ button.panel-action.panel-zoom:hover {
 /* the options under a centred sub-title (e.g. effect size, outcome direction, effect modifiers) */
 .nma-modern .ui-choices {
     justify-content: center;
+}
+
+
+/* ---------- examples in empty fields (placeholders), on every page: light, so the field does not look filled ---- */
+input::placeholder,
+textarea::placeholder {
+    color: #b3bec8 !important;
+    font-weight: 400 !important;
+    font-style: italic;
+    opacity: 1;
+}
+/* drop-downs (react-select): the prompt shown while nothing is chosen */
+.Select-placeholder,
+.Select--multi .Select-placeholder {
+    color: #b3bec8 !important;
+    font-weight: 400 !important;
+    font-style: italic;
+}
+/* NMA-KIT tables: cells holding a prompt ("Enter a number", "Enter a reason"...) until a value is typed */
+.ag-cell.kt-cell-prompt {
+    color: #b3bec8 !important;
+    font-weight: 400 !important;
+    font-style: italic;
+}
+
+/* split of direct and indirect evidence by SIDDE running in the background (tools/sidde_jobs.py): Results and NMA-KIT; the boxes are the
+   info / warning boxes of the pages (ui-note) */
+.nma-modern .sidde-status-list:empty { display: none; }
+.nma-modern .sidde-status-list {
+    display: grid;
+    gap: 0.6em;
+    margin: 0.6em 0;
+}
+.nma-modern .sidde-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em;
+    margin-top: 0.6em;
+}
+.nma-modern .sidde-choice {
+    font-size: 0.9em;
+    padding: 0.3em 0.9em;
+    min-height: 0;
 }

@@ -185,7 +185,7 @@ layout = html.Div(
                             # a full page load (as the header links): after an in-page switch from Results, Dash did
                             # not start the analysis steps when the analysis window opened
                             # back to the import with the dataset and choices filled in (pages/setup.py restore_import)
-                            html.A("Import new data", href="/setup?edit=1",
+                            html.A("Import additional data", href="/setup?edit=1",
                                    className="ui-button-secondary results-analysis-link",
                                    title="Add outcomes, optional variables or effect modifiers to the imported "
                                          "data, without starting from the beginning"),
@@ -246,7 +246,7 @@ layout = html.Div(
                                 # a new analysis of the imported dataset (pages/setup_analysis.py); here rather than in
                                 # the title box, to leave room for the title. A full page load (as the header links):
                                 # after an in-page switch from Results, Dash did not start the analysis steps
-                                html.A("Setup new analysis", href="/setup-analysis",
+                                html.A("Setup new analysis", href="/setup-analysis?new=1",
                                        className="ui-button-secondary results-analysis-link results-new-analysis",
                                        title="Run a new analysis of the imported dataset (no need to import it again)"),
                             ],
@@ -317,6 +317,8 @@ layout = html.Div(
                 dbc.Row(id="warning_message", className="results-warning"),
                 # no potential effect modifiers chosen in Setup: transitivity cannot be evaluated
                 html.Div(id="results_em_warning"),
+                # node-splitting by SIDDE running in the background (tools/sidde_jobs.py)
+                html.Div(id="sidde_status_results", className="sidde-status-list"),
             ],
         ),
         # output target for the clientside network refit callback (see below)
@@ -495,7 +497,7 @@ layout = html.Div(
                                             # league tables: upload the CINeMA report (CINeMA page), next to Download
                                             dcc.Link(
                                                 html.Span([html.Span("↑", className="panel-action-glyph"),
-                                                           html.Span("Upload CINeMA report")], className="panel-action-inner"),
+                                                           html.Span("Provide CINeMA ratings")], className="panel-action-inner"),
                                                 href="/cinema", id="league-cinema-upload", className="panel-action panel-action-upload",
                                                 style={"display": "none"},  # shown for the league tables (show_league_cinema_upload)
                                             ),
@@ -769,7 +771,7 @@ layout = html.Div(
                                         # league table of two outcomes: upload the CINeMA reports (CINeMA page)
                                         dcc.Link(
                                                 html.Span([html.Span("↑", className="panel-action-glyph"),
-                                                           html.Span("Upload CINeMA report")], className="panel-action-inner"),
+                                                           html.Span("Provide CINeMA ratings")], className="panel-action-inner"),
                                                 href="/cinema", id="league-cinema-upload-both", className="panel-action panel-action-upload",
                                                 style={"display": "none"},  # shown for the league tables (show_league_cinema_upload)
                                             ),
@@ -2315,8 +2317,11 @@ def Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data, source=None, for
     Input("_outcome_select", "options"),
     Input("ranking_outcome_select2", "value"),
     State("net_data_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),   # P-score or SUCRA (the last analysis run)
+    State("results_source_STORAGE", "data"),      # (uploaded results: the score type given for them)
 )
-def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data):
+def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data, analysis_settings=None,
+                 source=None):
     """Generate ranking heatmap and scatter plots based on outcome selection."""
     print("[DEBUG ranking_plot] >>> CALLBACK ENTERED <<<")
     import plotly.express as px
@@ -2359,7 +2364,7 @@ def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data
         except (IndexError, KeyError, ValueError, TypeError):
             return False
 
-    msg = "No ranking results were uploaded for this outcome"
+    msg = "No ranking results for this outcome (not estimated, or not in the uploaded results)"
     if _no_scores(out_idx1):
         return empty_prompt_figure(msg), empty_prompt_figure(msg)
     if _no_scores(out_idx2):
@@ -2368,7 +2373,7 @@ def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data
             heat = __ranking_plot(ranking_data, out_number, out_idx1, options, out_idx1, net_data)[0]
         except Exception:
             heat = empty_prompt_figure(msg)
-        return heat, empty_prompt_figure("No ranking results were uploaded for the second outcome")
+        return heat, empty_prompt_figure("No ranking results for the second outcome")
 
     try:
         from tools.functions_ranking_plots import __ranking_plot
@@ -2376,8 +2381,12 @@ def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data
         result = __ranking_plot(
             ranking_data, out_number, out_idx1, options, out_idx2, net_data
         )
-        print(f"[DEBUG ranking_plot] SUCCESS - returning figures")
-        return result
+        # the figures are made with P-score labels: renamed when the scores are SUCRA (heatmap: all outcomes;
+        # scatter plot: the two outcomes compared)
+        from tools.analysis_options import score_label, relabel_scores
+        n_out = int(out_number or len(ranking_data) or 1)
+        return (relabel_scores(result[0], score_label(analysis_settings, source, range(n_out))),
+                relabel_scores(result[1], score_label(analysis_settings, source, [out_idx1, out_idx2])))
     except Exception as e:
         print(f"[ERROR ranking_plot] Exception: {e}")
         traceback.print_exc()
@@ -2387,6 +2396,23 @@ def ranking_plot(ranking_data, out_number, out_idx1, options, out_idx2, net_data
             plot_bgcolor="rgba(0,0,0,0)",
         )
         return empty_fig, empty_fig
+
+
+# ranking tabs: "P-scores" or "SUCRA" in their labels (the score of the last analysis run, or of the uploaded results)
+@callback(
+    Output("tab-rank1", "label"),
+    Output("tab-rank2", "label"),
+    Input("ranking_data_STORAGE", "data"),
+    Input("analysis_settings_STORAGE", "data"),
+    Input("results_source_STORAGE", "data"),
+    Input("subtabs-rank1", "value"),   # (Results page only: NMA-KIT has a graph with the id "tab-rank1")
+    State("number_outcomes_STORAGE", "data"),
+)
+def ranking_tab_labels(_ranking, analysis_settings, source, _tab, n_out):
+    from tools.analysis_options import score_label
+    label = score_label(analysis_settings, source, range(int(n_out or 1)))
+    name = {"P-score": "P-scores", "SUCRA": "SUCRA"}.get(label, "Ranking scores")
+    return f"{name} Heatmap", f"{name} Scatter plot"
 
 
 # ############ - Ranking subtabs visibility  - ###############
@@ -2642,13 +2668,13 @@ clientside_callback(
         var box = document.getElementById(trig.indexOf('lower-download') === 0 ? 'one-half-3' : 'one-half-2');
         if (!box) { return window.dash_clientside.no_update; }
         var visible = function(el) { return !!(el.offsetParent || (el.parentElement && el.parentElement.offsetParent)); };
-        // tables: existing export buttons (hidden) - league tables, side-splitting (all), data tables
+        // tables: existing export buttons (hidden) - league tables, direct and indirect evidence (all), data tables
         var exports = Array.prototype.slice.call(box.querySelectorAll(
             '#league-export, #league-export-both, #btn-netsplit-all, .dash-spreadsheet-menu button.export, button.export'
         )).filter(function(b) { return b.parentElement && b.parentElement.offsetParent !== null; });
         var seen = [];
         exports = exports.filter(function(b) { if (seen.indexOf(b) >= 0) { return false; } seen.push(b); return true; });
-        // consistency box: the side-splitting file already contains the design-by-treatment result
+        // consistency box: the direct and indirect evidence file already contains the design-by-treatment result
         if (exports.some(function(b) { return b.id === 'btn-netsplit-all'; })) {
             exports = exports.filter(function(b) { return !b.closest('#consistency-table'); });
         }
@@ -3925,13 +3951,14 @@ def league_both_outcome_options(league_data, outcome_names, page_outcome, num_ou
     State("outcome_names_STORAGE", "data"),
     State("results_source_STORAGE", "data"),
     State("forest_data_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),   # the options of the analysis (Set up analysis)
     prevent_initial_call=True,
     # the dropdowns are locked while R makes the table (a new choice cannot overtake it)
     running=[(Output("league_both_out1", "disabled"), True, False),
              (Output("league_both_out2", "disabled"), True, False)],
 )
 def choose_league_both_outcomes(a, b, section, league_data, net_data, outcome_names, source=None,
-                                forest_data=None):
+                                forest_data=None, analysis_settings=None):
     """Make the league table for two outcomes again (R, league_both) for the chosen pair: only when the league
     tables are shown (R takes a while; the pair changes with the page's outcome), and kept per pair."""
     if section != 2:
@@ -3960,8 +3987,10 @@ def choose_league_both_outcomes(a, b, section, league_data, net_data, outcome_na
                                     "league_table": table.to_json(orient="split")}
         return new, ""
     try:
+        from tools.analysis_options import options_for, options_key
         net_json = get_net_data_json(net_data)
-        data_key = hashlib.md5(net_json.encode("utf-8")).hexdigest()
+        # (the options of the analysis are part of the key: the same data with other options give other tables)
+        data_key = hashlib.md5((net_json + options_key(analysis_settings, -1)).encode("utf-8")).hexdigest()
         # the table shown now (e.g. made by the analysis) is kept too, so going back to it is immediate
         shown = (league_data.get("compared_outcomes") or {}).get("league_table")
         if shown and len(current) == 2 and (data_key, int(current[0]), int(current[1])) not in _LEAGUE_BOTH_CACHE:
@@ -3969,7 +3998,9 @@ def choose_league_both_outcomes(a, b, section, league_data, net_data, outcome_na
         key = (data_key, a, b)
         table = _LEAGUE_BOTH_CACHE.get(key)
         if table is None:
-            table = generate_league_table_both(pd.read_json(net_json, orient="split"), a, b)
+            net_df = pd.read_json(net_json, orient="split")
+            table = generate_league_table_both(net_df, a, b, options_for(analysis_settings, net_df, a),
+                                               options_for(analysis_settings, net_df, b))
             _LEAGUE_BOTH_CACHE[key] = table
     except Exception as e:
         return no_update, f"The table could not be made for these outcomes: {e}"
@@ -4045,8 +4076,9 @@ def show_rankogram_tab(selected):
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
     State("results_source_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),   # the options of the analysis (Set up analysis)
 )
-def update_rankograms(selected, outcome_idx, nodes, net_data, outcome_names, source=None):
+def update_rankograms(selected, outcome_idx, nodes, net_data, outcome_names, source=None, analysis_settings=None):
     """Probability of each rank (netmeta::rankogram) for the outcome chosen above; only the interventions
     selected in the network graph when some are."""
     if selected != 3:
@@ -4059,6 +4091,9 @@ def update_rankograms(selected, outcome_idx, nodes, net_data, outcome_names, sou
     names = outcome_names if isinstance(outcome_names, list) else []
     name = names[k] if k < len(names) and names[k] else f"outcome {k + 1}"
     selected_treats = {n.get("id") for n in (nodes or []) if isinstance(n, dict)}
+    from tools.analysis_options import ranking_skipped
+    if ranking_skipped(analysis_settings, source):
+        return rankogram_prompt("No ranking was estimated: \u201cNo ranking results\u201d was chosen in Set up analysis")
     if isinstance(source, dict) and source.get("results") == "uploaded" and not source.get("rankograms"):
         # uploaded results: the rankograms only when NMAstudio was asked to compute them (from the study data)
         return rankogram_prompt("The rankograms are not available: the results were uploaded<br>"
@@ -4068,8 +4103,46 @@ def update_rankograms(selected, outcome_idx, nodes, net_data, outcome_names, sou
         nd = pd.read_json(net_json, orient="split")
         dcol = f"outcome{k + 1}_direction"
         direction = str(nd[dcol].dropna().iloc[0]) if dcol in nd.columns and nd[dcol].notna().any() else "beneficial"
-        res = compute_rankogram(net_json, k, direction)
+        res = compute_rankogram(net_json, k, direction, analysis_settings)
     except Exception as e:  # e.g. too few interventions or an R error
         print(f"[rankograms] {type(e).__name__}: {e}")
         return rankogram_prompt("The rankograms could not be computed for this outcome")
     return rankogram_figure(res, name, selected_treats)
+
+
+
+@callback(
+    Output("sidde_status_results", "children"),
+    Input("sidde_jobs_STORAGE", "data"),
+)
+def sidde_status_results(store):
+    """SIDDE running / waiting / the question after the time limit (tools/sidde_jobs.py)."""
+    from tools.sidde_jobs import status_children
+    return status_children(store)
+
+
+
+@callback(
+    Output("netsplit_sidde_note", "children"),
+    Input("_outcome_select", "value"),
+    Input("sidde_jobs_STORAGE", "data"),
+)
+def netsplit_sidde_note(outcome_idx, sidde_store):
+    """The split of direct and indirect evidence by SIDDE still running for the outcome shown (tools/sidde_jobs.py): a message at the place of
+    the table of direct and indirect evidence (empty until it has finished)."""
+    job = ((sidde_store or {}).get("jobs") or {}).get(str(int(outcome_idx or 0))) or {}
+    state = job.get("state")
+    if state in ("queued", "running"):
+        return html.Div([html.Span("i", className="ui-note-icon"),
+                         html.Span("Waiting for the SIDDE method to finish: the split of direct and indirect evidence will be "
+                                   "shown here when it has finished.")], className="ui-note results-not-available")
+    if state == "backcalc":
+        return html.Div([html.Span("i", className="ui-note-icon"),
+                         html.Span("The split of direct and indirect evidence by back-calculation (SIDE) is being computed: the "
+                                   "results will be shown "
+                                   "here in a moment.")], className="ui-note results-not-available")
+    if state in ("ask", "timeout", "error"):
+        return html.Div([html.Span("!", className="ui-note-icon nma-warning-icon"),
+                         html.Span("SIDDE has not finished: choose what to do in the message at the top of the "
+                                   "page.")], className="ui-note nma-warning-note results-not-available")
+    return None

@@ -11,6 +11,7 @@ import base64
 import io
 
 from tools.functions_project_setup import __upload_cinema
+from tools.ui_components import empty_state
 
 dash.register_page(__name__, path="/cinema", name="CINeMA")
 
@@ -45,7 +46,7 @@ def _choice_label(icon, title, text, badge=None, extra=None):
     )
 
 
-layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children=[
+_cinema_main = html.Div(id="cinema_main_content", children=[
                     dcc.Location(id="cinema_location", refresh=True),
                     # CINeMA info header (same compact header as the setup page)
                     html.Div(
@@ -74,7 +75,11 @@ layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children
                                 {"label": _choice_label(
                                     "\u2713", "Run the evaluation in NMAstudio",
                                     "Judge the six CINeMA domains for each comparison here, with the results of "
-                                    "your analysis."), "value": "evaluate"},
+                                    "your analysis.",
+                                    # (in the card, as "Open CINeMA" in the other one; cinema_go2 below)
+                                    extra=html.Button("Go to the evaluation \u2192", id="cinema_go2", n_clicks=0,
+                                                      type="button", className="ui-button cinema-open")),
+                                 "value": "evaluate"},
                                 {"label": _choice_label(
                                     "\u21ea", "Upload CINeMA reports",
                                     "Evaluate the confidence in the CINeMA web application and upload the report "
@@ -156,8 +161,6 @@ layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children
                             ),
                             # the demo project: small differences from its stored results (cinema_demo_note)
                             html.Div(id="cinema_demo_note", className="cinema-missing", style={"display": "none"}),
-                            html.Button("Go to the evaluation \u2192", id="cinema_go2", n_clicks=0, type="button",
-                                        className="ui-button cinema-go-panel"),
                         ],
                         id="cinema_evaluate_panel",
                         className="cinema-panel cinema-soon",
@@ -351,3 +354,37 @@ def cinema_demo_mode(forest_data, cinema):
     done = isinstance(cinema, dict) and any(cinema.get(k) for k in ("split", "est", "rb", "report", "swd", "sl",
                                                                       "ind", "imp", "het", "inc"))
     return no_update if done else "upload"
+
+
+
+# no analysis results yet: a message instead of the page (as Results and NMA-KIT)
+layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children=[
+    html.Div(
+        id="cinema_not_ready_placeholder",
+        className="nma-modern ui-empty-page",
+        style={"display": "none"},
+        children=empty_state(
+            "CINeMA",
+            "CINeMA needs analysis results",
+            "The confidence in the results of each comparison is evaluated with CINeMA, here in NMAstudio or by "
+            "uploading the CINeMA reports, so this page becomes available once an analysis has been run.",
+            steps=[
+                "Go to Setup and upload your dataset (or load the Psoriasis demo project).",
+                "Complete the setup steps and click Run analysis.",
+                "When the analysis has finished, come back to this page.",
+            ],
+        ),
+    ),
+    _cinema_main,
+])
+
+
+@callback(
+    Output("cinema_not_ready_placeholder", "style"),
+    Output("cinema_main_content", "style"),
+    Input("results_ready_STORAGE", "data"),
+)
+def cinema_has_data(results_ready):
+    """No analysis results yet: the message only (as Results and NMA-KIT)."""
+    ok = bool(results_ready)
+    return ({"display": "none"}, {}) if ok else ({}, {"display": "none"})

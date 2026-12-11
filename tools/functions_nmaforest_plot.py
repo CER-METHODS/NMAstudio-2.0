@@ -1,3 +1,4 @@
+from tools.effect_measures import is_ratio
 import numpy as np, pandas as pd
 import plotly.express as px, plotly.graph_objects as go
 from tools.utils import get_net_data_json
@@ -142,7 +143,7 @@ def __TapNodeData_fig(
 
         # ---------- draw (shared look: tools/forest_plot_builder.py) ----------
         df = df.sort_values(by=effect_size, ascending=True)
-        log = effect_size in ("RR", "OR", "HR")
+        log = is_ratio(effect_size)
         rows = [
             {
                 "label": r["Treatment"], "est": r[effect_size], "lo": r["CI_lower"], "hi": r["CI_upper"],
@@ -177,7 +178,17 @@ def __TapNodeData_fig(
             # the box shows the reference above the plot; downloaded images get it as a title
             download_title=f"Network forest plot – reference treatment: {treatment}",
         )
-        style.update({"height": height})
+        # the comparison-specific τ² column: the figure is made wider by the width of the column (the box scrolls left /
+        # right) instead of the plot getting narrower (forest_figure takes the columns from the plot's width)
+        from tools.forest_plot_builder import min_figure_width
+        if add_tau:
+            from tools.forest_plot_builder import CHAR_PX
+            texts = ["τ² (pairwise)"] + [("–" if pd.isna(t) else f"{t:.2f}") for t in df["tau2_pw"]]
+            extra = int((max(len(t) for t in texts) + 2) * CHAR_PX)
+            style.update({"height": height, "width": f"calc(98% + {extra}px)",
+                          "minWidth": f"max(calc(98% + {extra}px), {min_figure_width(fig)}px)"})
+        else:
+            style.update({"height": height, "width": "98%", "minWidth": f"{min_figure_width(fig)}px"})
         return fig, style
 
     return empty_prompt_figure(
@@ -328,8 +339,8 @@ def __TapNodeData_fig_bidim(
             ],
         )
 
-    xlog = effect_size in ("RR", "OR", "HR")
-    xlog2 = effect_size_2 in ("RR", "OR", "HR")
+    xlog = is_ratio(effect_size)
+    xlog2 = is_ratio(effect_size_2)
     up_rng_raw, low_rng_raw = df.CI_upper.max(), df.CI_lower.min()
     up_rng = 10 ** np.floor(np.log10(up_rng_raw)) if xlog else up_rng_raw
     low_rng = 10 ** np.floor(np.log10(low_rng_raw)) if xlog else low_rng_raw

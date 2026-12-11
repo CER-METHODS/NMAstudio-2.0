@@ -111,9 +111,45 @@ def __generate_xlsx_league(n_clicks, leaguedata, table_format="xlsx"):
     ######### return dash.dcc.send_data_frame(writer.close(), filename="league_table.xlsx")
 
 
+# the colours of the rows of the table of direct and indirect evidence by p-value (as on the Results page,
+# assets/Tabs/tabconsistency.py): p <= 0.05, 0.05 < p <= 0.10
+P_COLOURS = ((0.05, "#fbe2dc"), (0.10, "#fcefd4"))
+
+
+def _netsplit_xlsx(df):
+    """The table of direct and indirect evidence as an Excel file, its rows coloured by p-value as on the Results
+    page (a CSV file cannot keep colours)."""
+    import io
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="xlsxwriter") as writer:
+        sheet = "Direct and indirect"
+        df.to_excel(writer, sheet_name=sheet)
+        book, ws = writer.book, writer.sheets[sheet]
+        fills = [(lim, book.add_format({"bg_color": col})) for lim, col in P_COLOURS]
+        pcol = list(df.columns).index("p-value") + 1 if "p-value" in df.columns else None
+        ws.set_column(0, 0, 22)
+        ws.set_column(1, len(df.columns), 14)
+        if pcol is not None:
+            for r, p in enumerate(pd.to_numeric(df["p-value"], errors="coerce"), start=1):
+                if pd.isna(p):
+                    continue
+                fmt = next((f for lim, f in fills if p <= lim), None)
+                if fmt is not None:
+                    ws.set_row(r, None, fmt)
+                    # (cells already written keep their own format: written again with the row's)
+                    ws.write(r, 0, df.index[r - 1], fmt)
+                    for c, v in enumerate(df.iloc[r - 1].tolist(), start=1):
+                        if pd.isna(v):
+                            ws.write_blank(r, c, None, fmt)
+                        else:
+                            ws.write(r, c, v, fmt)
+            ws.write(len(df) + 2, 0, "Rows: p-value ≤ 0.05 (red), 0.05 < p-value ≤ 0.10 (orange)")
+    return buf.getvalue()
+
+
 def __generate_csv_consistency(n_nlicks, outcome_idx, consistencydata_all, table_format="csv", global_data=None,
                                forest_data=None):
-    """Full side-splitting table download: CSV, or Excel when table_format == "xlsx"."""
+    """Full table of direct and indirect evidence download: CSV, or Excel when table_format == "xlsx"."""
     button_trigger = False
     triggered = [tr["prop_id"] for tr in dash.callback_context.triggered]
     if "btn-netsplit-all.n_clicks" in triggered:
@@ -162,11 +198,8 @@ def __generate_csv_consistency(n_nlicks, outcome_idx, consistencydata_all, table
             ]  # Remove unnamed columns
             # the side-splitting table only (the design-by-treatment result is not included)
             if table_format == "xlsx":
-                return dash.dcc.send_data_frame(
-                    df.to_excel, filename="side_splitting.xlsx",
-                    sheet_name="Side-splitting", engine="xlsxwriter",
-                )
-            return dash.dcc.send_data_frame(df.to_csv, filename="side_splitting.csv")
+                return dash.dcc.send_bytes(_netsplit_xlsx(df), filename="direct_indirect_evidence.xlsx")
+            return dash.dcc.send_data_frame(df.to_csv, filename="direct_indirect_evidence.csv")
 
     else:
         return None

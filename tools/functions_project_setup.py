@@ -12,6 +12,7 @@ options_outcomes = [
 options_effect_size_cont = [
     {"label": "MD", "value": "MD"},
     {"label": "SMD", "value": "SMD"},
+    {"label": "ROM", "value": "ROM"},
 ]
 # time-to-event outcomes (inverse variance data only): hazard ratio
 options_effect_size_tte = [
@@ -20,6 +21,7 @@ options_effect_size_tte = [
 options_effect_size_bin = [
     {"label": "OR", "value": "OR"},
     {"label": "RR", "value": "RR"},
+    {"label": "RD", "value": "RD"},
 ]
 options_outcome_direction = [
     {"label": "beneficial", "value": "beneficial"},
@@ -555,7 +557,7 @@ def __second_options(
 
 
 def _preset_value(preset, key, i, allowed=None):
-    """A choice saved by the last import ("Import new data", pages/setup.py), or None: preset[key][i], kept
+    """A choice saved by the last import ("Import additional data", pages/setup.py), or None: preset[key][i], kept
     only if it is still possible (allowed: the columns or options it must be one of)."""
     try:
         v = (preset or {}).get(key, [])[i]
@@ -677,7 +679,7 @@ def __selectbox1_options(search_value_format, contents, filename, preset=None):
         ]
 
     vars_names = [[f"{search_value_format}.{c}" for c in col_vars[0]]]
-    # "Import new data": the columns chosen in the last import (same format, still in the dataset)
+    # "Import additional data": the columns chosen in the last import (same format, still in the dataset)
     if not (preset and preset.get("format") == search_value_format):
         preset = None
     columns = list(data_user.columns)
@@ -760,7 +762,7 @@ def __outcomes_type(number_outcomes, click, preset=None, data_format=None):
                                 # time-to-event: with inverse variance data (log hazard ratios and their SE)
                                 options=options_outcomes + ([dict(label="time-to-event", value="time-to-event")]
                                                             if data_format == "iv" else []),
-                                value=_preset_value(preset, "types", i),  # "Import new data": as before
+                                value=_preset_value(preset, "types", i),  # "Import additional data": as before
                                 className="ui-choices",
                             ),
                             dcc.Input(
@@ -773,7 +775,7 @@ def __outcomes_type(number_outcomes, click, preset=None, data_format=None):
                         className="setup-outcome-row",
                     ),
                 ],
-                className="setup-outcome",
+                className="setup-outcome setup-option",   # (name on the left, choices on the right: setup.css)
                 id={"type": "outcometype_display", "index": f"{i}"},
             )
             for i in range(number_outcomes)
@@ -961,7 +963,7 @@ def __variable_selection(
             col_vars[i] = [effect_name, "Standard error of the treatment effect",
                            "No. of participants" + a1 + " (optional)", "No. of participants" + a2 + " (optional)"]
 
-    # "Import new data": the choices of the last import for each outcome of the same type (same format)
+    # "Import additional data": the choices of the last import for each outcome of the same type (same format)
     if not (preset and preset.get("format") == data_format):
         preset = None
     columns = list(data_user.columns)
@@ -1004,24 +1006,43 @@ def __variable_selection(
                     ],
                     className="setup-pager-header",
                 ),
-                html.P(["Effect size", html.Span(" *", className="ui-required", title="Required")], className="ui-subtitle"),
-                dcc.RadioItems(
-                    id={"type": "effectselectors", "index": f"{i}"},
-                    options=options_effect_size_cont
-                    if outcometype[i] == "continuous"
-                    else options_effect_size_tte if outcometype[i] == "time-to-event"
-                    else options_effect_size_bin,
-                    value=_preset_value(preset, "effect", i) if same(i) else None,
-                    className="ui-choices",
+                # the effect size: not asked here, chosen on Set up analysis (pages/setup_analysis.py) for every
+                # format; the import keeps a default of the type of the outcome (OR / MD / HR)
+                html.Div(
+                    [
+                        html.P(["Effect size", html.Span(" *", className="ui-required", title="Required")],
+                               className="ui-subtitle"),
+                        dcc.RadioItems(
+                            id={"type": "effectselectors", "index": f"{i}"},
+                            options=options_effect_size_cont
+                            if outcometype[i] == "continuous"
+                            else options_effect_size_tte if outcometype[i] == "time-to-event"
+                            else options_effect_size_bin,
+                            value=(_preset_value(preset, "effect", i) if same(i) else None)
+                            or ("MD" if outcometype[i] == "continuous" else
+                                "HR" if outcometype[i] == "time-to-event" else "OR"),
+                            className="ui-choices",
+                        ),
+                    ],
+                    className="setup-option",
+                    # never asked here: the measure is chosen on Set up analysis for every format (arm data are
+                    # converted to it, effect estimates are labelled with it); the import keeps one of the type
+                    style={"display": "none"},
                 ),
-                html.P(["Outcome direction", html.Span(" *", className="ui-required", title="Required")], className="ui-subtitle"),
-                dcc.RadioItems(
-                    id={"type": "directionselectors", "index": f"{i}"},
-                    options=options_outcome_direction,
-                    value=_preset_value(preset, "direction", i) if same(i) else None,
-                    className="ui-choices",
+                html.Div(
+                    [
+                        html.P(["Outcome direction", html.Span(" *", className="ui-required", title="Required")],
+                               className="ui-subtitle"),
+                        dcc.RadioItems(
+                            id={"type": "directionselectors", "index": f"{i}"},
+                            options=options_outcome_direction,
+                            value=_preset_value(preset, "direction", i) if same(i) else None,
+                            className="ui-choices",
+                        ),
+                    ],
+                    className="setup-option",
                 ),
-                html.P("Variables", className="ui-subtitle"),
+                html.P("Variables", className="ui-subtitle setup-section-title"),
                 html.Div(
                     [
                         html.Div(
@@ -1088,14 +1109,14 @@ def __variable_selection(
                 html.Div(
                     [
                         html.Button(
-                            "← Previous",
+                            "← Previous outcome",
                             n_clicks=0,
                             id={"type": "outcomeprevious", "index": f"{i}"},
                             disabled=True if i == 0 else False,
                             className="ui-button-secondary",
                         ),
                         html.Button(
-                            "Next →",
+                            "Next outcome →",
                             n_clicks=0,
                             id={"type": "outcomebutton", "index": f"{i}"},
                             disabled=True,
@@ -1157,7 +1178,7 @@ def __effect_modifier_options(
         return selectors_ef
 
 
-# ---------- "Import new data" for projects without saved import choices ----------
+# ---------- "Import additional data" for projects without saved import choices ----------
 def infer_import_settings(raw_df, net_df, number_outcomes, outcome_names, effect_modifiers):
     """The import choices of a project that has none saved (the demo, or a project imported or saved before
     they were kept): reconstructed from the analysed data. Format and overall columns from the values they
@@ -1215,7 +1236,7 @@ def infer_import_settings(raw_df, net_df, number_outcomes, outcome_names, effect
     types, effect, direction = [], [], []
     for k in range(1, n + 1):
         es = str(net_df[f"effect_size{k}"].dropna().iloc[0]) if f"effect_size{k}" in net_df and net_df[f"effect_size{k}"].notna().any() else None
-        types.append("continuous" if es in ("MD", "SMD") else "binary" if es else None)
+        types.append("continuous" if es in ("MD", "SMD", "ROM") else "binary" if es else None)
         effect.append(es)
         d = net_df[f"outcome{k}_direction"].dropna() if f"outcome{k}_direction" in net_df else pd.Series(dtype=str)
         direction.append(str(d.iloc[0]) if not d.empty else None)
@@ -1251,6 +1272,9 @@ def infer_import_settings(raw_df, net_df, number_outcomes, outcome_names, effect
                         if effect[k - 1] == "RR":
                             est = np.log(e1 / n1) - np.log(e2 / n2)
                             sev = np.sqrt(1 / e1 - 1 / n1 + 1 / e2 - 1 / n2)
+                        elif effect[k - 1] == "RD":
+                            est = e1 / n1 - e2 / n2
+                            sev = np.sqrt(e1 / n1 * (1 - e1 / n1) / n1 + e2 / n2 * (1 - e2 / n2) / n2)
                         else:
                             est = np.log(e1 / (n1 - e1)) - np.log(e2 / (n2 - e2))
                             sev = np.sqrt(1 / e1 + 1 / (n1 - e1) + 1 / e2 + 1 / (n2 - e2))

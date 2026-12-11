@@ -456,6 +456,42 @@
     max-width: 1040px;
     margin: 1em auto;
 }
+/* a step of the set-up (1. type of analysis, ...): numbered title, question, choices */
+.analysis-page .ui-card.analysis-step {
+    max-width: 1040px;
+    margin: 1em auto;
+    padding: 1.4em 1.6em 1.6em;
+}
+.analysis-page .analysis-step-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+}
+.analysis-page .analysis-step-number {
+    display: grid;
+    place-items: center;
+    width: 1.8em;
+    height: 1.8em;
+    font-weight: 700;
+    color: #fff;
+    background: var(--c-primary);
+    border-radius: 50%;
+}
+.analysis-page .analysis-step-title {
+    margin: 0;
+    font-size: 1.25em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+.analysis-page .analysis-question {
+    margin: 0.6em 0 1em;
+    color: var(--c-ink-muted);
+}
+.analysis-page .analysis-package {
+    font-size: 0.8em;
+    font-weight: 500;
+    color: var(--c-ink-muted);
+}
 
 /* "Upload your results" (pages/setup_analysis.py) */
 .analysis-page .analysis-upload {
@@ -874,4 +910,309 @@
     margin-top: 2px;
     font-size: 0.86em;
     color: var(--c-ink-muted);
+}
+
+/* Set up analysis (pages/setup_analysis.py): the steps of the import page (cards, side notes, pills) */
+.analysis-page .analysis-outcomes-title {
+    font-weight: 600;
+    color: var(--c-ink);
+}
+.analysis-page .analysis-outcomes-list {
+    margin: 0.3em 0 0;
+    padding-left: 1.2em;
+}
+.analysis-page .analysis-outcomes-list li,
+.analysis-page .analysis-outcomes-list b {
+    color: var(--c-ink);
+    opacity: 1;
+}
+.analysis-page .analysis-option:not(.is-hidden) ~ .analysis-option:not(.is-hidden) {
+    margin-top: 1em;
+}
+.analysis-page .analysis-help {
+    margin: 0 0 0.5em;
+}
+.analysis-page .analysis-help:last-child { margin-bottom: 0; }
+/* under the choices of an option, in its card: what the data or the model allow */
+.analysis-page .analysis-option-note {
+    max-width: 34em;
+    margin: 0.55em auto 0;
+    padding: 0.45em 0.8em;
+    font-size: 0.86em;
+    line-height: 1.45;
+    color: var(--c-accent-dark, #b4532a);
+    background: var(--c-accent-soft, #fdeee8);
+    border-radius: var(--radius-md, 8px);
+}
+.analysis-page .analysis-option-note:empty { display: none; }
+/* an option the data or the model make irrelevant: greyed out (the side note says why) */
+.analysis-page .analysis-option.is-not-used .ui-choices {
+    pointer-events: none;   /* (the choices themselves are disabled: faded by the rule for disabled choices) */
+}
+.analysis-page .analysis-run-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75em;
+    margin-top: 0.5em;
+}
+.analysis-page .analysis-run-row .setup-run-button { margin: 0; }
+/* a choice the data do not allow (e.g. a binary model without arm-level data) */
+.analysis-page .ui-choices label:has(input:disabled) {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+/* step 1 (type of analysis): the two cards of the choice across the whole width, no side note */
+.analysis-page .analysis-step-wide {
+    grid-template-columns: minmax(0, 1fr);
+}
+.analysis-page .analysis-choices { text-align: left; }
+/* the synthesis model of a type of data not in the dataset */
+.analysis-page .analysis-option.is-hidden { display: none; }
+/* "Your outcomes": the same size as the other notes */
+.analysis-page .analysis-outcomes .ui-note { font-size: 1em; }
+.analysis-page .analysis-outcomes-list { font-size: 1em; }
+.analysis-page .analysis-outcomes-list li { margin-top: 0.15em; }
+/* the last step (run the analysis): a narrower card, centred */
+.analysis-page .analysis-step-run { max-width: 680px; }
+.analysis-page .analysis-outcomes-list li { font-size: 16px; line-height: 1.5; }
+/* Import existing results: the effect measure of the results of an outcome */
+.analysis-page .upload-measure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em 1em;
+    margin: 0.3em 0 0.6em;
+}
+/* Set up analysis: citations in the side notes, linked to the publications */
+.analysis-page .analysis-ref {
+    color: var(--c-primary-dark);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.analysis-page .analysis-ref:hover { color: var(--c-primary); }
+/* Data import and Set up analysis: the line linking the steps runs the whole way from one card to the next (also
+   beside a side note taller than its card): drawn through a step followed by a visible connector, behind its card
+   (white, so it hides it), and the connectors between the steps without gaps */
+.setup-page .setup-step:not([style*="none"]):has(~ .setup-connector:not([style*="none"])) {
+    background-image: linear-gradient(color-mix(in srgb, var(--c-primary) 35%, transparent),
+                                      color-mix(in srgb, var(--c-primary) 35%, transparent));
+    background-repeat: no-repeat;
+    background-size: 2px 100%;
+    background-position: 50% 0;
+}
+.setup-page .setup-step:not([style*="none"]):has(~ .setup-connector:not([style*="none"])) {
+    margin-bottom: 0;
+}
+/* the line down to the Submit buttons without a gap */
+.setup-page .setup-connector + #run_button {
+    margin-top: 0;
+}
+.setup-page .setup-connector {
+    margin: 0 auto;
+}
+.setup-page .setup-connector span {
+    height: 2em;
+    opacity: 1;
+    background: color-mix(in srgb, var(--c-primary) 35%, transparent);
+}
+.setup-page .setup-step > .ui-card {
+    position: relative;   /* above the line */
+}
+/* Set up analysis: the outcome shown (its steps below), with Previous / Next (as the outcomes of the import page) */
+.analysis-page .analysis-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1em;
+    max-width: 1040px;   /* the width of the steps (card and info box), as .setup-step */
+    margin: 0 auto;
+    padding: 0.85em 1.2em;
+    /* distinct from the step cards: the outcome whose steps follow */
+    background: var(--c-primary-soft);
+    border: 2px solid var(--c-primary);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    scroll-margin-top: 1.5em;   /* (Previous / Next scroll here) */
+}
+.analysis-page .analysis-pager-label {
+    font-size: 0.95em;
+    font-weight: 700;
+    padding: 0.3em 0.9em;
+    color: #fff;
+    background: var(--c-primary);
+}
+/* "Restore the defaults for this outcome", in the bottom outcome bar */
+.analysis-page .analysis-pager .analysis-reset-outcome {
+    margin-left: auto;
+}
+.analysis-page #analysis_pager2 {
+    flex-wrap: wrap;
+}
+/* Set up analysis and Data import: the number and title of each card on the left, with more space before its
+   content */
+.nma-modern.setup-page .ui-card-header,
+.nma-modern.setup-page .setup-step-details .ui-card-header {
+    justify-content: flex-start;
+    margin-bottom: 1.1em;
+}
+/* the buttons of the outcome bar: the size of the other small buttons */
+.analysis-page .analysis-pager .ui-button,
+.analysis-page .analysis-pager .ui-button-secondary {
+    font-size: 0.9em;
+    padding: 0.35em 0.9em;
+    min-height: 0;
+}
+/* "Skip this outcome": centred, with space before the first step of the outcome */
+.analysis-page .analysis-skip-row {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4em;
+    margin: 0.2em auto 1em;
+}
+/* no space when its note is hidden (the outcome not skipped): the same gap as between the other cards */
+.analysis-page .analysis-skip-row:not(:has(> :not([style*="none"]))) {
+    margin: 0;
+}
+/* "Skip this outcome": larger */
+.analysis-page .analysis-skip-row .ui-choices label {
+    font-size: 1.1em;
+    padding: 0.55em 1.2em;
+}
+.analysis-page .analysis-skip-row .ui-choices input {
+    transform: scale(1.2);
+}
+/* the top outcome bar: Previous on the left, the outcome (Next in the bottom bar) */
+.analysis-page #analysis_pager #analysis_outcome_next {
+    display: none;
+}
+/* "Skip this outcome" in the top outcome bar, next to the outcome */
+.analysis-page .analysis-skip-slot .ui-choices {
+    margin: 0;
+}
+.analysis-page .analysis-skip-slot .ui-choices label {
+    font-size: 0.95em;
+    padding: 0.35em 0.9em;
+    background: #fff;
+}
+.analysis-page .analysis-skip-slot .ui-choices input {
+    transform: none;
+}
+/* the top outcome bar: "Use default analysis" and "Skip this outcome", smaller, next to the outcome */
+.analysis-page .analysis-outcome-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+}
+.analysis-page .analysis-skip-slot .ui-choices label {
+    font-size: 0.82em;
+    padding: 0.3em 0.75em;
+}
+/* the analysis options card: what the default analysis is, under the choices */
+.analysis-page .analysis-default-hint {
+    margin-top: 0.9em;
+    text-align: center;
+    font-size: 0.85em;
+    color: var(--c-text-muted, #6b7280);
+}
+
+/* Set up analysis, the option cards (beside an info box): more room around the names, the choices and between the
+   options, so a card is closer to the height of its info box (less space below it) */
+.analysis-page .setup-step-details:not(.analysis-step-run) > .ui-card {
+    padding: 1.7em 1.8em 2.1em;
+}
+/* Set up analysis and Data import: an option: its name in a column on the left, its choices (and their note) on the right; a thin line between the
+   options of a card */
+.setup-page :is(.analysis-option, .setup-option) {
+    display: grid;
+    grid-template-columns: 9.5em minmax(0, 1fr);
+    column-gap: 1.2em;
+    align-items: start;
+    margin-top: 1.3em;
+    text-align: left;
+}
+.setup-page :is(.analysis-option, .setup-option) > .ui-subtitle {
+    grid-column: 1;
+    margin: 0 !important;
+    padding-top: 0.45em;
+    text-align: left;
+    font-size: 0.95em;
+    font-weight: 700;
+    color: var(--c-primary-dark);
+}
+.setup-page :is(.analysis-option, .setup-option) > .ui-choices {
+    grid-column: 2;
+    flex-direction: column;   /* one choice per line */
+    align-items: flex-start;
+    row-gap: 0.5em;
+    margin: 0;
+}
+.setup-page :is(.analysis-option, .setup-option) > .ui-choices label {
+    max-width: 100%;   /* a long choice (SIDDE) wraps inside the card */
+}
+.setup-page :is(.analysis-option, .setup-option) > .analysis-option-note {
+    grid-column: 2;
+    max-width: none;
+    margin: 0.6em 0 0;
+}
+.setup-page :is(.analysis-option, .setup-option):not(.is-hidden):not([style*="none"]) ~ :is(.analysis-option, .setup-option):not(.is-hidden):not([style*="none"]) {
+    margin-top: 1.2em;
+    padding-top: 1.2em;
+    border-top: 1px solid var(--c-border);
+}
+.setup-page .analysis-page .analysis-option.is-hidden { display: none; }
+@media (max-width: 700px) {
+    .setup-page :is(.analysis-option, .setup-option) { grid-template-columns: minmax(0, 1fr); }
+    .setup-page :is(.analysis-option, .setup-option) > .ui-subtitle,
+    .setup-page :is(.analysis-option, .setup-option) > .ui-choices,
+    .setup-page :is(.analysis-option, .setup-option) > .analysis-option-note { grid-column: 1; }
+    .setup-page :is(.analysis-option, .setup-option) > .ui-subtitle { padding: 0 0 0.5em; }
+}
+
+/* Data import: the names of the fields (overall variables, variables of an outcome) as the names of the options: in a
+   left column, left-aligned; the outcome shown, the project details and "Variables" on the left too */
+.nma-modern.setup-page .ui-field,
+.nma-modern.setup-page:not(.analysis-page) .setup-option {
+    grid-template-columns: 11.5em minmax(0, 1fr);
+    column-gap: 1.2em;
+}
+.nma-modern.setup-page .ui-field-label {
+    text-align: left;
+    font-size: 0.95em;
+    font-weight: 600;
+    color: var(--c-primary-dark);
+}
+.nma-modern.setup-page .ui-card .ui-subtitle,
+.nma-modern.setup-page .ui-card .setup-pager-header {
+    text-align: left;
+    justify-content: flex-start;
+}
+.setup-page .ui-card .setup-section-title {
+    margin: 1.2em 0 0.7em !important;
+    padding-top: 1.2em;
+    border-top: 1px solid var(--c-border);
+    font-weight: 700;
+    color: var(--c-primary-dark);
+}
+.setup-page .setup-outcome.setup-option {
+    margin-top: 0;
+}
+
+/* Data import: the outcome shown in "Effect size, direction and variables" (e.g. "QoL · outcome 2 of 2"), larger */
+.nma-modern.setup-page:not(.analysis-page) .setup-outcome-panel .setup-pager-label {
+    padding: 0.3em 0.85em;
+    font-size: 0.95em;
+}
+
+/* Data import: the outcome shown, in the middle of its box */
+.nma-modern.setup-page .ui-card .setup-outcome-panel .setup-pager-header {
+    justify-content: center;
+    text-align: center;
+}
+
+/* Set up analysis: Bayesian chosen, "coming soon", under the two choices */
+.analysis-page .analysis-bayes-note {
+    max-width: 760px;
+    margin: 1em auto 0;
 }

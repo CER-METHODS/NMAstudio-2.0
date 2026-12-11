@@ -147,7 +147,7 @@ def _info_content(box):
                 html.Li([html.B("Major concerns: "), "it crosses two more boundaries (e.g. a confidence interval on "
                                                      "one side, a prediction interval reaching clinically important "
                                                      "effects on the other)."]),
-            ]), html.P([html.B("Add comparison-specific tau2: "),
+            ]), html.P([html.B("Add (direct) comparison-specific τ²: "),
                         "adds a column \u03c4\u00b2 with the heterogeneity variance of the pairwise meta-analysis of "
                         "each direct comparison (as in the Results forest plots); \u201c\u2013\u201d for "
                         "comparisons with fewer than two studies or without direct evidence. It is for information: "
@@ -155,7 +155,7 @@ def _info_content(box):
             _section("Incoherence", html.P(
                 "The direct (dark grey) and indirect (light grey) estimates of each comparison, with the range of "
                 "equivalence."), html.Ul([
-                html.Li([html.B("Direct and indirect evidence: "), "node-splitting (SIDE) p-value \u2265 0.10: no "
+                html.Li([html.B("Direct and indirect evidence: "), "SIDE p-value (direct vs indirect evidence) \u2265 0.10: no "
                          "concerns; otherwise by the three areas (below, within, above the range of equivalence) "
                          "reached by the direct and the indirect confidence intervals: if they agree on all three "
                          "(both reach an area, or both do not), no concerns; on two, some concerns; on one or none, "
@@ -339,7 +339,7 @@ def _est_box(box):
             # heterogeneity: the pairwise tau2 of each direct comparison as a column (as in the Results forest plots)
             *([html.Div([daq.ToggleSwitch(id="cinema_hi_tau2", value=False, color="#1f8a8a", size=30,
                                           persistence=True, persistence_type="local"),
-                         html.Span("Add comparison-specific tau2", className="cinema-tau2-label")],
+                         html.Span("Add (direct) comparison-specific τ²", className="cinema-tau2-label")],
                         id="cinema_hi_tau2_row", className="cinema-tau2-row")] if box == "hi" else []),
             html.Div(id=f"cinema_{box}_missing", className="cinema-missing", style={"display": "none"}),
             html.Div(id=f"cinema_{box}_summary", className="cinema-summary"),
@@ -1068,7 +1068,9 @@ def cinema_domain_group(group):
     State("cinema_eval_STORAGE", "data"),
 )
 def cinema_swd_load(out_idx, store):
-    return ((store or {}).get("swd") or {}).get(str(int(out_idx or 0)))
+    """The value set here for the outcome, else the one typed in NMA-KIT (cinema_eval_STORAGE "kt_swd") as default."""
+    k = str(int(out_idx or 0))
+    return ((store or {}).get("swd") or {}).get(k) or ((store or {}).get("kt_swd") or {}).get(k)
 
 
 @callback(
@@ -1249,7 +1251,7 @@ def cinema_hi_figure(store, out_idx, swd, nodes, edges, group, mode, add_tau2, n
     fig, chips, note = _est_figure(store, out_idx, swd, nodes, edges, net_data, mode, tau2)
     text = ("The 95% confidence interval and the 95% prediction interval of each network estimate compared with "
             "the range of equivalence. Click a point to change its judgement by hand." if mode == "het" else
-            "The direct and indirect estimates of each comparison, the node-splitting (SIDE) p-value, or the p-value "
+            "The direct and indirect estimates of each comparison, the SIDE p-value (direct vs indirect evidence), or the p-value "
             "of the global inconsistency test (as on the Results page) for comparisons with only direct or only indirect evidence. Click a point "
             "to change its judgement by hand.")
     return (fig, chips, note, ({} if note else {"display": "none"}), text, *HI_HEADS[mode],

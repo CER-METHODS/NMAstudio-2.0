@@ -5,6 +5,10 @@ Functions to derive SKT page data from STORAGE components.
 This replaces the hardcoded CSV file loading with dynamic data from the user's project.
 """
 
+from tools.effect_measures import is_ratio
+
+# the measures with absolute risks (risk per 1000 with the comparator and the intervention): binary outcomes, and HR
+ABSOLUTE_RISK_MEASURES = ("RR", "OR", "HR", "RD")
 import pandas as pd
 import numpy as np
 from io import StringIO
@@ -438,7 +442,7 @@ def Generate_advanced_data(data, p_score, net_dat, effect_size, out_idx, consist
     df = apply_forest_plot_options(df, effect_size, n_treatments, consistency_data, lower)
     df = _round_numbers(df)  # numbers shown in the table (the forest plots above used the full precision)
     range_ref_ab = pd.DataFrame(columns=['treat', 'min_value', 'max_value'])
-    if effect_size in ['RR', 'OR', 'HR']:
+    if effect_size in ABSOLUTE_RISK_MEASURES:
         # (needs event counts: none in inverse variance data, e.g. hazard ratios -> the column stays empty)
         try:
             range_ref_ab = compute_reference_ranges(net_dat, out_idx)
@@ -798,8 +802,8 @@ def Generate_advanced_columnDefs(effect_size):
          'cellStyle': {'border-right': 'solid 0.8px'}},
     ]
 
-    # For RR, OR, HR, add these extra columns in order
-    if effect_size in ['RR', 'OR', 'HR']:
+    # For the binary measures and HR (absolute risks), add these extra columns in order
+    if effect_size in ABSOLUTE_RISK_MEASURES:
         masterColumnDefs.extend([
             {"headerName": "Risk range\nin the data", "field": "risk_range",
              "headerComponent": "HeaderWithIcon", "editable": False,  # computed from the data
@@ -895,7 +899,7 @@ def Generate_advanced_detailColumnDefs(effect_size):
     pos = next(i for i, c in enumerate(detailColumnDefs) if c.get("field") == "Certainty") + 1
     detailColumnDefs[pos:pos] = cinema_domain_columns("")
 
-    if effect_size in ['RR', 'OR', 'HR']:
+    if effect_size in ABSOLUTE_RISK_MEASURES:
         detailColumnDefs.insert(2, {"field": "ab_difference", "headerName": "Absolute Difference",
                                     "headerComponent": "HeaderWithIcon", "width": 180, "resizable": True,
                                     'cellStyle': {'border-left': 'solid 0.8px', 
@@ -919,8 +923,9 @@ def _first_number(x):
 
 
 def treated_risk(base_risk, eff, measure):
-    """Risk with the intervention (a proportion, 0-1) from the risk with the comparator (0-1) and the relative
-    effect: RR multiplies the risk, OR the odds, HR acts on survival (1 - (1 - risk) ** HR). At most 1."""
+    """Risk with the intervention (a proportion, 0-1) from the risk with the comparator (0-1) and the effect: RR
+    multiplies the risk, OR the odds, HR acts on survival (1 - (1 - risk) ** HR), RD is added to the risk. Between 0
+    and 1."""
     if base_risk is None or eff is None:
         return None
     p = min(max(float(base_risk), 0.0), 1.0)
@@ -933,6 +938,8 @@ def treated_risk(base_risk, eff, measure):
         return odds_t / (1 + odds_t)
     elif measure == "HR":
         return 1 - (1 - p) ** eff
+    elif measure == "RD":
+        return min(max(p + eff, 0.0), 1.0)
     else:
         return None
 
@@ -1019,7 +1026,7 @@ from dash import ctx
 def _valid_scale(scale_lower, scale_upper, effect_size):
     """Scale limits from the Options box: numbers, > 0 on a ratio (log) scale, lower < upper."""
     lo, hi = _first_number(scale_lower), _first_number(scale_upper)
-    if effect_size in ["RR", "OR", "HR"]:
+    if is_ratio(effect_size):
         lo = lo if lo is not None and lo > 0 else None
         hi = hi if hi is not None and hi > 0 else None
     if lo is not None and hi is not None and lo >= hi:
@@ -1102,13 +1109,13 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
 
     # Compute row-specific scale
     if scale_lower is not None and scale_upper is not None:
-        range_scale = [np.log10(scale_lower), np.log10(scale_upper)] if effect_size in ["RR", "OR", "HR"] else [scale_lower, scale_upper]
+        range_scale = [np.log10(scale_lower), np.log10(scale_upper)] if is_ratio(effect_size) else [scale_lower, scale_upper]
     elif scale_lower is not None:
-        range_scale = [np.log10(scale_lower), np.log10(max(up_rng_max, up_mix_max))] if effect_size in ["RR", "OR", "HR"] else [scale_lower, max(up_rng_max, up_mix_max)]
+        range_scale = [np.log10(scale_lower), np.log10(max(up_rng_max, up_mix_max))] if is_ratio(effect_size) else [scale_lower, max(up_rng_max, up_mix_max)]
     elif scale_upper is not None:
-        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(scale_upper)] if effect_size in ["RR", "OR", "HR"] else [min(low_rng_min, low_mix_min), scale_upper]
+        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(scale_upper)] if is_ratio(effect_size) else [min(low_rng_min, low_mix_min), scale_upper]
     else:
-        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(max(up_rng_max, 10, up_mix_max))] if effect_size in ["RR", "OR", "HR"] else [min(low_rng_min, low_mix_min), max(up_rng_max, up_mix_max)]
+        range_scale = [np.log10(min(low_rng_min, 0.1, low_mix_min)), np.log10(max(up_rng_max, 10, up_mix_max))] if is_ratio(effect_size) else [min(low_rng_min, low_mix_min), max(up_rng_max, up_mix_max)]
 
     fig_template = go.Figure(go.Scatter(y=[], x=[]))
 
@@ -1140,7 +1147,7 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
     )
     fig_template.update_xaxes(
         ticks="outside",
-        type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
+        type="log" if is_ratio(effect_size) else "linear",
         showgrid=False,
         # autorange=True,
         showline=True,
@@ -1228,14 +1235,14 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
             )
             fig.update_xaxes(
                 ticks="outside",
-                type="log" if effect_size in ["RR", "OR", "HR"] else "linear",
+                type="log" if is_ratio(effect_size) else "linear",
                 range=range_scale,
             )
 
         fig.update_layout(
             barmode="group",
             bargap=0.25,
-            xaxis=dict(range=range_scale, type="log" if effect_size in ["RR", "OR", "HR"] else "linear"),
+            xaxis=dict(range=range_scale, type="log" if is_ratio(effect_size) else "linear"),
             # xaxis=dict(range=[min(low_rng_min, -10), up_rng_max]),
             showlegend=False,
             yaxis_visible=False,
@@ -1251,9 +1258,9 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
                     type="rect",
                     xref="x",
                     yref="paper",
-                    x0=f"{1/(1-lower)}" if effect_size in ["RR", "OR", "HR"] else f"{lower}",
+                    x0=f"{1/(1-lower)}" if is_ratio(effect_size) else f"{lower}",
                     y0="0",
-                    x1=f"{1-lower}" if effect_size in ["RR", "OR", "HR"] else f"{-lower}",
+                    x1=f"{1-lower}" if is_ratio(effect_size) else f"{-lower}",
                     y1="1",
                     fillcolor="orange",
                     opacity=0.4,
@@ -1266,7 +1273,7 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
 
         fig.add_trace(
             go.Scatter(
-                x=[1/(1-lower), 1-lower] if effect_size in ["RR", "OR", "HR"] else [0 - lower, 0 + lower],  # x-coordinate in the middle of the shape
+                x=[1/(1-lower), 1-lower] if is_ratio(effect_size) else [0 - lower, 0 + lower],  # x-coordinate in the middle of the shape
                 y=[
                     0,
                     0,
@@ -1289,8 +1296,8 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
             y0=0,
             y1=1,
             xref="x",
-            x0=1 if effect_size in ["RR", "OR", "HR"] else 0,
-            x1=1 if effect_size in ["RR", "OR", "HR"] else 0,
+            x0=1 if is_ratio(effect_size) else 0,
+            x1=1 if is_ratio(effect_size) else 0,
             line=dict(color="green", width=2, dash="dot"),
             layer="below",
         )
@@ -1313,7 +1320,7 @@ def add_absolute_labels(df, net_df, num_outcomes, effect_sizes):
         es = effect_sizes[i - 1] if i - 1 < len(effect_sizes) else None
         col, lo_c, hi_c = f"{es}_out{i}", f"CI_lower_out{i}", f"CI_upper_out{i}"
         label = f"abs_out{i}_label"
-        if es not in ("RR", "OR", "HR") or col not in df.columns:
+        if not is_ratio(es) or col not in df.columns:
             continue
         try:
             ranges = compute_reference_ranges(net_df, i - 1)

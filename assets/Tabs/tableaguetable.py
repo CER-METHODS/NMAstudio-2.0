@@ -32,9 +32,9 @@ tab_league = html.Div(
                 dbc.Col(
                     [
                         # Link to CINeMA page - always a link, not an upload
-                        # (hidden: the "Upload CINeMA report" button is next to Download, pages/results.py)
+                        # (hidden: the "Provide CINeMA ratings" button is next to Download, pages/results.py)
                         dcc.Link(
-                            "Upload CINeMA report",
+                            "Provide CINeMA ratings",
                             id="cinema-link-to-page",
                             href="/cinema",
                             style={
