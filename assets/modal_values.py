@@ -445,6 +445,8 @@ modal_checks = dbc.Modal(
                     ],
                     className="ui-note nma-modal-methods",
                 ),
+                # "in the queue": another user's analysis is running on the server (tools/r_queue.py)
+                html.Div(id="analysis_queue_note"),
                 html.Div(id="data_checks_div"),
                 html.Div(
                     [

@@ -367,14 +367,10 @@
 
 /* ---------- evaluation in NMAstudio: controls + two boxes (network graph | domain), as on Results ---------- */
 
+/* the full width of the page (as NMA-KIT), within the page's padding */
 .cinema-page .cinema-eval {
-    width: min(94vw, 1560px);
-    /* no auto margins: with left 50% + translateX(-50%) they would shift the box right whenever the page
-       container is wider than the box (e.g. Windows screens / scaling) */
+    width: auto;
     margin: 0 0 2em;
-    position: relative;
-    left: 50%;
-    transform: translateX(-50%);
 }
 
 .cinema-page .cinema-eval-controls {
@@ -591,13 +587,10 @@
 
 /* as wide as the evaluation below (as on the Results page); .ui-hero: beats the theme's width (theme.css loads later) */
 .cinema-page .ui-hero.cinema-eval-hero {
-    width: min(94vw, 1560px);
+    width: auto;
     max-width: none;
     margin-left: 0;
     margin-right: 0;
-    position: relative;
-    left: 50%;
-    transform: translateX(-50%);
 }
 
 .cinema-page .cinema-eval-nodata {

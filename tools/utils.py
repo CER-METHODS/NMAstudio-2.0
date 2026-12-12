@@ -57,7 +57,42 @@ r["source"]("R_Codes/all_R_functions.R")  # Loading the function we have defined
 # R is not thread-safe and Dash runs callbacks in parallel threads: every call into R goes through this lock (two at
 # once crashed R, e.g. the CINeMA contributions, which take a while, and another computation started meanwhile)
 import threading
-R_LOCK = threading.RLock()
+
+
+class _RLockQueue:
+    """R_LOCK: a reentrant lock (used as "with R_LOCK:"). When a user's request has to wait for the R computation of
+    another user, it says so (tools/r_queue.py: the analysis window shows that the analysis is in the queue)."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._local = threading.local()
+        self._holder = None   # (the user whose computation has R)
+
+    def __enter__(self):
+        from tools import r_queue
+        if not self._lock.acquire(blocking=False):
+            cid = r_queue.client_id()
+            path = r_queue.mark(cid) if cid and cid != self._holder else None
+            try:
+                self._lock.acquire()
+            finally:
+                if path:
+                    r_queue.unmark(path)
+        depth = getattr(self._local, "depth", 0)
+        if depth == 0:
+            self._holder = r_queue.client_id()
+        self._local.depth = depth + 1
+        return self
+
+    def __exit__(self, *exc):
+        self._local.depth -= 1
+        if self._local.depth == 0:
+            self._holder = None
+        self._lock.release()
+        return False
+
+
+R_LOCK = _RLockQueue()
 
 
 def _r_locked(fn):
@@ -227,6 +262,7 @@ def r_options(opts):
     return ro.ListVector({k: ro.StrVector([str(v)]) for k, v in opts.items() if v not in (None, "")})
 
 
+@_r_locked   # (the conversions too: two users' conversions at once broke rpy2, "Conversion 'rpy2py' not defined")
 def apply_r_func_new(func, df, i, opts=None):
     """Apply R function with outcome index and proper conversion context. opts: the options of the analysis for the
     outcome (Set up analysis; tools/analysis_options.options_for), passed to R when given."""
