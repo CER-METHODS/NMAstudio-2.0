@@ -1238,6 +1238,23 @@ def outcomes_summary(_path, measures, net_data, names):
 _STEPS = ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-data", "para-FA-data"]
 
 
+def _methods_note(settings, names_all, keep):
+    """The note of the analysis window: for each outcome whether the default analysis or the one specified on Set up
+    analysis is run (or the outcome is skipped)."""
+    modes = (settings or {}).get("mode") or {}
+    items = []
+    for k, name in enumerate(names_all):
+        if k not in keep:
+            what = "not analysed (skipped)"
+        elif modes.get(str(k)) == "custom":
+            what = "user-specified analysis"
+        else:
+            what = "default analysis"
+        items.append(html.Li([html.B(name or f"Outcome {k + 1}"), f": {what}"]))
+    return [html.P("Network meta-analyses are conducted with the R package netmeta.", className="nma-methods-intro"),
+            html.Ul(items, className="ui-note-list")]
+
+
 @callback(
     [Output("modal_data_checks", "is_open", allow_duplicate=True)]
     + [Output(s, "data", allow_duplicate=True) for s in _STEPS]
@@ -1253,7 +1270,8 @@ _STEPS = ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-da
        Output("cinema_eval_STORAGE", "data", allow_duplicate=True),
        Output("cinema_net_data_STORAGE", "data", allow_duplicate=True),
        Output("cinema_filename_STORAGE", "data", allow_duplicate=True),
-       Output("league_outcomes_RUN", "data", allow_duplicate=True)],
+       Output("league_outcomes_RUN", "data", allow_duplicate=True),
+       Output("analysis_methods_note", "children")],   # (the analysis window: default / specified analysis)
     Input("run_default_analysis", "n_clicks"),
     State("net_data_STORAGE", "data"),
     State("analysis_framework", "value"),
@@ -1287,7 +1305,7 @@ def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=No
     except Exception as e:   # (R: the data could not be converted)
         msg = html.Span(f"The data could not be converted to the effect measures chosen: {e}",
                         className="analysis-missing")
-        return [no_update] * (1 + 2 * len(_STEPS) + 2) + [no_update, msg] + keep_out
+        return [no_update] * (1 + 2 * len(_STEPS) + 2) + [no_update, msg] + keep_out + [no_update]
     new_net["all_names"] = names_all
     prev = analysed(net_data, n_all)
     if prev != keep:
@@ -1314,4 +1332,5 @@ def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=No
                         "measures": {str(j): measures[k] for j, k in enumerate(keep)},
                         "sidde_limit": {str(j): limits[str(k)] for j, k in enumerate(keep) if str(k) in limits}}
     return ([True] + [None] * len(_STEPS) + [None] * len(_STEPS)   # results of NMAstudio
-            + [{}, settings, new_net, None, [names_all[k] for k in keep], len(keep)] + cinema_out)
+            + [{}, settings, new_net, None, [names_all[k] for k in keep], len(keep)] + cinema_out
+            + [_methods_note(settings, names_all, keep)])

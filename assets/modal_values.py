@@ -435,20 +435,12 @@ modal_checks = dbc.Modal(
                 html.Div(
                     [
                         html.Span("i", className="ui-note-icon"),
-                        html.Ul(
-                            [
-                                html.Li(
-                                    "Network meta-analyses are conducted using the netmeta package with a "
-                                    "random-effects model. Heterogeneity is estimated with restricted maximum "
-                                    "likelihood (REML; method.tau = 'REML')."
-                                ),
-                                html.Li(
-                                    "A continuity correction (0.5) was applied to studies with a single "
-                                    "zero-event arm, while studies with zero events in both treatment arms "
-                                    "were excluded."
-                                ),
-                            ],
-                            className="ui-note-list",
+                        # the analysis of each outcome (default / specified on Set up analysis): filled in by
+                        # "Run analysis" (pages/setup_analysis.py run_default_analysis)
+                        html.Div(
+                            html.P("Network meta-analyses are conducted with the R package netmeta.",
+                                   className="nma-methods-intro"),
+                            id="analysis_methods_note",
                         ),
                     ],
                     className="ui-note nma-modal-methods",

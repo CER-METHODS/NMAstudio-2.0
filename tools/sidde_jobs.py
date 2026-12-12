@@ -10,19 +10,22 @@ in net_split_data_STORAGE / net_split_ALL_data_STORAGE when it has finished.
 - After the time limit chosen on Set up analysis (15-30 minutes) the user is asked: keep waiting (up to HARD_LIMIT
   minutes), back-calculation (not for Mantel-Haenszel / NCH), or no split of direct and indirect evidence.
 - Jobs nobody polls any more (page closed, project reset) are stopped after STALE seconds.
+- The jobs are kept in files (BASE), so that every process of the app (gunicorn workers) sees them.
 
 Store sidde_jobs_STORAGE: {"fp": data fingerprint, "jobs": {outcome index: {"id", "name", "mh", "limit", "state",
 "elapsed", "msg"}}}; state: "queued" | "running" | "ask" | "timeout" | "backcalc" | "done" | "none" | "error".
 """
+import fcntl
 import hashlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
-import threading
 import time
 import uuid
+from contextlib import contextmanager
 
 import pandas as pd
 from dash import ALL, Input, Output, State, callback, ctx, html, no_update
@@ -32,13 +35,17 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(APP_DIR, "R_Codes", "sidde_job.R")
 MAX_RUNNING = 1          # SIDDE jobs running at the same time on the server
 HARD_LIMIT = 30          # minutes: SIDDE is never run longer
-STALE = 120              # seconds without a poll: the job is stopped
+STALE = 600              # seconds without a poll (page closed, project reset): the job is stopped
 LIMITS = (15, 20, 25, 30)
 MINUTE = float(os.environ.get("NMASTUDIO_SIDDE_MINUTE", 60))   # seconds in a minute (shorter only for testing)
 DEFAULT_LIMIT = 15
 
-_JOBS = {}
-_LOCK = threading.Lock()
+# The jobs are kept in files (one directory each: the data, the options, meta.json with the state, the time of the
+# last poll, the files written by R), not in the memory of a process: the app may run in several processes (gunicorn
+# workers), and a poll may reach another process than the one that started the job, or a restarted one. A file lock
+# keeps "one SIDDE job at a time" across the processes.
+BASE = os.environ.get("NMASTUDIO_SIDDE_DIR") or os.path.join(tempfile.gettempdir(), "nmastudio_sidde")
+_PROCS = {}   # (the processes started by this process: waited for, so that they do not stay as zombies)
 _R = {}
 
 
@@ -48,82 +55,169 @@ def fingerprint(net_data):
     return hashlib.md5(str(nd.get("data") or "").encode("utf-8")).hexdigest()[:12]
 
 
+@contextmanager
+def _locked():
+    os.makedirs(BASE, exist_ok=True)
+    with open(os.path.join(BASE, ".lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _dir(jid):
+    return os.path.join(BASE, str(jid or "").replace("/", "").replace(".", "") or "_")
+
+
+def _read(jid):
+    try:
+        with open(os.path.join(_dir(jid), "meta.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _write(jid, meta):
+    path = os.path.join(_dir(jid), "meta.json")
+    with open(path + ".tmp", "w") as f:
+        json.dump(meta, f)
+    os.replace(path + ".tmp", path)
+
+
+def _touch(jid):
+    """The time of the last poll of the job (its file "poll")."""
+    try:
+        with open(os.path.join(_dir(jid), "poll"), "w") as f:
+            f.write(str(time.time()))
+    except OSError:
+        pass
+
+
+def _last_poll(jid):
+    try:
+        return os.path.getmtime(os.path.join(_dir(jid), "poll"))
+    except OSError:
+        return 0
+
+
+def _alive(pid):
+    """The R process still running (not ended, not a zombie)."""
+    if not pid:
+        return False
+    for p in list(_PROCS.values()):   # (reap those of this process)
+        p.poll()
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError):
+        return False
+    try:
+        with open(f"/proc/{int(pid)}/stat") as f:          # (Linux: a zombie is not running)
+            return f.read().split(") ", 1)[1][:1] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def _kill(meta):
+    pid = (meta or {}).get("pid")
+    if pid and _alive(pid):
+        try:
+            os.killpg(int(pid), signal.SIGKILL)   # (the R process and its children, started in their own group)
+        except OSError:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except OSError:
+                pass
+
+
 def _rscript():
-    """Rscript of the R used by the app, with its library paths (netmeta of the app)."""
+    """Rscript of the R used by the app, with its library paths (netmeta of the app); kept in BASE for the other
+    processes (which need not ask their R session, possibly busy)."""
     if not _R:
-        import rpy2.robjects as ro
-        from tools.utils import R_LOCK
-        with R_LOCK:
-            _R["bin"] = str(ro.r('file.path(R.home("bin"), "Rscript")')[0])
-            _R["libs"] = str(ro.r('paste(.libPaths(), collapse = .Platform$path.sep)')[0])
+        path = os.path.join(BASE, ".rscript.json")
+        try:
+            with open(path) as f:
+                _R.update(json.load(f))
+        except (OSError, ValueError):
+            import rpy2.robjects as ro
+            from tools.utils import R_LOCK
+            with R_LOCK:
+                _R["bin"] = str(ro.r('file.path(R.home("bin"), "Rscript")')[0])
+                _R["libs"] = str(ro.r('paste(.libPaths(), collapse = .Platform$path.sep)')[0])
+            try:
+                with open(path, "w") as f:
+                    json.dump(_R, f)
+            except OSError:
+                pass
     return _R["bin"], _R["libs"]
 
 
-def _start(job):
+def _start(jid, meta):
     rscript, libs = _rscript()
-    env = dict(os.environ, R_LIBS=libs)
-    log = open(os.path.join(job["dir"], "log.txt"), "w")
-    job["proc"] = subprocess.Popen([rscript, SCRIPT, job["dir"], APP_DIR], stdout=log, stderr=subprocess.STDOUT,
-                                   env=env, cwd=APP_DIR)
-    job["started"] = time.time()
-    job["state"] = "running" if job["mode"] == "sidde" else "backcalc"
+    d = _dir(jid)
+    log = open(os.path.join(d, "log.txt"), "w")
+    p = subprocess.Popen([rscript, SCRIPT, d, APP_DIR], stdout=log, stderr=subprocess.STDOUT,
+                         env=dict(os.environ, R_LIBS=libs), cwd=APP_DIR, start_new_session=True)
+    _PROCS[jid] = p
+    meta.update(pid=p.pid, started=time.time(), state="running" if meta["mode"] == "sidde" else "backcalc")
+    _write(jid, meta)
 
 
-def _stop(job):
-    p = job.get("proc")
-    if p is not None and p.poll() is None:
+def _drop(jid):
+    _kill(_read(jid))
+    _PROCS.pop(jid, None)
+    shutil.rmtree(_dir(jid), ignore_errors=True)
+
+
+def _refresh(jid, meta):
+    """The state of a job from its R process and the files it wrote."""
+    if meta["state"] not in ("running", "ask", "backcalc"):
+        return
+    d = _dir(jid)
+    txt = None
+    if os.path.exists(os.path.join(d, "status")):
         try:
-            p.kill()
+            txt = open(os.path.join(d, "status")).read().strip()
         except OSError:
-            pass
-
-
-def _drop(job_id):
-    job = _JOBS.pop(job_id, None)
-    if job:
-        _stop(job)
-        shutil.rmtree(job["dir"], ignore_errors=True)
-
-
-def _refresh(job):
-    """The state of a job from its process."""
-    if job["state"] not in ("running", "ask", "backcalc"):
-        return
-    p = job.get("proc")
-    if p is None:
-        return
-    if p.poll() is None:
-        elapsed = time.time() - job["started"]
+            txt = None
+    if txt is None and _alive(meta.get("pid")):
+        elapsed = time.time() - (meta.get("started") or time.time())
         if elapsed > HARD_LIMIT * MINUTE + 120:      # (R stops SIDDE itself at HARD_LIMIT; this one is a safeguard)
-            _stop(job)
-            job["state"] = "timeout"
-        elif job["state"] == "running" and elapsed > job["ask_after"] * MINUTE:
-            job["state"] = "ask"
-        return
-    try:
-        txt = open(os.path.join(job["dir"], "status")).read().strip()
-    except OSError:
-        txt = "error the R process stopped"
-    if txt == "done":
-        job["state"] = "done"
+            _kill(meta)
+            meta["state"] = "timeout"
+        elif meta["state"] == "running" and elapsed > meta["ask_after"] * MINUTE:
+            meta["state"] = "ask"
+        else:
+            return
+    elif txt == "done":
+        meta["state"] = "done"
     elif txt == "timeout":
-        job["state"] = "timeout"
+        meta["state"] = "timeout"
     else:
-        job["state"], job["msg"] = "error", txt[6:].strip()[:200]
+        meta["state"], meta["msg"] = "error", ((txt or "")[6:].strip() or "the R process stopped")[:200]
+    _write(jid, meta)
 
 
 def _schedule():
+    """(With the lock.) The states of the jobs; the jobs nobody polls stopped; the next ones started."""
+    if not os.path.isdir(BASE):
+        return
     now = time.time()
-    for jid, job in list(_JOBS.items()):
-        if now - job["last_poll"] > STALE:
+    jobs = []
+    for jid in os.listdir(BASE):
+        meta = _read(jid) if not jid.startswith(".") else None
+        if meta is None:
+            continue
+        if now - _last_poll(jid) > STALE:
             _drop(jid)
-    for job in _JOBS.values():
-        _refresh(job)
-    running = sum(1 for j in _JOBS.values() if j["state"] in ("running", "ask") and j["mode"] == "sidde")
-    for job in sorted(_JOBS.values(), key=lambda j: j["created"]):
-        if job["state"] == "queued" and (job["mode"] != "sidde" or running < MAX_RUNNING):
-            _start(job)
-            if job["mode"] == "sidde":
+            continue
+        _refresh(jid, meta)
+        jobs.append((jid, meta))
+    running = sum(1 for _, m in jobs if m["state"] in ("running", "ask") and m["mode"] == "sidde")
+    for jid, meta in sorted(jobs, key=lambda jm: jm[1]["created"]):
+        if meta["state"] == "queued" and (meta["mode"] != "sidde" or running < MAX_RUNNING):
+            _start(jid, meta)
+            if meta["mode"] == "sidde":
                 running += 1
 
 
@@ -131,57 +225,55 @@ def submit(df, i, opts, mode="sidde", ask_after=DEFAULT_LIMIT, method=None):
     """A job for outcome i of the data df (the data of the analysis), with the options of the outcome; returns its
     id. mode "backcalc": back-calculation (SIDE) (after SIDDE took too long), started at once."""
     from tools.utils import _process_rob_column
-    d = tempfile.mkdtemp(prefix="nmastudio_sidde_")
+    jid = uuid.uuid4().hex[:12]
+    d = _dir(jid)
+    os.makedirs(d, exist_ok=True)
     _process_rob_column(df).reset_index(drop=True).to_csv(os.path.join(d, "data.csv"), index=False)
     opts = {k: str(v) for k, v in (opts or {}).items() if v not in (None, "") and k != "split_defer"}
     with open(os.path.join(d, "job.json"), "w") as f:
         json.dump({"i": int(i), "opts": opts, "mode": mode, "limit": HARD_LIMIT * MINUTE,
                    "method": method or "Back-calculation (SIDDE took too long)"}, f)
-    jid = uuid.uuid4().hex[:12]
-    now = time.time()
-    with _LOCK:
-        _JOBS[jid] = {"id": jid, "dir": d, "mode": mode, "state": "queued", "created": now, "last_poll": now,
-                      "ask_after": min(max(int(ask_after or DEFAULT_LIMIT), LIMITS[0]), HARD_LIMIT), "msg": ""}
+    _touch(jid)
+    with _locked():
+        _write(jid, {"id": jid, "mode": mode, "state": "queued", "created": time.time(), "pid": None,
+                     "started": None, "ask_after": min(max(int(ask_after or DEFAULT_LIMIT), LIMITS[0]), HARD_LIMIT),
+                     "msg": ""})
         _schedule()
     return jid
 
 
 def status(jid):
     """{"state", "elapsed" (seconds), "msg"} of a job ("unknown": no longer there)."""
-    with _LOCK:
-        job = _JOBS.get(jid)
-        if job is None:
+    with _locked():
+        if _read(jid) is None:
             return {"state": "unknown", "elapsed": 0, "msg": ""}
-        job["last_poll"] = time.time()
+        _touch(jid)
         _schedule()
-        started = job.get("started")
-        return {"state": job["state"], "elapsed": int(time.time() - started) if started else 0, "msg": job["msg"]}
-
-
-def keep_alive(jid):
-    with _LOCK:
-        if jid in _JOBS:
-            _JOBS[jid]["last_poll"] = time.time()
+        meta = _read(jid)
+        if meta is None:
+            return {"state": "unknown", "elapsed": 0, "msg": ""}
+        started = meta.get("started")
+        return {"state": meta["state"], "elapsed": int(time.time() - started) if started else 0,
+                "msg": meta.get("msg") or ""}
 
 
 def keep_waiting(jid):
     """The user keeps waiting: SIDDE goes on up to HARD_LIMIT minutes."""
-    with _LOCK:
-        job = _JOBS.get(jid)
-        if job and job["state"] == "ask":
-            job["ask_after"] = HARD_LIMIT + 10   # (asked again only when R stops it at HARD_LIMIT)
-            job["state"] = "running"
+    with _locked():
+        meta = _read(jid)
+        if meta and meta["state"] == "ask":
+            meta.update(ask_after=HARD_LIMIT + 10, state="running")   # (asked again only when R stops it)
+            _write(jid, meta)
 
 
 def result(jid):
     """The tables of direct and indirect evidence of a finished job (as JSON, orient split), and the job removed."""
-    with _LOCK:
-        job = _JOBS.get(jid)
-        if job is None:
+    with _locked():
+        if _read(jid) is None:
             return None
         try:
-            ns = pd.read_csv(os.path.join(job["dir"], "netsplit.csv"))
-            ns_all = pd.read_csv(os.path.join(job["dir"], "netsplit_all.csv"))
+            ns = pd.read_csv(os.path.join(_dir(jid), "netsplit.csv"))
+            ns_all = pd.read_csv(os.path.join(_dir(jid), "netsplit_all.csv"))
         except (OSError, ValueError):
             return None
         finally:
@@ -190,7 +282,9 @@ def result(jid):
 
 
 def cancel(jid):
-    with _LOCK:
+    if not jid:
+        return
+    with _locked():
         _drop(jid)
 
 

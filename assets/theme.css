@@ -1557,3 +1557,6 @@ textarea::placeholder {
     padding: 0.3em 0.9em;
     min-height: 0;
 }
+
+/* the analysis window: the analysis of each outcome (pages/setup_analysis.py _methods_note) */
+.nma-modal .nma-methods-intro { margin: 0 0 0.35em; }
