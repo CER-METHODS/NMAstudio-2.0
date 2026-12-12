@@ -13,7 +13,18 @@ from dash import html, dcc, Input, Output, State, callback, ALL, clientside_call
 from dash.exceptions import PreventUpdate
 from dash import no_update
 
-from dash import MATCH, ctx
+from dash import MATCH, ctx, Patch
+
+
+
+def _set(settings, **keys):
+    """A change of some keys of analysis_settings_STORAGE, as a Patch: several callbacks save their own keys of it
+    (mode, options, measures, ...), and a whole object returned from a State read a moment earlier overwrote what
+    another one had just saved (on slower computers / connections: e.g. the default analysis of an outcome lost)."""
+    p = Patch()   # (also on nothing stored yet: Dash then makes the object)
+    for k, v in keys.items():
+        p[k] = v
+    return p
 from tools.analysis_options import (MODELS, EFFECTS, TAU_METHODS, RANDOM_CI, SPLIT_METHODS, RANK_METHODS, DEFAULTS,
                                     MODELS_BY_TYPE, OUTCOME_KEYS, CHOICES, outcome_options, rank_method, outcome_info,
                                     resolve)
@@ -309,7 +320,7 @@ def analysis_framework_load(_path, settings):
 def analysis_framework_save(framework, settings):
     if framework not in FRAMEWORKS or (settings or {}).get("framework") == framework:
         raise PreventUpdate
-    return dict(settings or {}, framework=framework)
+    return _set(settings, framework=framework)
 
 
 def _data_fingerprint(net_data):
@@ -350,7 +361,7 @@ def outcome_seen(reveal, mode_values, mode_ids, framework, settings, net_data):
     new = (seen - shown) | done
     if new == seen:
         raise PreventUpdate
-    return dict(settings or {}, seen_outcomes={"data": _data_fingerprint(net_data), "outcomes": sorted(new)})
+    return _set(settings, seen_outcomes={"data": _data_fingerprint(net_data), "outcomes": sorted(new)})
 
 
 @callback(
@@ -767,7 +778,7 @@ def skip_save(values, ids, settings):
     skip = sorted(int(i["index"]) for i, v in zip(ids or [], values or []) if "skip" in (v or []))
     if sorted((settings or {}).get("skip") or []) == skip:
         raise PreventUpdate
-    return dict(settings or {}, skip=skip)
+    return _set(settings, skip=skip)
 
 
 @callback(
@@ -922,7 +933,7 @@ def options_save(values, rank, ids, settings):
     chosen = {"rank": rank if rank in RANK_METHODS else None, "outcomes": outcomes}   # (the ranking: once chosen)
     if (settings or {}).get("frequentist") == chosen:
         raise PreventUpdate
-    return dict(settings or {}, frequentist=chosen)
+    return _set(settings, frequentist=chosen)
 
 
 @callback(
@@ -946,7 +957,7 @@ def limit_save(values, ids, settings):
     lim = {str(i["index"]): v for i, v in zip(ids or [], values or []) if v}
     if ((settings or {}).get("sidde_limit") or {}) == lim:
         raise PreventUpdate
-    return dict(settings or {}, sidde_limit=lim)
+    return _set(settings, sidde_limit=lim)
 
 
 @callback(
@@ -961,7 +972,7 @@ def mode_save(values, ids, settings):
     mode = {str(i["index"]): v for i, v in zip(ids or [], values or []) if v}
     if ((settings or {}).get("mode") or {}) == mode:
         raise PreventUpdate
-    return dict(settings or {}, mode=mode)
+    return _set(settings, mode=mode)
 
 
 @callback(
@@ -1205,7 +1216,7 @@ def measures_save(values, settings, net_data, notes):
     measures = {str(k): v for k, v in enumerate(values) if v}
     if (settings or {}).get("measures") == measures:
         return no_update, new_notes
-    return dict(settings or {}, measures=measures), new_notes
+    return _set(settings, measures=measures), new_notes
 
 
 @callback(
@@ -1336,6 +1347,8 @@ def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=No
     settings["used"] = {"framework": "frequentist", "frequentist": freq,
                         "measures": {str(j): measures[k] for j, k in enumerate(keep)},
                         "sidde_limit": {str(j): limits[str(k)] for j, k in enumerate(keep) if str(k) in limits}}
+    note = _methods_note(settings, names_all, keep)
+    change = {k: settings[k] for k in ("seen_outcomes", "used") if k in settings}
     return ([True] + [None] * len(_STEPS) + [None] * len(_STEPS)   # results of NMAstudio
-            + [{}, settings, new_net, None, [names_all[k] for k in keep], len(keep)] + cinema_out
-            + [_methods_note(settings, names_all, keep)])
+            + [{}, _set(settings, **change), new_net, None, [names_all[k] for k in keep], len(keep)] + cinema_out
+            + [note])
