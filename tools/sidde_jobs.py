@@ -7,7 +7,7 @@ Rscript process (R_Codes/sidde_job.R). The Results page shows "SIDDE running..."
 in net_split_data_STORAGE / net_split_ALL_data_STORAGE when it has finished.
 
 - One SIDDE job runs on the server at a time (MAX_RUNNING); the others wait.
-- After the time limit chosen on Set up analysis (15-30 minutes) the user is asked: keep waiting (up to HARD_LIMIT
+- After the time limit chosen on Set up analysis (15-60 minutes) the user is asked: keep waiting (up to HARD_LIMIT
   minutes), back-calculation (not for Mantel-Haenszel / NCH), or no split of direct and indirect evidence.
 - Jobs nobody polls any more (page closed, project reset) are stopped after STALE seconds.
 - The jobs are kept in files (BASE), so that every process of the app (gunicorn workers) sees them.
@@ -34,9 +34,9 @@ from dash.exceptions import PreventUpdate
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(APP_DIR, "R_Codes", "sidde_job.R")
 MAX_RUNNING = 1          # SIDDE jobs running at the same time on the server
-HARD_LIMIT = 30          # minutes: SIDDE is never run longer
+HARD_LIMIT = 60          # minutes: SIDDE is never run longer
 STALE = 600              # seconds without a poll (page closed, project reset): the job is stopped
-LIMITS = (15, 20, 25, 30)
+LIMITS = (15, 20, 25, 30, 45, 60)
 MINUTE = float(os.environ.get("NMASTUDIO_SIDDE_MINUTE", 60))   # seconds in a minute (shorter only for testing)
 DEFAULT_LIMIT = 15
 
@@ -185,7 +185,8 @@ def _refresh(jid, meta):
         if elapsed > HARD_LIMIT * MINUTE + 120:      # (R stops SIDDE itself at HARD_LIMIT; this one is a safeguard)
             _kill(meta)
             meta["state"] = "timeout"
-        elif meta["state"] == "running" and elapsed > meta["ask_after"] * MINUTE:
+        elif (meta["state"] == "running" and meta["ask_after"] < HARD_LIMIT   # (at HARD_LIMIT: R stops it, no question)
+              and elapsed > meta["ask_after"] * MINUTE):
             meta["state"] = "ask"
         else:
             return

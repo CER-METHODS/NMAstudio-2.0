@@ -30,12 +30,23 @@ tryCatch({
   if (identical(cfg$mode, "backcalc")) {
     sp <- list(ne = netsplit(nma, method = "Back-calculation"), method = as.character(cfg$method))
   } else {
+    t0 <- Sys.time()
     ne <- tryCatch({
       setTimeLimit(elapsed = as.numeric(cfg$limit), transient = TRUE)
       netsplit(nma, method = "SIDDE")
-    }, error = function(e) NULL)
+    }, error = function(e) e)
     setTimeLimit(elapsed = Inf)
-    if (is.null(ne)) { status("timeout"); quit(save = "no", status = 0) }
+    secs <- as.numeric(difftime(Sys.time(), t0, units = "secs"))
+    cat(sprintf("SIDDE: %.0f seconds (netmeta %s)\n", secs, as.character(packageVersion("netmeta"))))
+    if (inherits(ne, "error")) {
+      # only the time limit is a timeout; any other error (e.g. an older netmeta without SIDDE) is reported as such
+      if (grepl("time limit", conditionMessage(ne), fixed = TRUE) || secs >= as.numeric(cfg$limit) - 5) {
+        status("timeout")
+      } else {
+        status(paste("error", conditionMessage(ne)))
+      }
+      quit(save = "no", status = 0)
+    }
     sp <- list(ne = ne, method = "SIDDE")
   }
   st <- split_tables(nma, sp, fit$sm)

@@ -369,7 +369,9 @@
 
 .cinema-page .cinema-eval {
     width: min(94vw, 1560px);
-    margin: 0 auto 2em;
+    /* no auto margins: with left 50% + translateX(-50%) they would shift the box right whenever the page
+       container is wider than the box (e.g. Windows screens / scaling) */
+    margin: 0 0 2em;
     position: relative;
     left: 50%;
     transform: translateX(-50%);

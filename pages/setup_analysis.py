@@ -518,7 +518,7 @@ def _specify_values(settings, k, info):
 def _limit_option(settings, k):
     """SIDDE: the minutes after which the user is asked whether to wait longer (tools/sidde_jobs.py); shown with SIDDE
     only (limit_shown)."""
-    from tools.sidde_jobs import LIMITS, DEFAULT_LIMIT
+    from tools.sidde_jobs import LIMITS, DEFAULT_LIMIT, HARD_LIMIT
     v = ((settings or {}).get("sidde_limit") or {}).get(str(k))
     return html.Div(
         [html.P("Time limit", className="ui-subtitle"),
@@ -527,7 +527,7 @@ def _limit_option(settings, k):
                         value=v if v in LIMITS else DEFAULT_LIMIT, className="ui-choices"),
          html.Div("SIDDE runs in the background: the other results are shown at once, and the split of direct and "
                   "indirect evidence when SIDDE has finished. If it is still running after this time, you are asked whether to wait longer "
-                  "(up to 30 minutes), use back-calculation (SIDE) or not split direct and indirect evidence.",
+                  f"(up to {HARD_LIMIT} minutes), use back-calculation (SIDE) or not split direct and indirect evidence.",
                   className="analysis-option-note")],
         id={"type": "aopt_limit_row", "index": k}, className="analysis-option", style={"display": "none"})
 
