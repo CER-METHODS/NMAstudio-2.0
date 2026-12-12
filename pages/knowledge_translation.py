@@ -2005,7 +2005,11 @@ def generate_kt_advanced_data(
     if reuse:
         columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction, _score_of(analysis_settings, source, out_idx))
         # (a new value in the field updates the saved table's forest plots: update_kt_plots)
-        return no_update, no_update, stored_rows, columnDefs, detailCellRendererParams, lower_field
+        # (a table saved before the forest plots were slimmed: saved again, smaller)
+        from tools.skt_data_helpers import slim_kt_rows
+        slim = slim_kt_rows(stored_rows)
+        return (slim if slim != stored_rows else no_update), no_update, slim, columnDefs, detailCellRendererParams, \
+            lower_field
 
     consistency_data = pd.read_json(
         consistency_data[out_idx],
@@ -2036,7 +2040,8 @@ def generate_kt_advanced_data(
 
     data["index"] = data.index
 
-    records = data.to_dict("records")
+    from tools.skt_data_helpers import slim_kt_rows
+    records = slim_kt_rows(data.to_dict("records"))   # (the forest plots without the full template: browser storage)
     columnDefs, detailCellRendererParams = _kt_advanced_grid_defs(effect_size, direction, _score_of(analysis_settings, source, out_idx))
     return records, key, records, columnDefs, detailCellRendererParams, lower_field
 
@@ -2119,7 +2124,8 @@ def _kt_advanced_grid_defs(effect_size, direction="beneficial", score="P-score")
 def save_kt_advanced_rows(rows, key):
     if not key or not isinstance(rows, list) or not rows:
         raise PreventUpdate
-    return rows
+    from tools.skt_data_helpers import slim_kt_rows
+    return slim_kt_rows(rows)
 
 
 

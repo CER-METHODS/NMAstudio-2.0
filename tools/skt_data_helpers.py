@@ -1378,3 +1378,43 @@ def summary_effect_mode(column_defs, absolute):
             col["children"] = children
         out.append(col)
     return out
+
+
+# ---------- the saved NMA-KIT tables: small forest plots without Plotly's full default template ----------
+# Every small forest plot of the Detailed report (one per comparison, in the nested rows) carried Plotly's whole
+# default template (~7,500 characters: colour scales, 3D / map / polar settings...), so the saved table reached
+# several MB of the browser's storage (limit about 5 million characters per site: other saves then failed). Only
+# the template settings these plots can use are kept, so they look the same.
+_KEEP_TEMPLATE = ("xaxis", "yaxis", "colorway", "font", "hoverlabel", "hovermode", "title", "annotationdefaults",
+                  "shapedefaults", "autotypenumbers", "paper_bgcolor", "plot_bgcolor")
+
+
+def slim_figure(fig):
+    """A figure (go.Figure or dict) as a dict with the template's layout settings used here only."""
+    if hasattr(fig, "to_plotly_json"):
+        fig = fig.to_plotly_json()
+    if not isinstance(fig, dict) or not isinstance(fig.get("layout"), dict):
+        return fig
+    layout = fig["layout"]
+    tpl = layout.get("template")
+    if not isinstance(tpl, dict) or "data" not in tpl and len(tpl.get("layout") or {}) <= len(_KEEP_TEMPLATE):
+        return fig
+    small = {k: v for k, v in (tpl.get("layout") or {}).items() if k in _KEEP_TEMPLATE}
+    return dict(fig, layout=dict(layout, template={"layout": small}))
+
+
+def slim_kt_rows(rows):
+    """The rows of an NMA-KIT table (and their nested Treatments rows) with slim forest plots."""
+    if not isinstance(rows, list):
+        return rows
+    out = []
+    for row in rows:
+        if isinstance(row, dict):
+            row = dict(row)
+            if "Graph" in row:
+                row["Graph"] = slim_figure(row["Graph"])
+            if isinstance(row.get("Treatments"), list):
+                row["Treatments"] = [dict(t, Graph=slim_figure(t["Graph"])) if isinstance(t, dict) and "Graph" in t
+                                     else t for t in row["Treatments"]]
+        out.append(row)
+    return out
