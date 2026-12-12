@@ -93,7 +93,7 @@ clientside_callback(
 
 
 # The CINeMA link: straight to the evaluation page (/cinema/evaluation) once a CINeMA evaluation has been made in
-# NMAstudio, else the CINeMA page (where the reports can also be uploaded; "Back to CINeMA" still leads there).
+# NMAstudio, else the CINeMA page (where the reports can also be uploaded; "Back to CINeMA options" still leads there).
 # Shown as the current page on both.
 from dash import callback
 

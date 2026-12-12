@@ -598,8 +598,9 @@ def _outcome_panel(net_data, df, names, settings, k, measure):
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
     State("analysis_settings_STORAGE", "data"),
+    State("analysis_page_location", "search"),
 )
-def outcome_panels_render(_path, net_data, names, settings):
+def outcome_panels_render(_path, net_data, names, settings, search=None):
     """One panel of steps per outcome (all the outcomes, also those skipped), the first one shown; the pager only
     with several outcomes."""
     from tools.analysis_data import chosen_measures, all_names
@@ -614,6 +615,10 @@ def outcome_panels_render(_path, net_data, names, settings):
     seen = _seen(settings, net_data)
     skip = set((settings or {}).get("skip") or [])
     modes = (settings or {}).get("mode") or {}
+    # "Setup new analysis" (?new=1, after an analysis of these data): the choices of that analysis count as specified,
+    # also when the key of the data (seen_outcomes) no longer matches (outcome_seen then stores it again)
+    if "new=1" in (search or "") and (settings or {}).get("used"):
+        seen |= {k for k in range(n) if modes.get(str(k)) in MODES or k in skip}
     bayes = (settings or {}).get("framework") == "bayesian"
     from tools.analysis_data import explicit_measure
     measured = {k for k in range(n) if explicit_measure(settings, net_data, df, k)}

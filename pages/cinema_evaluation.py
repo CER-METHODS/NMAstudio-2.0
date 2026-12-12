@@ -409,7 +409,7 @@ layout = html.Div(id="cinema-eval-page", className="nma-modern cinema-page cinem
                                 className="ui-hero-text",
                             ),
                             html.Div(
-                                dcc.Link("\u2190 Back to CINeMA", href="/cinema",
+                                dcc.Link("\u2190 Back to CINeMA options", href="/cinema",
                                          className="ui-button-secondary cinema-back"),
                                 className="ui-hero-actions",
                             ),
