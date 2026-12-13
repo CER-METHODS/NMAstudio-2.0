@@ -590,6 +590,9 @@ def use_uploaded_results(n, stored, do_pairwise, do_funnel, do_consistency, do_r
         return keep + [html.Span(f"The study data could not be converted: {e}", className="analysis-missing"),
                        no_update, no_update]
     new_net = net_data if net_data is not original else no_update
+    if isinstance(net_data, dict) and "analysis_opts" in net_data:
+        # (imported results: not those of an analysis run by NMAstudio, whose options were kept with the data)
+        new_net = {kk: v for kk, v in net_data.items() if kk != "analysis_opts"}
     tables, problems, errors, _, missing_p = _check(stored, net_data, _project_outcomes(outcome_names, n_out),
                                                     _mapping(map_values, map_ids))
     if errors or problems:

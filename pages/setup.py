@@ -449,11 +449,11 @@ layout = html.Div(
                     id="select-out-primary",
                 ),
                 __connector("arrow_step_5"),
-                # 8. effect size, direction and variables per outcome
+                # 8. direction and variables per outcome (the effect measure: Set up analysis)
                 html.Div(
                     [
                         __card(
-                            "Effect size, direction and variables",
+                            "Outcome-specific direction and variables",
                             [html.Div(id="variable_selection"), html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
                         ),
                         __note(

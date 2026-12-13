@@ -3403,3 +3403,23 @@ img.kt-print-netimg { display: none; }
     font-style: italic;
     opacity: 1;
 }
+
+/* KIT summary: the full width of the page, as the Detailed report (the note, the rows of boxes, the network box
+   and the comparison table: no longer 90% / 95% in the middle) */
+.nma-kt .kt-summary-warning {
+    width: 100%;
+}
+.nma-kt #skt_nonexpert_page .row_skt,
+.nma-kt #skt_nonexpert_page .row_skt:has(#picos_textarea) {
+    width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+.nma-kt #skt_nonexpert_page .tab3_col2,
+.nma-kt #skt_nonexpert_page #col_nonexpert {
+    width: 100% !important;
+    max-width: none !important;
+}
+.nma-kt #skt_nonexpert_page #col_nonexpert > .row {
+    width: 100% !important;
+}

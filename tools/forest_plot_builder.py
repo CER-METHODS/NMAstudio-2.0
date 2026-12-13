@@ -76,7 +76,8 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
     item gives a colour per row, and an optional fifth a symbol per row: the row is then drawn as a coloured
     circle with the symbol (e.g. the risk of bias: green "+", amber "−", red "×"), and an optional sixth item,
     a list of (symbol, colour, label), is the key shown under the column.
-    summary: optional dict with label, est, lo, hi and optionally pi_lo, pi_hi (diamond row).
+    summary: optional dict with label, est, lo, hi and optionally pi_lo, pi_hi and colour (diamond row); or a list
+    of them (several diamond rows, e.g. common and random effects); a column's summary_value is then a list too.
     left_label / right_label: text under the axis on each side of the line of no effect.
     ref_line: optional x value of a dashed vertical line (e.g. the pooled estimate).
     title: optional title shown above the plot (editable in the browser, included in downloads).
@@ -86,11 +87,19 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
     null = 1.0 if log else 0.0
     n = len(rows)
     y_rows = [n - i for i in range(n)]  # first row at the top
-    y_sum = 0 if summary else None
+    sums = (list(summary) if isinstance(summary, (list, tuple)) else [summary]) if summary else []
+    y_sums = [-j for j in range(len(sums))]   # (the summary rows under the separator line)
+    y_sum = 0 if sums else None
+
+    def sum_values(v):
+        """The summary value(s) of a column, one per summary row."""
+        if isinstance(v, (list, tuple)):
+            return list(v) + [None] * (len(sums) - len(v))
+        return [v] + [None] * (len(sums) - 1)
 
     # ---------- x range: every interval and the line of no effect ----------
     xs = [null]
-    for r in rows + ([summary] if summary else []):
+    for r in rows + sums:
         for k in ("lo", "hi", "est") + (("pi_lo", "pi_hi") if show_pi else ()):
             v = r.get(k)
             if _finite(v) and (not log or float(v) > 0):
@@ -115,9 +124,10 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
             if _finite(r.get("pi_lo")) and _finite(r.get("pi_hi")):
                 px_ += [r["pi_lo"], r["pi_hi"], None]
                 py_ += [y, y, None]
-        if summary and _finite(summary.get("pi_lo")) and _finite(summary.get("pi_hi")):
-            px_ += [summary["pi_lo"], summary["pi_hi"], None]
-            py_ += [y_sum, y_sum, None]
+        for s_, ys in zip(sums, y_sums):
+            if _finite(s_.get("pi_lo")) and _finite(s_.get("pi_hi")):
+                px_ += [s_["pi_lo"], s_["pi_hi"], None]
+                py_ += [ys, ys, None]
         fig.add_trace(go.Scatter(x=px_, y=py_, mode="lines", name="95% prediction interval",
                                  line=dict(color=PI_BAND, width=9), hoverinfo="skip"))
 
@@ -150,12 +160,15 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
     ))
 
     # ---------- summary diamond ----------
-    if summary and all(_finite(summary.get(k)) for k in ("est", "lo", "hi")):
+    for s_, ys in zip(sums, y_sums):
+        if not all(_finite(s_.get(k)) for k in ("est", "lo", "hi")):
+            continue
         h = 0.32
+        colour = s_.get("colour") or TEAL_DARK
         fig.add_trace(go.Scatter(
-            x=[summary["lo"], summary["est"], summary["hi"], summary["est"], summary["lo"]],
-            y=[y_sum, y_sum + h, y_sum, y_sum - h, y_sum],
-            fill="toself", mode="lines", fillcolor=TEAL_DARK, line=dict(color=TEAL_DARK, width=1),
+            x=[s_["lo"], s_["est"], s_["hi"], s_["est"], s_["lo"]],
+            y=[ys, ys + h, ys, ys - h, ys],
+            fill="toself", mode="lines", fillcolor=colour, line=dict(color=colour, width=1),
             showlegend=False, hoverinfo="skip",
         ))
 
@@ -171,10 +184,10 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
 
     # ---------- row names (left) ----------
     ann = []
-    names = [r["label"] for r in rows] + ([summary["label"]] if summary else [])
-    name_y = y_rows + ([y_sum] if summary else [])
+    names = [r["label"] for r in rows] + [s_["label"] for s_ in sums]
+    name_y = y_rows + y_sums
     for i, (label, y) in enumerate(zip(names, name_y)):
-        is_sum = summary is not None and i == len(names) - 1
+        is_sum = i >= len(rows)
         ann.append(dict(x=0, y=y, xref="paper", yref="y", xanchor="right", yanchor="middle",
                         xshift=-NAME_GAP, text=f"<b>{label}</b>" if is_sum else str(label),
                         showarrow=False))
@@ -188,7 +201,7 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
     # ---------- value columns (right) ----------
     widths = []
     for header, values, sum_value, *_ in columns:
-        texts = [header] + [str(v) for v in values] + ([str(sum_value)] if summary and sum_value else [])
+        texts = [header] + [str(v) for v in values] + [str(v) for v in sum_values(sum_value) if sums and v]
         widths.append((max(len(t) for t in texts) + 2) * CHAR_PX)
     x_shift = 16
     for (header, values, sum_value, *more), w in zip(columns, widths):
@@ -229,9 +242,10 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
             ann.append(dict(x=1, y=y, xref="paper", yref="y", xanchor="left", yanchor="middle",
                             xshift=x_shift, text=f"<b>{v}</b>" if colour else str(v), showarrow=False,
                             **({"font": dict(color=colour)} if colour else {})))
-        if summary and sum_value:
-            ann.append(dict(x=1, y=y_sum, xref="paper", yref="y", xanchor="left", yanchor="middle",
-                            xshift=x_shift, text=f"<b>{sum_value}</b>", showarrow=False))
+        for v, ys in zip(sum_values(sum_value) if sums else [], y_sums):
+            if v:
+                ann.append(dict(x=1, y=ys, xref="paper", yref="y", xanchor="left", yanchor="middle",
+                                xshift=x_shift, text=f"<b>{v}</b>", showarrow=False))
         x_shift += w
 
     # ---------- direction labels on both sides of the line of no effect ----------
@@ -247,9 +261,9 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
     right = int(sum(widths) + 24)
     top = (56 if show_pi else 34) + (34 if title else 0)
     bottom = 92
-    height = int(top + bottom + ROW_PX * (n + (1.4 if summary else 0.6)))
+    height = int(top + bottom + ROW_PX * (n + (0.4 + len(sums) if sums else 0.6)))
 
-    y_low = -0.8 if summary else 0.4
+    y_low = -(len(sums) - 1) - 0.8 if sums else 0.4
     fig.update_layout(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",

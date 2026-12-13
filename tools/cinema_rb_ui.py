@@ -668,7 +668,8 @@ def _upload_states():
 def _uploaded(up, k):
     """The imported results of outcome k from the values of upload_states (None: computed by NMAstudio)."""
     from tools.functions_cinema_eval import uploaded_results
-    return uploaded_results(*up, k) if up else None
+    # (up: the four tables, then the SIDDE jobs; functions_cinema_eval.upload_states)
+    return uploaded_results(*up[:4], k, *up[4:5]) if up else None
 
 
 def register(net_df_of, selected_comparisons):

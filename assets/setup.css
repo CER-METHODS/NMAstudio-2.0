@@ -133,7 +133,27 @@
 }
 
 .setup-page .setup-skip {
-    margin-top: 0.75em;
+    margin-top: 0.9em;
+    padding-top: 0.8em;
+    border-top: 1px dashed var(--c-border);   /* (set apart from the columns above) */
+}
+
+/* "Skip" (effect modifiers, primary outcomes): distinct from the columns also when not ticked */
+.setup-page .ui-choices.ui-choices-skip.setup-skip label {
+    color: var(--c-accent-dark);
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--c-accent);
+}
+
+.setup-page .ui-choices.ui-choices-skip.setup-skip label:hover {
+    background: var(--c-accent-soft);
+    border-color: var(--c-accent-dark);
+}
+
+.setup-page .ui-choices.ui-choices-skip.setup-skip label:has(input:checked) {
+    border-style: solid;
+    background: var(--c-accent-soft);
 }
 
 .setup-page .setup-outcome-list {
@@ -1199,10 +1219,14 @@
     margin-top: 0;
 }
 
-/* Data import: the outcome shown in "Effect size, direction and variables" (e.g. "QoL · outcome 2 of 2"), larger */
+/* Data import: the outcome shown in "Outcome-specific direction and variables" (e.g. "QoL · outcome 2 of 2"), larger, teal with
+   white letters as the outcome bar of Set up analysis */
 .nma-modern.setup-page:not(.analysis-page) .setup-outcome-panel .setup-pager-label {
-    padding: 0.3em 0.85em;
+    padding: 0.3em 0.9em;
     font-size: 0.95em;
+    font-weight: 700;
+    color: #fff;
+    background: var(--c-primary);
 }
 
 /* Data import: the outcome shown, in the middle of its box */
@@ -1242,3 +1266,137 @@
 .setup-page .analysis-network-note { margin: 0 0 0.9em; text-align: left; }
 .setup-page .analysis-subnet-choices { flex-direction: column; align-items: flex-start; row-gap: 0.45em; margin-top: 0.6em; }
 .setup-page .analysis-subnet-choices label { max-width: 100%; white-space: normal; text-align: left; }
+
+/* Set up analysis, the analysis in R code (tools/r_editor.py) */
+/* the R editor: the text box (transparent text) over a coloured copy of the code with line numbers
+   (assets/r_editor.js); the box, the copy and the numbers share font, size, line height and padding */
+.analysis-page .analysis-r-editor {
+    position: relative;
+    --r-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --r-size: 15px;   /* (px: the root font size of the app is small, rem would be ~10px) */
+    --r-line: 1.55;
+    --r-pad-y: 0.8em;
+    --r-pad-x: 1em;
+    --r-gutter: 3.2em;
+    border: 1px solid #cfd8e0;
+    border-radius: 8px;
+    background: #fbfcfd;
+    overflow: hidden;
+}
+.analysis-page .analysis-r-editor .analysis-r-code,
+.analysis-page .analysis-r-editor .analysis-r-hl,
+.analysis-page .analysis-r-editor .analysis-r-gutter {
+    font-family: var(--r-font);
+    font-size: var(--r-size);
+    line-height: var(--r-line);
+    tab-size: 2;
+    letter-spacing: normal;
+    font-variant-ligatures: none;
+}
+.analysis-page .analysis-r-editor .analysis-r-code {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 18em;
+    margin: 0;
+    padding: var(--r-pad-y) var(--r-pad-x) var(--r-pad-y) calc(var(--r-gutter) + var(--r-pad-x));
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: transparent;          /* (the coloured copy behind is what is seen) */
+    caret-color: #1b242b;
+    -webkit-text-fill-color: transparent;
+    white-space: pre;
+    overflow: auto;
+    resize: vertical;
+    box-shadow: none;
+}
+.analysis-page .analysis-r-editor .analysis-r-code:focus {
+    outline: 2px solid var(--c-primary-soft);
+    border: 0;
+}
+.analysis-page .analysis-r-editor .analysis-r-code::selection {
+    background: rgba(31, 138, 138, 0.22);
+}
+.analysis-page .analysis-r-editor .analysis-r-hl {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: var(--r-pad-y) var(--r-pad-x) var(--r-pad-y) calc(var(--r-gutter) + var(--r-pad-x));
+    border: 0;
+    background: transparent;
+    color: #1b242b;
+    white-space: pre;
+    overflow: hidden;
+    pointer-events: none;
+}
+.analysis-page .analysis-r-editor .analysis-r-gutter {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: var(--r-gutter);
+    padding: var(--r-pad-y) 0.6em var(--r-pad-y) 0;
+    box-sizing: border-box;
+    text-align: right;
+    color: #a3aeb9;
+    background: #f1f4f7;
+    border-right: 1px solid #e2e8ee;
+    white-space: pre;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+/* the colours of the code */
+.analysis-r-hl .r-com { color: #8a97a3; font-style: italic; }
+.analysis-r-hl .r-str { color: #b5503d; }
+.analysis-r-hl .r-num { color: #2f6fb0; }
+.analysis-r-hl .r-lgl { color: #2f6fb0; font-weight: 600; }
+.analysis-r-hl .r-fun { color: #13716f; font-weight: 600; }
+.analysis-r-hl .r-arg { color: #6c4fa3; }
+.analysis-r-hl .r-op  { color: #c0584a; font-weight: 600; }
+.analysis-r-hl .r-var { color: #1b242b; }
+.analysis-page .analysis-r-buttons {
+    display: flex;
+    gap: 0.7em;
+    margin: 0.7em 0 0.4em;
+}
+.analysis-page .analysis-r-msg ul {
+    margin: 0.3em 0 0 1.1em;
+    padding: 0;
+    color: inherit;   /* (assets/style.css makes every list white) */
+}
+
+/* "How to specify the analysis": the two options side by side, in two equal columns */
+.analysis-page .ui-choices.analysis-mode-choices {
+    display: grid !important;
+    grid-template-columns: repeat(2, max-content);   /* (each box as wide as its text) */
+    justify-content: center;
+    gap: 0.7em;
+}
+.analysis-page .ui-choices.analysis-mode-choices label {
+    border-radius: 12px;
+    padding: 0.6em 0.9em;
+    justify-content: flex-start;
+    align-items: flex-start;
+    white-space: normal;
+    height: 100%;
+    box-sizing: border-box;
+}
+.analysis-page .ui-choices.analysis-mode-choices input {
+    margin-top: 0.25em;
+}
+.analysis-page .analysis-mode-title {
+    display: block;
+    font-weight: 600;
+}
+.analysis-page .analysis-mode-sub {
+    display: block;
+    margin-top: 0.15em;
+    font-size: 0.86em;
+    font-weight: 400;
+    color: var(--c-muted, #6b7785);
+}

@@ -113,6 +113,9 @@ def __update_forest_pairwise(
             pred_lo = pred_up = np.nan
         center = num(first.get("TE_diamond"))
         d_lo, d_hi = num(first.get("CI_lower_diamond")), num(first.get("CI_upper_diamond"))
+        # the common-effect model (results computed before it was added: the random-effects model only)
+        c_center = num(first.get("TE_diamond_common"))
+        c_lo, c_hi = num(first.get("CI_lower_diamond_common")), num(first.get("CI_upper_diamond_common"))
 
         df = df.sort_values(by=effect_size, ascending=True)
         # study names (chosen in Setup) instead of the study IDs
@@ -127,18 +130,25 @@ def __update_forest_pairwise(
             for _, r in df.iterrows()
         ]
         many = len(df) > 1
-        summary = {
+        random_sum = {
             "label": "Random-effects model" if many else "Summary (one study)",
             "est": center, "lo": d_lo, "hi": d_hi, "pi_lo": pred_lo, "pi_hi": pred_up,
         }
+        both = many and np.isfinite(c_center)
+        # several studies: the common-effect and the random-effects models (the common one in grey)
+        summary = ([{"label": "Common-effect model", "est": c_center, "lo": c_lo, "hi": c_hi, "colour": "#8a99a8"},
+                    random_sum] if both else random_sum)
+        est_txt = lambda v: f"{v:.2f}" if np.isfinite(v) else "–"
         columns = [
-            (effect_size, [f"{v:.2f}" for v in df[effect_size]], f"{center:.2f}" if np.isfinite(center) else "–"),
+            (effect_size, [f"{v:.2f}" for v in df[effect_size]],
+             [est_txt(c_center), est_txt(center)] if both else est_txt(center)),
             ("95% CI", [fmt_interval(lo, hi) for lo, hi in zip(df["CI_lower"], df["CI_upper"])],
-             fmt_interval(d_lo, d_hi)),
+             [fmt_interval(c_lo, c_hi), fmt_interval(d_lo, d_hi)] if both else fmt_interval(d_lo, d_hi)),
         ]
         show_pi = bool(many and np.isfinite(pred_lo) and np.isfinite(pred_up))
         if show_pi:
-            columns.append(("95% PI", [""] * len(df), fmt_interval(pred_lo, pred_up)))
+            columns.append(("95% PI", [""] * len(df), ["", fmt_interval(pred_lo, pred_up)] if both
+                            else fmt_interval(pred_lo, pred_up)))
         # risk of bias of each study for this outcome (Setup), coloured as in the study tables
         rob = _study_rob(df, net_data, outcome_idx)
         if rob is not None:
@@ -241,7 +251,8 @@ def _orient_pairwise(df, orient, effect_size, log):
 
     pairs = [(effect_size, None), ("CI_lower", "CI_upper")]
     if bool(flip.iloc[0]):
-        pairs += [("TE_diamond", None), ("CI_lower_diamond", "CI_upper_diamond"), ("Predict_lo", "Predict_up")]
+        pairs += [("TE_diamond", None), ("CI_lower_diamond", "CI_upper_diamond"), ("Predict_lo", "Predict_up"),
+                  ("TE_diamond_common", None), ("CI_lower_diamond_common", "CI_upper_diamond_common")]
     for lo, hi in pairs:
         rows = flip if lo in (effect_size, "CI_lower") else pd.Series(True, index=df.index)
         if lo not in df.columns or (hi and hi not in df.columns):

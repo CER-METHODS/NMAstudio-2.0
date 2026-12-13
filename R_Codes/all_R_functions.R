@@ -1166,15 +1166,20 @@ pairwise_forest_new <- function(dat, i, opts = NULL){
     TEweights <- model_temp$w.random
     tau2 <- model_temp$tau^2
     I2 <- model_temp$I2
+    # (the common-effect model too: both summaries are shown, the diamond of each)
+    TE_c <- model_temp$TE.common
+    ci_lo_c <- model_temp$lower.common
+    ci_up_c <- model_temp$upper.common
     if(!is_ratio_sm(sm)){df <- data.frame(TE, TE_diamond, id, studlab, t1, t2, ci_lo_individual,
                                                 ci_up_individual, ci_lo, ci_up, predict_lo, predict_up,
-                                                TEweights, tau2, I2)
+                                                TEweights, tau2, I2, TE_c, ci_lo_c, ci_up_c)
     }else{df <- data.frame(exp(TE), exp(TE_diamond), id, studlab, t1, t2, exp(ci_lo_individual),
                             exp(ci_up_individual), exp(ci_lo), exp(ci_up), exp(predict_lo),
-                            exp(predict_up), TEweights, tau2, I2)}
+                            exp(predict_up), TEweights, tau2, I2, exp(TE_c), exp(ci_lo_c), exp(ci_up_c))}
     colnames(df) <- c(sm , "TE_diamond", "id", "studlab", "treat1", "treat2", "CI_lower",
                             "CI_upper", "CI_lower_diamond", "CI_upper_diamond", "Predict_lo",
-                            "Predict_up", "WEIGHT", "tau2", "I2")
+                            "Predict_up", "WEIGHT", "tau2", "I2", "TE_diamond_common",
+                            "CI_lower_diamond_common", "CI_upper_diamond_common")
     DFs_pairwise[[id]] <- df
     }
   DFs_pairwise <- do.call('rbind', DFs_pairwise)

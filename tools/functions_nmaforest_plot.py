@@ -6,6 +6,24 @@ from tools.plot_prompt import PROMPT_STYLE, prompt_text, empty_prompt_figure
 from tools.forest_plot_builder import forest_figure, fmt_interval
 
 
+def model_footnote(net_storage, i, tau2):
+    """The model of the network forest plot of outcome i: the options of the analysis run (kept with the data by
+    "Run analysis"); without them (e.g. imported results, older projects) random effects with its tau2."""
+    from tools.analysis_options import MODELS
+    opts = (((net_storage or {}).get("analysis_opts") or {}).get(str(int(i)))
+            if isinstance(net_storage, dict) else None)
+    tau = f"τ² = {'NA' if tau2 is None or np.isnan(tau2) else tau2}"
+    if not isinstance(opts, dict):
+        return f"Random-effects model, {tau}"
+    model, random = opts.get("model", "Inverse"), opts.get("effects", "random") == "random"
+    if model in ("MH", "NCH"):
+        return f"Common-effect model ({MODELS[model]})"
+    if model == "LRP":
+        return ("Penalised likelihood, random effects (heterogeneity as a multiplicative overdispersion)" if random
+                else "Penalised likelihood, common effect")
+    return f"Random-effects model, {tau}" if random else "Common-effect model"
+
+
 def __TapNodeData_fig(
     data, outcome_idx, forest_data, pw_forest_data, style, pi, add_tau, net_storage
 ):
@@ -174,7 +192,7 @@ def __TapNodeData_fig(
             left_label=left,
             right_label=right,
             show_pi=bool(pi),
-            footnote=f"Random-effects model, τ² = {'NA' if np.isnan(tau2) else tau2}",
+            footnote=model_footnote(net_storage, i, tau2),
             # the box shows the reference above the plot; downloaded images get it as a title
             download_title=f"Network forest plot – reference treatment: {treatment}",
         )

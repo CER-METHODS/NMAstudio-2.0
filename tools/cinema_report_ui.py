@@ -241,7 +241,8 @@ def register(net_df_of, selected_comparisons):
 
     def _table(store, k, net_data, raw_data, settings, up=None):
         from tools.functions_cinema_eval import uploaded_results
-        uploaded = uploaded_results(*up, k) if up else None
+        # (up: the four tables, then the SIDDE jobs; functions_cinema_eval.upload_states)
+        uploaded = uploaded_results(*up[:4], k, *up[4:5]) if up else None
         rows, notes = build_report(net_df_of(net_data), k, store, raw_data, settings, uploaded)
         st = _state(store, k)
         return report_table(rows, st["rule"], st["overrides"]), notes, st

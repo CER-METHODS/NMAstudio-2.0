@@ -240,8 +240,47 @@ layout = html.Div(
             id="analysis_step_fw", n_clicks=0,   # (a click in the card reveals the steps of the outcomes)
         ),
         _connector("analysis_conn_fw"),
+        # ---------- how the analysis is specified: step by step (the cards) or in R code (tools/r_editor.py) ----------
+        html.Div([
+            html.Div(
+                _card("How to specify the analysis", [
+                    dcc.RadioItems(id="analysis_input_mode",
+                                   options=[{"label": html.Span("Step by step for each outcome",
+                                                                className="analysis-mode-title"), "value": "cards"},
+                                            {"label": html.Span([
+                                                html.Span("Directly through the R code", className="analysis-mode-title"),
+                                                html.Span("(not recommended for non experienced R users)",
+                                                          className="analysis-mode-sub")]), "value": "r"}],
+                                   value="cards", className="ui-choices analysis-mode-choices"),
+                    html.Div("Both allow the same analysis options, but for users with experience in R the second option "
+                             "is faster.", className="analysis-option-note"),
+                ]),
+                className="setup-step setup-step-details analysis-step-wide"),
+            _connector(),
+            # the editor (R code): every outcome
+            html.Div(
+                _card("The analysis in R code", [
+                    # (the code coloured, with line numbers, behind the text box: assets/r_editor.js)
+                    html.Div([
+                        html.Div(className="analysis-r-gutter", **{"aria-hidden": "true"}),
+                        html.Pre(className="analysis-r-hl", **{"aria-hidden": "true"}),
+                        dcc.Textarea(id="analysis_r_code", value="", spellCheck=False, className="analysis-r-code"),
+                    ], className="analysis-r-editor"),
+                    html.Div([
+                        html.Button("Apply", id="analysis_r_apply", n_clicks=0, className="ui-button ui-button-accent"),
+                        html.Button("Reset to the default analysis", id="analysis_r_reset", n_clicks=0,
+                                    className="ui-button-secondary"),
+                    ], className="analysis-r-buttons"),
+                    html.Div(id="analysis_r_msg", className="analysis-r-msg"),
+                    dcc.Store(id="analysis_r_base"),      # (the code applied, and the code of its choices)
+                ]),
+                id="analysis_r_step", className="setup-step setup-step-details analysis-step-wide",
+                style={"display": "none"}),
+        ], id="analysis_mode_block", style={"display": "none"}),
         # the cards appear one after the other, as on the import page (analysis_reveal_update / analysis_reveal_view)
         dcc.Store(id="analysis_reveal"),
+        dcc.Store(id="analysis_r_applied"),   # (R code applied: the cards drawn again with its choices)
+        html.Div([
         # ---------- the steps of each outcome, one outcome at a time (as the outcomes of the import page) ----------
         html.Div(
             [
@@ -286,6 +325,7 @@ layout = html.Div(
             ],
             id="analysis_frequentist_step", n_clicks=0,   # (a click in the card reveals "Run the analysis")
         ),
+        ], id="analysis_cards_wrap"),   # (hidden when the analysis is specified in R code)
         # ---------- running the analysis ----------
         html.Div(
             _card("Run the analysis", [
@@ -394,9 +434,12 @@ def outcome_seen(reveal, mode_values, mode_ids, framework, settings, net_data):
     Input("analysis_check_STORE", "data"),   # (a network split by the zero-event choices, none chosen)
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
+    Input("analysis_r_code", "value"),     # (R code: changes not applied yet)
+    Input("analysis_r_base", "data"),
+    Input("analysis_input_mode", "value"),
 )
 def analysis_ready(_path, framework, settings, panel_ids, reveal, mode_values, skip_values, mode_ids, skip_ids,
-                   check, net_data, names):
+                   check, net_data, names, r_code=None, r_base=None, input_mode=None):
     from tools.analysis_data import all_names
     names = all_names(net_data, names)
     """The analysis needs an imported dataset (Setup, "Submit and setup analysis") and the analysis of every outcome
@@ -413,6 +456,9 @@ def analysis_ready(_path, framework, settings, panel_ids, reveal, mode_values, s
     n = len(panel_ids or [])
     skip = ({int(i["index"]) for i, v in zip(skip_ids or [], skip_values or []) if "skip" in (v or [])}
             if skip_ids else set((settings or {}).get("skip") or []))
+    if input_mode == "r" and framework != "bayesian" and (r_code or "") != ((r_base or {}).get("code") or ""):
+        return (True, html.Span("Apply the R code first (\u201cApply\u201d, under the code).",
+                                className="analysis-missing"), note, rank_opts(True), None)
     if n and all(k in skip for k in range(n)):
         return (True, html.Span("Every outcome is skipped: include at least one to run the analysis.",
                                 className="analysis-missing"), note, rank_opts(True), None)
@@ -513,6 +559,14 @@ def _mode_step(k, mode):
         ]),
         className="setup-step setup-step-details analysis-step-wide analysis-step-run",
     )
+
+
+def _applied_note(notes=None):
+    """The R code of the outcome applied (with the notes of the reading, if any)."""
+    return html.Div([html.Span("i", className="ui-note-icon"),
+                     html.Div([html.B("Applied: "), "the analysis of this outcome is the one written in the code.",
+                               html.Ul([html.Li(x) for x in notes]) if notes else None], className="sidde-text")],
+                    className="ui-note")
 
 
 def _reveal_block(k, step, children):
@@ -652,12 +706,14 @@ def _outcome_panel(net_data, df, names, settings, k, measure):
     Output("analysis_outcome_idx", "data"),
     Output("analysis_skip_slot", "children"),
     Input("analysis_page_location", "pathname"),
+    Input("analysis_r_applied", "data"),   # (the R code applied: the cards with its choices)
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
     State("analysis_settings_STORAGE", "data"),
     State("analysis_page_location", "search"),
+    State("analysis_outcome_idx", "data"),
 )
-def outcome_panels_render(_path, net_data, names, settings, search=None):
+def outcome_panels_render(_path, _applied, net_data, names, settings, search=None, idx=None):
     """One panel of steps per outcome (all the outcomes, also those skipped), the first one shown; the pager only
     with several outcomes."""
     from tools.analysis_data import chosen_measures, all_names
@@ -674,7 +730,7 @@ def outcome_panels_render(_path, net_data, names, settings, search=None):
     modes = (settings or {}).get("mode") or {}
     # "Setup new analysis" (?new=1, after an analysis of these data): the choices of that analysis count as specified,
     # also when the key of the data (seen_outcomes) no longer matches (outcome_seen then stores it again)
-    if "new=1" in (search or "") and (settings or {}).get("used"):
+    if "new=1" in (search or "") and (settings or {}).get("used") and ctx.triggered_id != "analysis_r_applied":
         seen |= {k for k in range(n) if modes.get(str(k)) in MODES or k in skip}
     bayes = (settings or {}).get("framework") == "bayesian"
     from tools.analysis_data import explicit_measure
@@ -687,7 +743,10 @@ def outcome_panels_render(_path, net_data, names, settings, search=None):
     if reveal["fw"] and reveal["o"].get("0", 0) < 1:
         reveal["o"]["0"] = 1
     skip = set((settings or {}).get("skip") or [])
-    return panels, reveal, 0, [_skip_choice(k, k in skip) for k in range(n)]
+    shown = int(idx or 0) if ctx.triggered_id == "analysis_r_applied" and int(idx or 0) < n else 0
+    if shown:   # (the outcome whose R code was applied stays shown)
+        panels[0].style, panels[shown].style = {"display": "none"}, {"display": "block"}
+    return panels, reveal, shown, [_skip_choice(k, k in skip) for k in range(n)]
 
 
 @callback(
@@ -724,7 +783,7 @@ def outcome_pager(_prev, _next, _prev2, _next2, _panels, idx, ids, names, net_da
     elif ctx.triggered_id in ("analysis_outcome_next", "analysis_outcome_next2"):
         idx += 1
     elif ctx.triggered_id == "analysis_outcome_panels":
-        idx = 0
+        idx = int(idx or 0)   # (drawn: the outcome set with them, outcome_panels_render; 0 when the page is opened)
     idx = max(0, min(n - 1, idx))
     from tools.functions_project_setup import outcome_panel_label
     label = outcome_panel_label(_name(names, idx), idx, n)
@@ -834,9 +893,10 @@ def skip_save(values, ids, settings):
     State({"type": "analysis_measure", "index": MATCH}, "value"),
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),
     prevent_initial_call=True,
 )
-def use_default_analysis(mode, measure, net_data, names):
+def use_default_analysis(mode, measure, net_data, names, settings=None):
     """"Use default analysis": the default options for the outcome (inverse variance, random effects, REML, normal
     intervals, back-calculation), not skipped; the outcome is counted as specified (analysis_reveal_update).
     "Specify your analysis": nothing preselected in the cards that follow (but the model when the data allow only
@@ -848,6 +908,9 @@ def use_default_analysis(mode, measure, net_data, names):
     from tools.analysis_data import all_names
     first = ctx.outputs_list[0]
     k = (first[0] if isinstance(first, list) else first)["id"]["index"]
+    if (((settings or {}).get("mode") or {}).get(str(k))) == "custom":
+        # (already "Specify analysis": the cards drawn again, e.g. after the R code was applied; its choices kept)
+        raise PreventUpdate
     df = _net(net_data)
     if df is None:
         raise PreventUpdate
@@ -1017,6 +1080,14 @@ def common_model_choices(model, measure, net_data, names):
 def options_save(values, rank, incr_values, subnet_values, ids, incr_ids, subnet_ids, settings):
     """The options of each outcome and the ranking (analysis_settings_STORAGE["frequentist"]; the continuity
     correction typed in with "Other": "zero_incr_value")."""
+    if ctx.triggered_id == "analysis_opt_rank":
+        # (the ranking only: the options of the outcomes are not read again from the cards, which may not show them,
+        # e.g. after the R code was applied)
+        if rank not in RANK_METHODS or ((settings or {}).get("frequentist") or {}).get("rank") == rank:
+            raise PreventUpdate
+        p = Patch()
+        p["frequentist"] = dict((settings or {}).get("frequentist") or {}, rank=rank)
+        return p
     if not ids:
         raise PreventUpdate
     outcomes = {}
@@ -1634,3 +1705,157 @@ def network_check(settings, rank_style, net_data, names):
                          "outcome.", className="sidde-text"),
             ], className="ui-note analysis-network-note"))
     return (boxes or None), {"blocked": blocked, "split": split}
+
+
+
+# ---------- the analysis in R code (tools/r_editor.py): read, not run; the same choices as the cards ----------
+
+def _r_context(net_data, names):
+    """(names, data, number of outcomes, the measures each outcome allows, outcome_info of an outcome with a
+    measure)."""
+    from tools.analysis_data import all_names, measure_choices
+    names_all = all_names(net_data, names)
+    df = _net(net_data)
+    n = _n_outcomes(df, names_all)
+    return (names_all, df, n, lambda k: measure_choices(net_data, df, k),
+            lambda k, sm: _info(net_data, df, names_all, k, sm))
+
+
+def _r_generate(settings, net_data, names):
+    """The R code of the choices of every outcome."""
+    from tools.analysis_data import chosen_measures
+    from tools.r_editor import generate
+    names_all, df, n, _, info_of = _r_context(net_data, names)
+    measures = chosen_measures(settings, net_data, df, n)
+    return generate(settings, net_data, df, names_all, measures, [info_of(j, measures[j]) for j in range(n)])
+
+
+def _applied_note(notes=None):
+    """The R code applied (with the notes of the reading, if any: e.g. an argument not used with these choices)."""
+    return html.Div([html.Span("i", className="ui-note-icon"),
+                     html.Div([html.B("Applied: "), "the analysis is the one written in the code. Click "
+                               "\u201cRun analysis\u201d below.",
+                               html.Ul([html.Li(x) for x in notes]) if notes else None], className="sidde-text")],
+                    className="ui-note")
+
+
+@callback(
+    Output("analysis_input_mode", "value"),
+    Input("analysis_page_location", "pathname"),
+    State("analysis_settings_STORAGE", "data"),
+)
+def input_mode_load(_path, settings):
+    """Step by step or through the R code: as chosen before."""
+    return "r" if (settings or {}).get("input_mode") == "r" else "cards"
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Input("analysis_input_mode", "value"),
+    State("analysis_settings_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def input_mode_save(mode, settings):
+    if mode not in ("cards", "r") or (settings or {}).get("input_mode", "cards") == mode:
+        raise PreventUpdate
+    return _set(settings, input_mode=mode)
+
+
+@callback(
+    Output("analysis_mode_block", "style"),
+    Output("analysis_r_step", "style"),
+    Output("analysis_cards_wrap", "style"),
+    Input("analysis_framework", "value"),
+    Input("analysis_input_mode", "value"),
+)
+def input_mode_view(framework, mode):
+    """The choice once the frequentist analysis is chosen; through the R code: the editor instead of the cards."""
+    hide, show = {"display": "none"}, {}
+    if framework != "frequentist":
+        return hide, hide, show
+    return show, (show if mode == "r" else hide), (hide if mode == "r" else show)
+
+
+@callback(
+    Output("analysis_r_code", "value"),
+    Output("analysis_r_base", "data"),
+    Output("analysis_r_msg", "children"),
+    Input("analysis_input_mode", "value"),
+    Input("analysis_settings_STORAGE", "data"),
+    Input("analysis_r_reset", "n_clicks"),
+    State("analysis_r_code", "value"),
+    State("analysis_r_base", "data"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+)
+def r_code_fill(mode, settings, _reset, code, base, net_data, names):
+    """The editor: the current choices written as R; the code applied is kept as written (its comments too, also
+    when the page is opened again) until the choices change elsewhere (e.g. the network chosen above "Run analysis");
+    edits not applied are kept."""
+    if mode != "r" or not net_data:
+        raise PreventUpdate
+    try:
+        gen = _r_generate(settings, net_data, names)
+    except Exception as e:
+        return f"# The R code of the choices could not be written: {e}", {"code": None, "gen": None}, no_update
+    if ctx.triggered_id == "analysis_r_reset":
+        # the default analysis of every outcome (the effect measures and the outcomes skipped as they are), in the
+        # editor only: saved with "Apply"
+        st = dict(settings or {})
+        st["frequentist"] = {"rank": DEFAULTS["rank"], "outcomes": {}}
+        st.pop("sidde_limit", None)
+        default = _r_generate(st, net_data, names)
+        base = base if isinstance(base, dict) else {}
+        return default, (base if base.get("code") else {"code": gen, "gen": gen}), html.Div(
+            [html.Span("i", className="ui-note-icon"),
+             html.Div("The default analysis of every outcome is in the editor: click \u201cApply\u201d to use it.",
+                      className="sidde-text")], className="ui-note")
+    base = base if isinstance(base, dict) else {}
+    if not code:   # (opened: the code applied before, if the choices are still its choices)
+        saved = (settings or {}).get("r_code") or {}
+        if isinstance(saved, dict) and saved.get("code") and saved.get("gen") == gen:
+            return saved["code"], {"code": saved["code"], "gen": gen}, _applied_note()
+        return gen, {"code": gen, "gen": gen}, no_update
+    if code != base.get("code"):
+        raise PreventUpdate   # (edits not applied: kept)
+    if gen == base.get("gen"):
+        raise PreventUpdate   # (nothing changed elsewhere)
+    return gen, {"code": gen, "gen": gen}, no_update
+
+
+@callback(
+    Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
+    Output("analysis_r_msg", "children", allow_duplicate=True),
+    Output("analysis_r_base", "data", allow_duplicate=True),
+    Output("analysis_r_applied", "data"),
+    Output("analysis_opt_rank", "value", allow_duplicate=True),
+    Input("analysis_r_apply", "n_clicks"),
+    State("analysis_r_code", "value"),
+    State("analysis_settings_STORAGE", "data"),
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def r_code_apply(n, code, settings, net_data, names):
+    """The R code read (R parse, not run) into the choices of the analysis, when it has no error."""
+    import time
+    from tools.r_editor import read
+    if not n or not net_data:
+        raise PreventUpdate
+    names_all, df, n_out, choices, info_of = _r_context(net_data, names)
+    try:
+        changes, errors, notes = read(code or "", settings, names_all, choices, info_of, n_out)
+    except Exception as e:
+        errors, notes, changes = [f"The code could not be read: {e}"], [], None
+    if errors:
+        msg = html.Div([html.Span("!", className="ui-note-icon nma-warning-icon"),
+                        html.Div([html.B("Not applied, please correct:"),
+                                  html.Ul([html.Li(e) for e in errors])], className="sidde-text")],
+                       className="ui-note nma-warning-note")
+        return no_update, msg, no_update, no_update, no_update
+    changes["seen_outcomes"] = {"data": _data_fingerprint(net_data), "outcomes": list(range(n_out))}
+    changes["input_mode"] = "r"
+    gen = _r_generate(dict(settings or {}, **changes), net_data, names)
+    changes["r_code"] = {"code": code, "gen": gen}
+    return (_set(settings, **changes), _applied_note(notes), {"code": code, "gen": gen}, time.time(),
+            changes["frequentist"]["rank"])
