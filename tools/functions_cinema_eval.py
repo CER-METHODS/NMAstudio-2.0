@@ -532,14 +532,35 @@ def is_mixed(r):
                    r.get("i_hi"), r.get("p_side"))
 
 
+def has_direct(r):
+    """The comparison has direct evidence (studies, or a direct estimate)."""
+    k = r.get("k")
+    return (_finite(k) and float(k) > 0) or _finite(r.get("direct"))
+
+
+def only_direct(r):
+    return has_direct(r) and not _finite(r.get("indirect"))
+
+
+def no_global_test(r):
+    """Only indirect evidence and no global inconsistency test (e.g. a network without a closed loop): the choice of
+    the incoherence box (noloop)."""
+    return not has_direct(r) and not _finite(r.get("global_p"))
+
+
 def judge_incoherence(r, roe, nul):
-    """Comparisons with direct and indirect evidence: SIDE p >= 0.10 no concerns, else by the areas (below / within /
-    above the range of equivalence) on which the direct and indirect 95% CIs agree (both reach it, or both do not;
-    CINeMA incoherence/update.js: f === s): 3 no, 2 some, 0-1 major concerns.
-    Only direct or only indirect evidence: global inconsistency (Q between designs) p > 0.10 no, 0.05-0.10 some, <= 0.05 or not
-    available major concerns."""
-    if is_mixed(r):
-        if float(r["p_side"]) >= 0.1:
+    """Comparisons with direct and indirect evidence: SIDE (or SIDDE, or the imported) p >= 0.10 no concerns, else by
+    the areas (below / within / above the range of equivalence) on which the direct and indirect 95% CIs agree (both
+    reach it, or both do not; CINeMA incoherence/update.js: f === s): 3 no, 2 some, 0-1 major concerns.
+    Only direct evidence: no concerns (the network estimate is the direct estimate; the CINeMA documentation).
+    Only indirect evidence: the global inconsistency test, p > 0.10 no, 0.05-0.10 some, <= 0.05 major concerns (the
+    CINeMA software); without a global test (e.g. a network without a closed loop), the choice of the incoherence box
+    (noloop): major concerns (the CINeMA software) or no concerns. SIDDE still running (split_wait): not judged yet."""
+    if r.get("split_wait") is True:
+        return None
+    if _finite(r.get("direct"), r.get("d_lo"), r.get("d_hi"), r.get("indirect"), r.get("i_lo"), r.get("i_hi")):
+        # (direct and indirect evidence; without a p-value, by the areas only, as the CINeMA software)
+        if _finite(r.get("p_side")) and float(r["p_side"]) >= 0.1:
             return 1
         if roe is None:
             return None
@@ -547,11 +568,11 @@ def judge_incoherence(r, roe, nul):
         b = _areas(float(r["i_lo"]), float(r["i_hi"]), roe)
         agree = sum(1 for x, y in zip(a, b) if x == y)
         return {0: 3, 1: 3, 2: 2, 3: 1}[agree]
-    if no_loops(r):
-        return None    # no closed loop in the network: incoherence cannot occur (not applicable)
+    if has_direct(r):
+        return 1   # (only direct evidence)
     p = r.get("global_p")
     if not _finite(p):
-        return 3
+        return 1 if r.get("noloop") == "none" else 3
     p = float(p)
     return 1 if p > 0.1 else 2 if p > 0.05 else 3
 
@@ -567,6 +588,18 @@ def no_loops(r):
 
 
 JUDGES = {"imp": judge_imprecision, "het": judge_heterogeneity, "inc": judge_incoherence}
+
+# incoherence of the comparisons with only indirect evidence when there is no global inconsistency test (e.g. a
+# network without a closed loop)
+NOLOOP_CHOICES = {"major": "Major concerns (incoherence cannot be judged; as the CINeMA software)",
+                  "none": "No concerns (incoherence cannot occur without a closed loop)"}
+NOLOOP_DEFAULT = "major"
+
+
+def with_noloop(rows, choice):
+    """The rows with the choice for a network without a closed loop (judge_incoherence)."""
+    choice = choice if choice in NOLOOP_CHOICES else NOLOOP_DEFAULT
+    return [dict(r, noloop=choice) for r in rows]
 
 
 def _fmt(v):
@@ -779,17 +812,33 @@ def upload_states():
     """The dcc.Store States a callback needs for uploaded_results (to splice into its decorator)."""
     from dash import State
     return [State("results_source_STORAGE", "data"), State("forest_data_STORAGE", "data"),
-            State("net_split_ALL_data_STORAGE", "data"), State("consistency_data_STORAGE", "data")]
+            State("net_split_ALL_data_STORAGE", "data"), State("consistency_data_STORAGE", "data"),
+            State("sidde_jobs_STORAGE", "data")]
 
 
-def uploaded_results(source, forest, netsplit_all, consistency, k):
-    """The imported results of outcome k ({"forest", "split", "cons"}: JSON tables), or None when the results were
-    computed by NMAstudio."""
-    if not (isinstance(source, dict) and source.get("results") == "uploaded"):
-        return None
+def split_waiting(sidde_jobs, k):
+    """SIDDE (tools/sidde_jobs.py) has not finished for outcome k: its direct and indirect estimates are not known
+    yet."""
+    from tools.sidde_jobs import pending
+    job = ((sidde_jobs or {}).get("jobs") or {}).get(str(int(k)))
+    return bool(job) and pending({"jobs": {"x": job}})
+
+
+def uploaded_results(source, forest, netsplit_all, consistency, k, sidde_jobs=None):
+    """The results of outcome k shown on the Results page ({"forest", "split", "cons"}: JSON tables): imported
+    ("Import existing results"), or those of the analysis run by NMAstudio ("own": True), so that the evaluation uses
+    the estimates of the model analysed (its network estimates and intervals, direct / indirect estimates and
+    node-splitting p-values, global inconsistency test); None without results. SIDDE still running for the outcome
+    ("split_wait"): no direct and indirect estimates (incoherence waits for them)."""
     part = lambda lst: lst[k] if isinstance(lst, list) and k < len(lst) else None
     up = {"forest": part(forest), "split": part(netsplit_all), "cons": part(consistency)}
-    return up if any(up.values()) else None
+    if not any(up.values()):
+        return None
+    if not (isinstance(source, dict) and source.get("results") == "uploaded"):
+        up["own"] = True
+        if split_waiting(sidde_jobs, k):
+            up["split_wait"] = True
+    return up
 
 
 def uploaded_fingerprint(uploaded):
@@ -851,38 +900,47 @@ def effective_estimates(net_df, k, uploaded=None):
         if s is None and (b, a) in sidx:
             s, flip = sidx[(b, a)], True
         if s is not None:
+            # (the split of direct and indirect evidence provided: used as it is for this comparison, its empty values
+            # too (e.g. no indirect evidence), not completed with NMAstudio's)
             d = (s.get("direct"), s.get("direct_low"), s.get("direct_up"))
             ind = (s.get("indirect"), s.get("indirect_low"), s.get("indirect_up"))
             if flip:
                 d = (inv(d[0]), inv(d[2]), inv(d[1]))
                 ind = (inv(ind[0]), inv(ind[2]), inv(ind[1]))
-            if _finite(*d):
-                est.loc[i, ["direct", "d_lo", "d_hi"]] = [float(v) for v in d]
-                used.add("direct estimates")
-            if _finite(*ind):
-                est.loc[i, ["indirect", "i_lo", "i_hi"]] = [float(v) for v in ind]
-                used.add("indirect estimates")
-            if _finite(s.get("p-value")):
-                est.loc[i, "p_side"] = float(s["p-value"])
-                used.add("direct vs indirect p-values")
+            num = lambda v: float(v) if _finite(v) else np.nan
+            est.loc[i, ["direct", "d_lo", "d_hi"]] = [num(v) for v in d]
+            est.loc[i, ["indirect", "i_lo", "i_hi"]] = [num(v) for v in ind]
+            est.loc[i, "p_side"] = num(s.get("p-value"))
+            if _finite(s.get("k")):
+                est.loc[i, "k"] = float(s["k"])
+            used.add("direct and indirect estimates and their p-values")
     cons = _read(uploaded.get("cons"))
     if cons is not None and len(cons):
-        p = cons.iloc[0].get("p-value")
-        if _finite(p):
-            est["global_p"] = float(p)
-            used.add("global inconsistency test")
-            d = cons.iloc[0].get("df(Q)")
-            if _finite(d):
-                est["df_inc"] = float(d)
-    order = ["network estimates", "prediction intervals", "direct estimates", "indirect estimates",
-             "direct vs indirect p-values", "global inconsistency test"]
+        # (the global test provided: used as it is, also when it has no p-value, e.g. no closed loop)
+        p, d = cons.iloc[0].get("p-value"), cons.iloc[0].get("df(Q)")
+        est["global_p"] = float(p) if _finite(p) else np.nan
+        est["df_inc"] = float(d) if _finite(d) else np.nan
+        used.add("global inconsistency test")
+    if uploaded.get("split_wait"):
+        # SIDDE still running: the direct and indirect estimates of the analysis are not known yet, and those of
+        # another model are not used (incoherence is judged when SIDDE has finished)
+        est[["direct", "d_lo", "d_hi", "indirect", "i_lo", "i_hi", "p_side"]] = np.nan
+        est["split_wait"] = True
+        used -= {"direct and indirect estimates and their p-values"}
+    order = ["network estimates", "prediction intervals", "direct and indirect estimates and their p-values",
+             "global inconsistency test"]
     return est, [u for u in order if u in used]
 
 
-def uploaded_note(used):
-    """The sentence saying what the evaluation takes from the imported results."""
+def uploaded_note(used, own=False):
+    """The sentence saying what the evaluation takes from the imported results (own: from the analysis run by
+    NMAstudio, as on the Results page)."""
     if not used:
         return ""
+    if own:
+        return ("From the analysis (as on the Results page): " + ", ".join(used) + ". The rest, and the "
+                "contributions of the studies and the meta-regression, are computed with a random-effects inverse "
+                "variance model of the network analysed.")
     return ("From the imported results: " + ", ".join(used) + ". The rest (and the contributions and the "
             "meta-regression, which need the study data) is computed by NMAstudio.")
 
@@ -893,9 +951,9 @@ def uploaded_note(used):
 # ---------------------------------------------------------------------------------------------------------------
 DEMO_NOTE = ("This is the demo project: its results were computed earlier with other default options "
              "(heterogeneity estimated with DerSimonian–Laird) and its CINeMA reports come from the CINeMA "
-             "software. The evaluation in NMAstudio runs the analysis again with the current default options "
-             "(restricted maximum likelihood, REML), so small differences from the Results page and from the "
-             "uploaded CINeMA reports can occur.")
+             "software. The evaluation in NMAstudio uses these results, but computes the contributions of the "
+             "studies with the current default options (restricted maximum likelihood, REML), so small differences "
+             "from the uploaded CINeMA reports can occur.")
 
 
 def is_demo_results(forest_data):

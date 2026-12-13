@@ -6,7 +6,7 @@ import traceback
 
 
 def __modal_submit_checks_DATACHECKS(
-    modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names=None
+    modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names=None, analysis_settings=None
 ):
     """Message of the data checks (tools.utils.data_checks): warnings about data left out of the analysis, and
     notes for information."""
@@ -14,7 +14,16 @@ def __modal_submit_checks_DATACHECKS(
         return None, ""
     try:
         data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
-        warnings, notes = data_checks(data, num_outcomes, outcome_names)
+        # (the network chosen on Set up analysis for an outcome whose network is not connected)
+        subnets = {}
+        for k in range(int(num_outcomes or 0)):
+            try:
+                sub = options_for(analysis_settings, data, k).get("subnet")
+            except Exception:
+                sub = None
+            if sub:
+                subnets[k] = sub
+        warnings, notes = data_checks(data, num_outcomes, outcome_names, subnets)
     except Exception as e:
         return html.P("\u274c" + f" Failed to load or check data: {str(e)}", className="data-checks-error"), \
             "__Para_Done__"
@@ -79,6 +88,7 @@ def __modal_submit_checks_PAIRWISE_new(
     modal_data_checks_is_open,
     net_data_STORAGE,
     forest_data_prws_STORAGE,
+    analysis_settings=None,
 ):
     if modal_data_checks_is_open:
         data = pd.read_json(get_net_data_json(net_data_STORAGE), orient="split")
@@ -88,7 +98,8 @@ def __modal_submit_checks_PAIRWISE_new(
             PAIRWISE_data = [[] for _ in range(num_outcome)]
 
             for i in range(num_outcome):
-                PAIRWISE_data[i] = run_pairwise_MA(data, i)
+                # (the options of Set up analysis: the zero-event handling of binary outcomes)
+                PAIRWISE_data[i] = run_pairwise_MA(data, i, options_for(analysis_settings, data, i))
 
             forest_data_prws_STORAGE = [
                 df.to_json(orient="split") for df in PAIRWISE_data

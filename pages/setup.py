@@ -1798,18 +1798,18 @@ def data_trans(
     ],
     Input("modal_data_checks", "is_open"),
     [State("number_outcomes_STORAGE", "data"), State("net_data_STORAGE", "data"),
-     State("outcome_names_STORAGE", "data")],
+     State("outcome_names_STORAGE", "data"), State("analysis_settings_STORAGE", "data")],
     prevent_initial_call=True,
 )
 def modal_submit_checks_DATACHECKS(
-    modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names=None
+    modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names=None, analysis_settings=None
 ):
     # Guard: Only run when modal is open (prevents errors when on results page)
     if not modal_data_checks_is_open:
         return [dash.no_update, dash.no_update]
 
     result = __modal_submit_checks_DATACHECKS(
-        modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names
+        modal_data_checks_is_open, num_outcomes, net_data_STORAGE, outcome_names, analysis_settings
     )
     # result[0] = html.P element for display, result[1] = "__Para_Done__" marker
     return [result[1], result[0]]
@@ -1872,6 +1872,7 @@ def modal_submit_checks_NMA_new(
         State("modal_data_checks", "is_open"),
         State("net_data_STORAGE", "data"),
         State("forest_data_prws_STORAGE", "data"),
+        State("analysis_settings_STORAGE", "data"),   # the options of Set up analysis (zero events)
     ],
     prevent_initial_call=True,
 )
@@ -1881,6 +1882,7 @@ def modal_submit_checks_PAIRWISE(
     modal_data_checks_is_open,
     net_data_STORAGE,
     forest_data_prws_STORAGE,
+    analysis_settings=None,
 ):
     # Use stored number of outcomes (fallback to 1)
     num_outcome = num_outcome_storage if num_outcome_storage else 1
@@ -1894,6 +1896,7 @@ def modal_submit_checks_PAIRWISE(
         modal_data_checks_is_open,
         net_data_STORAGE,
         forest_data_prws_STORAGE,
+        analysis_settings,
     )
     # result is (alert_open, error_msg, children, data_marker, forest_prws_data)
     # Output: alert, error_msg, marker to Store, children to modal, forest_prws_data, done signal

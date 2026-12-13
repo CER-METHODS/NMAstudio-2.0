@@ -14,6 +14,7 @@ DOMAIN_NAMES = ["Within-study bias", "Reporting bias", "Indirectness", "Imprecis
 LEVEL_LABELS = {1: "No concerns", 2: "Some concerns", 3: "Major concerns"}
 RB_LABELS = {1: "Low risk", 2: "Some concerns", 3: "High risk"}
 RATINGS = ["High", "Moderate", "Low", "Very low"]
+NOT_RATED = "Not rated"   # (a domain not judged yet: no confidence rating, unless set by hand)
 RATING_RULES = {
     "paper": "−1 level for each domain with some concerns, −2 for each with major concerns",
     "joint": "−1 / −2 for each domain, with imprecision, heterogeneity and incoherence counted once (the worst of "
@@ -24,9 +25,14 @@ RATING_RULES = {
 DEFAULT_RATING_RULE = "joint"
 
 
+def all_judged(levels):
+    """Every domain judged: needed for a confidence rating."""
+    return all(levels.get(d) is not None for d in DOMAIN_NAMES)
+
+
 def rating_by_rule(levels, rule):
-    """Index in RATINGS (0 High ... 3 Very low) from the levels of the domains ({domain: 1|2|3|None}; None = not
-    judged, not counted)."""
+    """Index in RATINGS (0 High ... 3 Very low) from the levels of the domains ({domain: 1|2|3}; a domain not judged
+    (None): no rating, see all_judged)."""
     drop = {2: 1, 3: 2}
     vals = {d: levels.get(d) for d in DOMAIN_NAMES}
     if rule == "manual":
@@ -90,7 +96,9 @@ def build_report(net_df, k, store, raw_data=None, settings=None, uploaded=None):
 
     # imprecision, heterogeneity, incoherence: CINeMA's rules with the range of equivalence
     roe = range_of_equivalence((store.get("swd") or {}).get(ks), sm)
-    by = {str(r["comparison"]): r for r in est.to_dict("records")}
+    from tools.functions_cinema_eval import with_noloop
+    noloop = (((store.get("inc") or {}).get(ks) or {}).get("noloop"))
+    by = {str(r["comparison"]): r for r in with_noloop(est.to_dict("records"), noloop)}
     for mode, name in (("imp", "Imprecision"), ("het", "Heterogeneity"), ("inc", "Incoherence")):
         own = dict(((store.get(mode) or {}).get(ks) or {}).get("overrides") or {})
         n = 0
@@ -99,10 +107,9 @@ def build_report(net_df, k, store, raw_data=None, settings=None, uploaded=None):
             levels[c][name] = lvl
             n += lvl is None
         if n:
-            from tools.functions_cinema_eval import no_loops
-            if mode == "inc" and all(no_loops(by[c]) for c in levels):
-                notes.append("Incoherence: not applicable, the network has no closed loop (no indirect evidence to "
-                             "compare with the direct evidence)")
+            if mode == "inc" and any(by[c].get("split_wait") is True for c in levels):
+                notes.append("Incoherence: not judged yet, SIDDE is still running for this outcome (the split of "
+                             "direct and indirect evidence)")
                 continue
             notes.append(f"{name}: {n} comparison{'s' if n != 1 else ''} not judged"
                          + (" (set the smallest worthwhile difference)" if roe is None else ""))
@@ -126,7 +133,7 @@ def build_report(net_df, k, store, raw_data=None, settings=None, uploaded=None):
         notes.append("Reporting bias: not available")
 
     if used:
-        notes.append(uploaded_note(used))
+        notes.append(uploaded_note(used, bool(uploaded and uploaded.get("own"))))
     rows = []
     for c, lv in levels.items():
         r = by[c]
@@ -140,18 +147,19 @@ def build_report(net_df, k, store, raw_data=None, settings=None, uploaded=None):
 
 
 def report_table(rows, rule, overrides):
-    """The report in the CINeMA software's format (list of dicts), with the rating by the rule unless set by hand."""
+    """The report in the CINeMA software's format (list of dicts), with the rating by the rule unless set by hand;
+    a comparison with a domain not judged has no rating (NOT_RATED), unless set by hand."""
     out = []
     for r in rows:
         lv = r["levels"]
-        by_rule = RATINGS[rating_by_rule(lv, rule)]
+        by_rule = RATINGS[rating_by_rule(lv, rule)] if all_judged(lv) else NOT_RATED
         own = (overrides or {}).get(r["comparison"])
         rating = own if own in RATINGS else by_rule
         row = {"Comparison": r["comparison"], "Number of studies": r["studies"]}
         for d in DOMAIN_NAMES:
             row[d] = domain_label(d, lv.get(d))
         row["Confidence rating"] = rating
-        row["Reason(s) for downgrading"] = json.dumps(reasons(lv)) if rating != "High" else "[]"
+        row["Reason(s) for downgrading"] = json.dumps(reasons(lv)) if rating in RATINGS[1:] else "[]"
         row["_by_rule"] = by_rule
         row["_edited"] = bool(own in RATINGS)
         out.append(row)

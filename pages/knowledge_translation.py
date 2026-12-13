@@ -674,6 +674,8 @@ from tools.functions_generate_text_info import __generate_text_info__
     State("kt_modifier_names", "data"),
 )
 def generate_text_info(nodedata, edgedata,  instruct_data, out_idx, net_data, effect_modifiers, mod_names=None):
+    if not net_data:   # (no data imported: nothing to describe)
+        raise PreventUpdate
     return __generate_text_info__(nodedata, edgedata, instruct_data, out_idx, net_data, effect_modifiers,
                                   mod_names)
 
@@ -1815,19 +1817,36 @@ def generate_kt_standad_data(
     Input("stand-sktdropdown-out", "value"), 
     State("results_ready_STORAGE", "data"),
     State("net_data_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),
     prevent_initial_call="initial_duplicate",
 )
-def generate_kt_diagram_data(curr_path, out_idx,results_ready, net_data):
+def generate_kt_diagram_data(curr_path, out_idx,results_ready, net_data, settings=None):
     if not results_ready or not net_data:
         raise PreventUpdate
     
-    from tools.utils import get_net_data_json
+    from tools.utils import get_net_data_json, graph_options
 
     net_df = pd.read_json(get_net_data_json(net_data), orient="split").round(3)
-
-   
-    element = get_skt_elements(net_df, out_idx)
+    k = int(out_idx or 0)
+    # (the parts of the network the analysis run did not use: greyed)
+    element = get_skt_elements(net_df, k, graph_options(settings, net_df, k))
     return element
+
+
+# a treatment or comparison of the network graph that the analysis did not use (greyed), selected: the message
+for _prefix, _graph in (("kt", "cytoscape_skt2"), ("kt2", "cytoscape_skt")):
+    @callback(
+        Output(f"{_prefix}-not-analysed-note", "children"),
+        Output(f"{_prefix}-not-analysed-note", "style"),
+        Input(_graph, "selectedNodeData"),
+        Input(_graph, "selectedEdgeData"),
+    )
+    def kt_not_analysed(nodes, edges):
+        from tools.utils import not_analysed_message
+        msg = not_analysed_message(nodes) or not_analysed_message(edges)
+        if not msg:
+            return None, {"display": "none"}
+        return [html.Span("i", className="ui-note-icon"), html.Span(msg)], {}
 
 
 
@@ -2438,9 +2457,10 @@ def kt_outcome_options(out_names, value_summary, value_detailed):
      Input("kt_page_location", "pathname"),
      Input("sktdropdown-out", "value"),],
     State("net_data_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),
     prevent_initial_call="initial_duplicate",
 )
-def update_skt_advanced_network_from_storage(results_ready, pathname, out_idx, net_data_storage):
+def update_skt_advanced_network_from_storage(results_ready, pathname, out_idx, net_data_storage, settings=None):
     """
     Update the Advanced KT network graph with data from STORAGE.
     """
@@ -2449,8 +2469,10 @@ def update_skt_advanced_network_from_storage(results_ready, pathname, out_idx, n
     
     from tools.utils import get_net_data_json
     net_data = pd.read_json(get_net_data_json(net_data_storage), orient="split").round(3)
-    outcome_idx = out_idx if out_idx is not None else 0
-    elements = get_skt_elements(net_data, outcome_idx)
+    outcome_idx = int(out_idx) if out_idx is not None else 0
+    from tools.utils import graph_options
+    # (the parts of the network the analysis run did not use: greyed)
+    elements = get_skt_elements(net_data, outcome_idx, graph_options(settings, net_data, outcome_idx))
     if not elements:
         raise PreventUpdate
 

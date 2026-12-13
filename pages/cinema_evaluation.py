@@ -14,7 +14,7 @@ from assets.dropdowns_values import CIN_Dropdown_graphlayout
 from assets.cytoscape_styleesheeet import get_stylesheet
 from tools.layouts_KT import kt_network_tools
 from tools.ui_components import graph_download_button, graph_config, zoom_buttons
-from tools.functions_cinema_eval import RULES, LEVELS, DEFAULT_THRESHOLDS, DOMAINS
+from tools.functions_cinema_eval import RULES, LEVELS, DEFAULT_THRESHOLDS, DOMAINS, NOLOOP_CHOICES
 from pages.CINeMA import CINEMA_DOMAINS
 from tools.cinema_rb_ui import rb_box, rb_info, rb_setup_box, register as register_rb
 from tools.cinema_report_ui import rep_box, rep_info, register as register_rep
@@ -160,9 +160,15 @@ def _info_content(box):
                          "reached by the direct and the indirect confidence intervals: if they agree on all three "
                          "(both reach an area, or both do not), no concerns; on two, some concerns; on one or none, "
                          "major concerns."]),
-                html.Li([html.B("Only direct or only indirect evidence: "), "the global test of inconsistency "
-                         "(Q between designs, as on the Results page): p > 0.10 no concerns, 0.05 to 0.10 some "
-                         "concerns, \u2264 0.05 (or no test possible) major concerns."]),
+                html.Li([html.B("Only direct evidence: "), "no concerns (the network estimate is the direct "
+                         "estimate; as in the CINeMA documentation)."]),
+                html.Li([html.B("Only indirect evidence: "), "the global test of inconsistency (Q between designs, "
+                         "as on the Results page): p > 0.10 no concerns, 0.05 to 0.10 some concerns, \u2264 0.05 "
+                         "major concerns. When there is no global test (a network without a closed loop, e.g. a "
+                         "star), choose in the box: major concerns (incoherence cannot be judged; as the CINeMA "
+                         "software, preselected) or no concerns (incoherence cannot occur)."]),
+                html.Li([html.B("Imported results: "), "the direct and indirect estimates, their p-values (SIDE, "
+                         "SIDDE or those imported) and the global test are those of the Results page."]),
             ]), html.P([html.B("Difference from the CINeMA software: "),
                         "for the global test NMAstudio uses netmeta\u2019s Q test for inconsistency between designs, "
                         "the same p-value as on the Results page. The CINeMA software uses the design-by-treatment "
@@ -341,6 +347,14 @@ def _est_box(box):
                                           persistence=True, persistence_type="local"),
                          html.Span("Add (direct) comparison-specific τ²", className="cinema-tau2-label")],
                         id="cinema_hi_tau2_row", className="cinema-tau2-row")] if box == "hi" else []),
+            # comparisons with only indirect evidence and no global test: major concerns (the CINeMA software) or no
+            # concerns
+            *([html.Div([html.Span("Comparisons with only indirect evidence, without a global inconsistency test "
+                                   "(no closed loop):", className="cinema-tau2-label"),
+                         dcc.RadioItems(id="cinema_inc_noloop", value=None, className="ui-choices",
+                                        options=[{"label": v, "value": k} for k, v in NOLOOP_CHOICES.items()])],
+                        id="cinema_inc_noloop_row", className="cinema-noloop-row",
+                        style={"display": "none"})] if box == "hi" else []),
             html.Div(id=f"cinema_{box}_missing", className="cinema-missing", style={"display": "none"}),
             html.Div(id=f"cinema_{box}_summary", className="cinema-summary"),
             html.Div(
@@ -568,16 +582,20 @@ def _upload_states():
     return upload_states()
 
 
-def _net_df(net_data):
-    from tools.utils import get_net_data_json
-    return pd.read_json(get_net_data_json(net_data), orient="split")
+def _net_df(net_data, as_analysed=True):
+    """The data of the evaluation; as_analysed: the estimates of each outcome as the analysis run used them (the
+    network chosen, the zero-event choices; tools/utils.analysed_data)."""
+    from tools.utils import get_net_data_json, analysed_data
+    df = pd.read_json(get_net_data_json(net_data), orient="split")
+    return analysed_data(df, net_data) if as_analysed else df
 
 
 def _state(store, d, k):
     """Settings of domain d for outcome k: rule, overrides, thresholds."""
     st = ((store or {}).get(d) or {}).get(str(k)) or {}
     thr = dict(DEFAULT_THRESHOLDS, **(st.get("thresholds") or {}))
-    return {"rule": st.get("rule"), "overrides": dict(st.get("overrides") or {}), "thresholds": thr}
+    return {"rule": st.get("rule"), "overrides": dict(st.get("overrides") or {}), "thresholds": thr,
+            **({"noloop": st["noloop"]} if st.get("noloop") else {})}
 
 
 def _patch(store, parent, key, value):
@@ -630,7 +648,10 @@ def cinema_network(out_idx, path, net_data):
         raise PreventUpdate
     from tools.functions_skt_others import get_skt_elements
     try:
-        elements = get_skt_elements(_net_df(net_data).round(3), int(out_idx or 0))
+        # (the parts of the network the analysis run did not use: greyed)
+        k = int(out_idx or 0)
+        opts = ((net_data or {}).get("analysis_opts") or {}).get(str(k)) if isinstance(net_data, dict) else None
+        elements = get_skt_elements(_net_df(net_data, as_analysed=False).round(3), k, opts)
     except Exception as e:
         print(f"[CINeMA] network graph: {e}")
         raise PreventUpdate
@@ -1131,13 +1152,16 @@ def cinema_roe_text(value, out_idx, net_data):
     Input("cinema_eval_location", "pathname"),
     Input("cinema_outcome", "value"),
     Input("cinema_domain", "value"),
+    # (SIDDE finishing: its direct and indirect estimates, then the incoherence)
+    Input("sidde_jobs_STORAGE", "data"),
     State("net_data_STORAGE", "data"),
     State("cinema_eval_STORAGE", "data"),
-    *_upload_states(),
+    State("results_source_STORAGE", "data"), State("forest_data_STORAGE", "data"),
+    State("net_split_ALL_data_STORAGE", "data"), State("consistency_data_STORAGE", "data"),
     prevent_initial_call="initial_duplicate",
     running=[(Output(f"cinema_{b}_loading", "style"), {}, {"display": "none"}) for b in ("imp", "hi")],
 )
-def cinema_estimates(path, out_idx, group, net_data, store, source, forest, netsplit_all, consistency):
+def cinema_estimates(path, out_idx, group, sidde_jobs, net_data, store, source, forest, netsplit_all, consistency):
     if path != EVAL_PATH or group != "ihi" or not net_data:
         raise PreventUpdate
     from tools.functions_cinema_eval import (effective_estimates, contrib_fingerprint, uploaded_results,
@@ -1146,8 +1170,8 @@ def cinema_estimates(path, out_idx, group, net_data, store, source, forest, nets
     df = _net_df(net_data)
     if f"TE{k + 1}" not in df.columns:
         raise PreventUpdate
-    # imported results (Setup, "Import existing results"): used where they have the value
-    uploaded = uploaded_results(source, forest, netsplit_all, consistency, k)
+    # the results of the Results page (imported, or of the analysis run): used where they have the value
+    uploaded = uploaded_results(source, forest, netsplit_all, consistency, k, sidde_jobs)
     base = contrib_fingerprint(df, k, "estimates-v3")
     fp = base + uploaded_fingerprint(uploaded)
     if (((store or {}).get("est") or {}).get(str(k)) or {}).get("fp") == fp:
@@ -1158,7 +1182,8 @@ def cinema_estimates(path, out_idx, group, net_data, store, source, forest, nets
         print(f"[CINeMA] estimates: {e}")
         raise PreventUpdate
     rows = est.where(pd.notna(est), None).to_dict("records")
-    return _patch(store, "est", str(k), {"fp": fp, "base": base, "used": used, "rows": rows})
+    return _patch(store, "est", str(k), {"fp": fp, "base": base, "used": used, "rows": rows,
+                                         "own": bool(uploaded and uploaded.get("own"))})
 
 
 def _est_figure(store, out_idx, swd, nodes, edges, net_data, mode, tau2=None):
@@ -1174,6 +1199,9 @@ def _est_figure(store, out_idx, swd, nodes, edges, net_data, mode, tau2=None):
     if not entry.get("rows") or (entry.get("base") or entry.get("fp")) != contrib_fingerprint(df, k, "estimates-v3"):
         return empty, "", ""
     rows = entry["rows"]
+    if mode == "inc":   # (only indirect evidence without a global test: the choice of the box)
+        from tools.functions_cinema_eval import with_noloop
+        rows = with_noloop(rows, _state(store, "inc", k).get("noloop"))
     sm = _sm(df, k)
     roe = range_of_equivalence(swd, sm)
     show = selected_comparisons(rows, nodes, edges)
@@ -1191,9 +1219,12 @@ def _est_figure(store, out_idx, swd, nodes, edges, net_data, mode, tau2=None):
                               "equivalence it gives is needed to make the judgements" +
                               (" (comparisons with direct and indirect evidence and SIDE p < 0.10)." if mode == "inc"
                                else ".")))
+    if mode == "inc" and any(r.get("split_wait") is True for r in rows):
+        lines.append(html.Div("SIDDE is still running for this outcome: the incoherence is judged when it has "
+                              "finished, with its direct and indirect estimates (this box updates by itself)."))
     if entry.get("used"):
         from tools.functions_cinema_eval import uploaded_note
-        lines.append(html.Div(uploaded_note(entry["used"]), className="cinema-rb-note-secondary"))
+        lines.append(html.Div(uploaded_note(entry["used"], entry.get("own")), className="cinema-rb-note-secondary"))
     note = [html.Span("i", className="cinema-missing-icon"), html.Div(lines, className="cinema-rb-note-lines")] \
         if lines else ""
     return fig, chips, note
@@ -1228,6 +1259,8 @@ def cinema_imp_figure(store, out_idx, swd, nodes, edges, group, net_data):
     Output("cinema_hi_title", "children"),
     Output("cinema_hi_sub", "children"),
     Output("cinema_hi_tau2_row", "style"),
+    Output("cinema_inc_noloop_row", "style"),
+    Output("cinema_inc_noloop", "value"),
     Input("cinema_eval_STORAGE", "data"),
     Input("cinema_outcome", "value"),
     Input("cinema_swd", "value"),
@@ -1251,11 +1284,37 @@ def cinema_hi_figure(store, out_idx, swd, nodes, edges, group, mode, add_tau2, n
     fig, chips, note = _est_figure(store, out_idx, swd, nodes, edges, net_data, mode, tau2)
     text = ("The 95% confidence interval and the 95% prediction interval of each network estimate compared with "
             "the range of equivalence. Click a point to change its judgement by hand." if mode == "het" else
-            "The direct and indirect estimates of each comparison, the SIDE p-value (direct vs indirect evidence), or the p-value "
-            "of the global inconsistency test (as on the Results page) for comparisons with only direct or only indirect evidence. Click a point "
-            "to change its judgement by hand.")
+            "The direct and indirect estimates of each comparison, the p-value of direct vs indirect evidence (SIDE or "
+            "SIDDE), or the p-value of the global inconsistency test (as on the Results page) for comparisons with only "
+            "indirect evidence; only direct evidence: no concerns. Click a point to change its judgement by hand.")
+    # (incoherence, comparisons with only indirect evidence without a global test: the choice for them)
+    from tools.functions_cinema_eval import no_global_test, NOLOOP_DEFAULT
+    entry = ((store or {}).get("est") or {}).get(str(k)) or {}
+    loopless = mode == "inc" and any(no_global_test(r) and not r.get("split_wait")
+                                     for r in (entry.get("rows") or []))
+    noloop = _state(store, "inc", k).get("noloop") or NOLOOP_DEFAULT
     return (fig, chips, note, ({} if note else {"display": "none"}), text, *HI_HEADS[mode],
-            {} if mode == "het" else {"display": "none"})
+            {} if mode == "het" else {"display": "none"}, {} if loopless else {"display": "none"}, noloop)
+
+
+@callback(
+    Output("cinema_eval_STORAGE", "data", allow_duplicate=True),
+    Input("cinema_inc_noloop", "value"),
+    State("cinema_outcome", "value"),
+    State("cinema_eval_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def cinema_noloop_save(value, out_idx, store):
+    """Incoherence of the comparisons with only indirect evidence without a global test: the choice, per outcome."""
+    from tools.functions_cinema_eval import NOLOOP_CHOICES, NOLOOP_DEFAULT
+    if value not in NOLOOP_CHOICES:
+        raise PreventUpdate
+    k = str(int(out_idx or 0))
+    st = _state(store, "inc", k)
+    if (st.get("noloop") or NOLOOP_DEFAULT) == value:
+        raise PreventUpdate
+    st["noloop"] = value
+    return _patch(store, "inc", k, st)
 
 
 def _register_est_edit(box):

@@ -470,11 +470,15 @@ import dash
 from assets.COLORS import *
 from assets.cytoscape_styleesheeet import get_stylesheet
 
-def get_skt_elements(net_data, out_idx):
+def get_skt_elements(net_data, out_idx, opts=None):
+    """The NMA-KIT network graph of outcome out_idx. opts (the options of the analysis run): the parts of the
+    network the analysis did not use greyed (tools/utils.graph_rows, as the Results graph)."""
+    from tools.utils import graph_rows, mark_not_analysed
     df = net_data.copy()
     num_classes = None
     i= int(out_idx) if out_idx is not None else 0
-    df = df.dropna(subset=[f'TE{i+1}', f'seTE{i+1}'])
+    has, marks = graph_rows(df, i, opts)
+    df = df[has].copy()
     if "treat1_class" and "treat2_class" in df.columns:
         df_treat = pd.concat([df.treat1.dropna(), df.treat2.dropna()]).reset_index(drop=True)
         df_class = pd.concat([df.treat1_class.dropna(), df.treat2_class.dropna()]).reset_index(drop=True)
@@ -590,7 +594,7 @@ def get_skt_elements(net_data, out_idx):
     if "treat_class1" in net_data.columns and "treat_class2" in net_data.columns:
         try:
             from tools.utils import get_network_new
-            by_id = {el["data"]["id"]: el for el in get_network_new(net_data, i) if "source" not in el.get("data", {})}
+            by_id = {el["data"]["id"]: el for el in get_network_new(net_data, i, opts) if "source" not in el.get("data", {})}
             for node in cy_nodes:
                 ref = by_id.get(node["data"]["id"])
                 if ref and ref.get("classes"):
@@ -601,6 +605,7 @@ def get_skt_elements(net_data, out_idx):
         except Exception as e:  # the graph is still shown, without classes
             print(f"[KT graph] classes: {type(e).__name__}: {e}")
 
+    mark_not_analysed(cy_edges, cy_nodes, marks)
     return cy_edges + cy_nodes
 
 

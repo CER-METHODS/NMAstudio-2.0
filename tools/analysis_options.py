@@ -16,7 +16,13 @@ Which choices an outcome allows depends on its data:
 - heterogeneity estimator (DL, ML, REML) and confidence intervals of the random effects (normal or t distribution):
   inverse variance with random effects only (penalised likelihood: multiplicative overdispersion, not tau^2).
 - inconsistency (split of direct and indirect evidence): back-calculation (SIDE) or SIDDE; Mantel-Haenszel and the non-central hypergeometric model
-  allow SIDDE only.
+  allow SIDDE only; penalised likelihood back-calculation only.
+- zero events (binary outcomes): studies without events in any arm excluded or included (inverse variance with odds
+  or risk ratios: netmeta's allstudies; penalised likelihood: kept or left out of its data; Mantel-Haenszel / NCH:
+  always excluded), and the continuity correction of studies with zero events (no correction,
+  0.5 or another value, added to every arm of the study: netmeta's incr, method.incr "only0"; Mantel-Haenszel / NCH:
+  cc.pooled). Penalised likelihood uses neither; for risk differences studies without events are included whenever
+  a correction is used.
 - ranking: P-score or SUCRA (by simulation).
 """
 
@@ -37,6 +43,8 @@ TAU_METHODS = {
 RANDOM_CI = {"classic": "Normal distribution", "t-dist": "t distribution"}
 SPLIT_METHODS = {"Back-calculation": "Back-calculation (SIDE, separate indirect from direct evidence)",
                  "SIDDE": "SIDDE (separate indirect from direct design evidence)"}
+ZERO_STUDIES = {"exclude": "Exclude", "include": "Include"}
+ZERO_INCR = {"0": "No correction", "0.5": "0.5", "other": "Other"}   # ("other": the value in "zero_incr_value")
 RANK_METHODS = {"P-score": "P-score", "SUCRA": "SUCRA", "none": "No ranking results"}   # none: no ranking estimated
 
 # the models of each type of data: binary, continuous, time to event
@@ -44,15 +52,17 @@ DATA_TYPES = {"binary": "binary outcomes", "continuous": "continuous outcomes", 
 MODELS_BY_TYPE = {"binary": list(MODELS), "continuous": ["Inverse"], "tte": ["Inverse"]}
 
 # the options of each outcome, and their choices
-OUTCOME_KEYS = ("model", "effects", "method_tau", "random_ci", "split")
+OUTCOME_KEYS = ("model", "effects", "method_tau", "random_ci", "split", "zero_studies", "zero_incr")
 CHOICES = {"model": MODELS, "effects": EFFECTS, "method_tau": TAU_METHODS, "random_ci": RANDOM_CI,
-           "split": SPLIT_METHODS}
+           "split": SPLIT_METHODS, "zero_studies": ZERO_STUDIES, "zero_incr": ZERO_INCR}
 DEFAULTS = {
     "model": "Inverse",
     "effects": "random",
     "method_tau": "REML",
     "random_ci": "classic",
     "split": "Back-calculation",
+    "zero_studies": "exclude",   # (netmeta's defaults: allstudies FALSE, incr 0.5)
+    "zero_incr": "0.5",
     "rank": "P-score",
 }
 
@@ -84,8 +94,20 @@ def outcome_options(settings, k, info=None):
     for key in OUTCOME_KEYS:
         if mine.get(key) in CHOICES[key]:
             out[key] = mine[key]
+    out["zero_incr_value"] = incr_value(mine.get("zero_incr_value"))
+    # the network analysed when the zero-event choices split it (Set up analysis): its treatments, "A|B|C"
+    out["subnet"] = mine.get("subnet") if isinstance(mine.get("subnet"), str) and mine.get("subnet") else None
     out["rank"] = rank_method(settings)
     return out
+
+
+def incr_value(v):
+    """A continuity correction typed in ("Other"): a number above 0 (comma or point), as text; else None."""
+    try:
+        x = float(str(v).replace(",", ".").strip())
+    except (TypeError, ValueError):
+        return None
+    return f"{x:g}" if 0 < x < 1e6 else None
 
 
 def data_type(sm):
@@ -126,9 +148,23 @@ def resolve(options, info):
     if o["model"] in COMMON_ONLY_MODELS:
         o["effects"] = "common"
         o["split"] = "SIDDE"
+    if o["model"] == "LRP" and o.get("split") == "SIDDE":
+        o["split"] = "Back-calculation"   # (SIDDE does not work with penalised likelihood)
     if o["model"] != "Inverse" or o["effects"] != "random":
         o["method_tau"] = None
         o["random_ci"] = None
+    # zero events: binary outcomes only; studies without events: inverse variance with odds / risk ratios (for risk
+    # differences they are included whenever a correction is used); no correction with penalised likelihood
+    if not info["binary"]:
+        o["zero_studies"] = o["zero_incr"] = None
+    else:
+        if o["model"] in COMMON_ONLY_MODELS or (o["model"] == "Inverse" and info["sm"] == "RD"):
+            o["zero_studies"] = None   # (Mantel-Haenszel / NCH: always excluded; penalised likelihood: the choice)
+        if o["model"] == "LRP":
+            o["zero_incr"] = None
+        # risk difference: an arm without events has no variance without a correction (netmeta fails): 0.5
+        if o["model"] == "Inverse" and info["sm"] == "RD" and o.get("zero_incr") == "0":
+            o["zero_incr"] = DEFAULTS["zero_incr"]
     return o, notes
 
 
@@ -143,6 +179,10 @@ def options_for(settings, net_df, k):
     for its data; None values (not used) left out."""
     info = outcome_info(net_df, k)
     o, _ = resolve(outcome_options(used_settings(settings), k, info), info)
+    # (the continuity correction as a number for R: "Other" its value, else 0.5)
+    if o.get("zero_incr") == "other":
+        o["zero_incr"] = o.get("zero_incr_value") or DEFAULTS["zero_incr"]
+    o.pop("zero_incr_value", None)
     return {key: v for key, v in o.items() if v}
 
 

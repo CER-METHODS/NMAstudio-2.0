@@ -47,7 +47,7 @@ opt_get <- function(opts, key, default) {
 NMA_CACHE_MAX <- 12
 nma_fit <- function(dat1, te, se, sm, opts = NULL, dat = NULL, i = 0, reference.group = NULL, backtransf = TRUE) {
   # the data the model uses: the contrasts, or (binary models) the arm-level rows of the studies kept
-  arms <- nma_arms(dat1, dat, i, opt_get(opts, "model", "Inverse"))
+  arms <- nma_arms(dat1, dat, i, opt_get(opts, "model", "Inverse"), opt_get(opts, "zero_studies", "include"))
   key <- digest::digest(list(if (is.null(arms)) dat1[, intersect(c("studlab", "treat1", "treat2", te, se), names(dat1))]
                              else arms, sm, as.list(opts), i, backtransf))   # (not the reference: it changes no estimate)
   hit <- .nma_cache[[key]]
@@ -63,32 +63,223 @@ nma_fit <- function(dat1, te, se, sm, opts = NULL, dat = NULL, i = 0, reference.
 
 # the arm-level rows (studlab, treat1, treat2, event1, n1, event2, n2) for the binary models of netmetabin, of the
 # studies in dat1; NULL for inverse variance or when the data have no events and participants per arm
-nma_arms <- function(dat1, dat, i, model) {
+nma_arms <- function(dat1, dat, i, model, zero_studies = "include") {
   if (model == "Inverse" || is.null(dat)) return(NULL)
   cols <- paste0(c("event1", "n1", "event2", "n2"), i + 1)
   if (!all(cols %in% names(dat))) return(NULL)
-  d <- dat[stats::complete.cases(dat[, cols]) & dat$studlab %in% dat1$studlab, c("studlab", "treat1", "treat2", cols),
-           drop = FALSE]
+  ok <- stats::complete.cases(dat[, cols])
+  keep <- dat$studlab %in% dat1$studlab
+  # penalised likelihood, studies without events included: they have no estimate (TE), so they are not in dat1 (the
+  # rows with an estimate): added back
+  if (model == "LRP" && !identical(zero_studies, "exclude")) {
+    e1 <- dat[[cols[1]]]; n1 <- dat[[cols[2]]]; e2 <- dat[[cols[3]]]; n2 <- dat[[cols[4]]]
+    none <- tapply(ok & ((e1 == 0 & e2 == 0) | (e1 == n1 & e2 == n2)), dat$studlab, function(v) all(v, na.rm = FALSE))
+    keep <- keep | dat$studlab %in% names(none)[!is.na(none) & none]
+  }
+  d <- dat[ok & keep, c("studlab", "treat1", "treat2", cols), drop = FALSE]
   names(d) <- c("studlab", "treat1", "treat2", "event1", "n1", "event2", "n2")
+  # studies without events (or with only events) in every arm: excluded for Mantel-Haenszel / NCH (no information
+  # for these models; netmetabin stops with an error on them, "replacement has 0 rows", after its warning that it
+  # excludes them); penalised likelihood: as chosen (zero_studies, "include" by default: netmetabin uses them)
+  if (model %in% c("MH", "NCH") || identical(zero_studies, "exclude")) {
+    none <- tapply(d$event1 == 0 & d$event2 == 0, d$studlab, all)
+    all_ev <- tapply(d$event1 == d$n1 & d$event2 == d$n2, d$studlab, all)
+    drop <- names(none)[none | all_ev]
+    d <- d[!(d$studlab %in% drop), , drop = FALSE]
+  }
   rownames(d) <- NULL
   d
 }
 
+# zero events (Set up analysis, binary outcomes analysed with inverse variance): the estimates of outcome i (TE{i},
+# seTE{i}) computed again from the events and participants of each arm (event1{i}, n1{i}, event2{i}, n2{i}) with the
+# continuity correction chosen (opts zero_incr: a number, 0 = none) added to every arm of the studies with zero events
+# or non-events in any arm (as netmeta's pairwise, method.incr "only0"), and the studies without events in any arm
+# excluded or included (opts zero_studies: allstudies, odds and risk ratios). Unchanged for the other models (their
+# correction: nma_fit_new), the other outcomes, or data without the arms.
+zero_te <- function(dat, i, opts = NULL) {
+  if (opt_get(opts, "model", "Inverse") != "Inverse") return(dat)
+  incr_opt <- opt_get(opts, "zero_incr", "")
+  studies <- opt_get(opts, "zero_studies", "")
+  if (incr_opt == "" && studies == "") return(dat)
+  sm <- dat[[paste0("effect_size", i + 1)]][1]
+  if (!(sm %in% c("OR", "RR", "RD"))) return(dat)
+  cols <- paste0(c("event1", "n1", "event2", "n2"), i + 1)
+  if (!all(cols %in% names(dat))) return(dat)
+  incr <- suppressWarnings(as.numeric(incr_opt))
+  if (is.na(incr) || incr < 0) incr <- 0.5
+  e1 <- as.numeric(dat[[cols[1]]]); n1 <- as.numeric(dat[[cols[2]]])
+  e2 <- as.numeric(dat[[cols[3]]]); n2 <- as.numeric(dat[[cols[4]]])
+  ok <- !is.na(e1) & !is.na(n1) & !is.na(e2) & !is.na(n2) & n1 > 0 & n2 > 0
+  if (!any(ok)) return(dat)
+  zero_row <- ok & (e1 == 0 | e2 == 0 | e1 == n1 | e2 == n2)
+  with_zero <- unique(dat$studlab[zero_row])
+  inc <- ifelse(dat$studlab %in% with_zero, incr, 0)
+  # (only the study estimates are needed: no random-effects model, whose iterative estimator can fail to converge)
+  m <- meta::metabin(e1[ok], n1[ok], e2[ok], n2[ok], sm = sm, method = "Inverse", incr = inc[ok],
+                     method.incr = "user", allstudies = identical(studies, "include"), warn = FALSE,
+                     common = TRUE, random = FALSE, method.tau = "DL")
+  te <- rep(NA_real_, nrow(dat)); se <- rep(NA_real_, nrow(dat))
+  te[ok] <- m$TE; se[ok] <- m$seTE
+  bad <- !is.finite(te) | !is.finite(se)
+  te[bad] <- NA; se[bad] <- NA
+  dat[[paste0("TE", i + 1)]] <- te
+  dat[[paste0("seTE", i + 1)]] <- se
+  dat
+}
+
+# the network chosen for outcome i, when the zero-event choices split it (Set up analysis; opts subnet: "A|B|C"):
+# the rows of the other network(s) without data for the outcome (the rows with one treatment of the network, the
+# other one left out by the model, are kept: the model leaves that arm out itself)
+subnet_only <- function(dat, i, opts = NULL) {
+  sub <- opt_get(opts, "subnet", "")
+  if (sub == "") return(dat)
+  trts <- strsplit(sub, "|", fixed = TRUE)[[1]]
+  out <- !(dat$treat1 %in% trts) & !(dat$treat2 %in% trts)
+  for (c in intersect(paste0(c("TE", "seTE", "event1", "n1", "event2", "n2"), i + 1), names(dat))) dat[[c]][out] <- NA
+  dat
+}
+
+# the data of outcome i as the analysis uses them: the network chosen, the zero-event choices
+prep_outcome <- function(dat, i, opts = NULL) zero_te(subnet_only(dat, i, opts), i, opts)
+
+# the options of the inverse variance model that stands for the binary models of netmetabin where their results are
+# not available (rankograms, CINeMA): the same effects and studies (penalised likelihood: the studies without events
+# included or not, as chosen; Mantel-Haenszel / NCH: excluded) with netmeta's default continuity correction, 0.5, so
+# that the studies without events included have an estimate and the network stays the one analysed
+iv_opts <- function(opts) {
+  model <- opt_get(opts, "model", "Inverse")
+  if (model == "Inverse") return(opts)
+  modifyList(as.list(opts), list(model = "Inverse", zero_incr = "0.5",
+                                 zero_studies = if (model == "LRP") opt_get(opts, "zero_studies", "include") else "exclude"))
+}
+
+# CINeMA (random-effects inverse variance model): the estimates of outcome i (TE, seTE) of the analysis run: the
+# network chosen, the zero-event choices (iv_opts); the other rows without an estimate
+cinema_te <- function(dat, i, opts = NULL) {
+  d <- zero_te(subnet_only(dat, i, opts), i, iv_opts(opts))
+  list(TE = d[[paste0("TE", i + 1)]], seTE = d[[paste0("seTE", i + 1)]])
+}
+
+# the comparisons (studlab, treat1, treat2) of outcome i the analysis uses with the options opts: the network chosen,
+# the studies without events and the comparisons with a zero cell kept or left out, the arms that Mantel-Haenszel /
+# NCH without a correction leave out (as netmetabin); for the pre-run check (zero_check) and the network graph
+analysed_edges <- function(dat, i, opts = NULL) {
+  te <- paste0("TE", i + 1); se <- paste0("seTE", i + 1)
+  dat <- subnet_only(dat, i, opts)
+  d <- zero_te(dat, i, opts)
+  d1 <- d[!is.na(d[[te]]) & !is.na(d[[se]]) & d[[se]] != 0, c("studlab", "treat1", "treat2", te, se), drop = FALSE]
+  tab <- table(d1$studlab)
+  d1 <- d1[!(d1$studlab %in% names(tab)[!iswhole((1 + sqrt(8 * tab + 1)) / 2)]), , drop = FALSE]
+  model <- opt_get(opts, "model", "Inverse")
+  arms <- nma_arms(d1, d, i, model, opt_get(opts, "zero_studies", "include"))
+  if (!is.null(arms)) {
+    edges <- arms
+    incr <- suppressWarnings(as.numeric(opt_get(opts, "zero_incr", "0")))
+    if (model %in% c("MH", "NCH") && !(isTRUE(incr > 0)) && nrow(edges) > 0) {
+      a <- unique(rbind(data.frame(studlab = edges$studlab, treat = edges$treat1, ev = edges$event1),
+                        data.frame(studlab = edges$studlab, treat = edges$treat2, ev = edges$event2)))
+      design <- tapply(a$treat, a$studlab, function(t) paste(sort(unique(t)), collapse = ":"))
+      a$design <- design[as.character(a$studlab)]
+      tot <- stats::aggregate(ev ~ design + treat, a, sum)
+      gone <- paste(tot$design[tot$ev == 0], tot$treat[tot$ev == 0])
+      dz <- design[as.character(edges$studlab)]
+      edges <- edges[!(paste(dz, edges$treat1) %in% gone) & !(paste(dz, edges$treat2) %in% gone), , drop = FALSE]
+    }
+  } else {
+    edges <- d1
+  }
+  edges[, c("studlab", "treat1", "treat2"), drop = FALSE]
+}
+
+# Set up analysis, before "Run analysis": the treatments of outcome i left out of the network with the options opts
+# (studies without events excluded, comparisons with a zero cell without a correction, Mantel-Haenszel / NCH without a
+# correction: the arms without events in every study of their design, as netmetabin) and the separate networks
+# (treatments, number of studies), as JSON
+zero_check <- function(dat, i, opts = NULL) {
+  te <- paste0("TE", i + 1)
+  cols <- paste0(c("event1", "n1", "event2", "n2"), i + 1)
+  arm_cols <- all(cols %in% names(dat))
+  has <- if (te %in% names(dat)) !is.na(dat[[te]]) else rep(FALSE, nrow(dat))
+  if (arm_cols) has <- has | stats::complete.cases(dat[, cols])
+  all_trts <- sort(unique(c(dat$treat1[has], dat$treat2[has])))
+  edges <- analysed_edges(dat, i, opts)
+  trts <- sort(unique(c(edges$treat1, edges$treat2)))
+  comp <- stats::setNames(seq_along(trts), trts)
+  repeat {
+    changed <- FALSE
+    for (r in seq_len(nrow(edges))) {
+      a <- comp[[edges$treat1[r]]]; b <- comp[[edges$treat2[r]]]
+      if (a != b) { comp[comp == max(a, b)] <- min(a, b); changed <- TRUE }
+    }
+    if (!changed) break
+  }
+  groups <- unname(split(names(comp), comp))
+  comps <- lapply(groups, function(g) list(treatments = sort(g),
+                                            studies = length(unique(edges$studlab[edges$treat1 %in% g]))))
+  if (length(comps) > 1) comps <- comps[order(-sapply(comps, function(x) length(x$treatments)), -sapply(comps, `[[`, "studies"))]
+  as.character(jsonlite::toJSON(list(dropped = I(setdiff(all_trts, trts)), components = comps), auto_unbox = TRUE))
+}
+
 nma_fit_new <- function(dat1, te, se, sm, opts = NULL, arms = NULL, i = 0, reference.group = NULL, backtransf = TRUE) {
+  # (a treatment can be left out of the network fitted: the studies without events excluded, the comparisons with a
+  # zero cell without a correction, or the arms without events of Mantel-Haenszel / NCH: the reference then is
+  # netmeta's default; a network no longer connected: a message that says why)
+  fit <- function(ref) nma_fit_ref(dat1, te, se, sm, opts, arms, i, ref, backtransf)
+  ref <- if (is.null(reference.group)) dat1$treat2[1] else reference.group
+  tryCatch(fit(ref), error = function(e) {
+    msg <- conditionMessage(e)
+    if (grepl("sub-network|not connected", msg, ignore.case = TRUE))
+      stop("the network of this outcome is not connected (in the data, or once the studies or treatment arms ",
+           "without events are left out). Choose the network to analyse on Set up analysis, or change the choices ",
+           "of the card Zero event studies or the model. (", msg, ")", call. = FALSE)
+    if (!is.null(ref)) fit(NULL) else stop(e)
+  })
+}
+
+# netmeta 3.7-0, netmetabin(method = "LRP") with two treatments: the one coefficient and its variance are subset
+# without drop = FALSE, so they become a number and netmetabin stops ("attempt to set 'rownames' on an object with no
+# dimensions"). A copy of netmetabin with drop = FALSE in these two places (the same estimates as meta::metabin(method
+# = "LRP"); identical to netmetabin for more treatments); NULL-safe: if the code of netmetabin changed, netmetabin
+.netmetabin_lrp2 <- NULL
+netmetabin_lrp2 <- function() {
+  if (!is.null(.netmetabin_lrp2)) return(.netmetabin_lrp2)
+  f <- tryCatch({
+    src <- deparse(netmeta:::netmetabin, control = c("keepNA", "keepInteger", "niceNames", "showAttributes"))
+    i <- grep('ests.lrp <- ests.lrp[grepl("as.factor(treat)", rownames(ests.lrp), ', src, fixed = TRUE)
+    j <- grep("var_cov_common <- var_cov_common[grepl(", src, fixed = TRUE)
+    stopifnot(length(i) == 1, length(j) == 1, grepl("fixed = TRUE), ]$", src[i + 1]),
+              grepl("fixed = TRUE)]$", src[j + 2]))
+    src[i + 1] <- sub("fixed = TRUE), ]$", "fixed = TRUE), , drop = FALSE]", src[i + 1])
+    src[j + 2] <- sub("fixed = TRUE)]$", "fixed = TRUE), drop = FALSE]", src[j + 2])
+    g <- eval(parse(text = src))
+    environment(g) <- asNamespace("netmeta")
+    g
+  }, error = function(e) netmetabin)
+  .netmetabin_lrp2 <<- f
+  f
+}
+
+nma_fit_ref <- function(dat1, te, se, sm, opts = NULL, arms = NULL, i = 0, ref = NULL, backtransf = TRUE) {
   model <- opt_get(opts, "model", "Inverse")
   random <- opt_get(opts, "effects", "random") == "random"
-  ref <- if (is.null(reference.group)) dat1$treat2[1] else reference.group
+  refs <- if (is.null(ref)) list() else list(reference.group = ref)
   if (!is.null(arms)) {
-    return(netmetabin(event1 = arms$event1, n1 = arms$n1, event2 = arms$event2, n2 = arms$n2,
-                      treat1 = arms$treat1, treat2 = arms$treat2, studlab = arms$studlab, sm = sm, method = model,
-                      common = TRUE, random = (model == "LRP") && random,
-                      backtransf = backtransf, reference.group = ref))
+    # (zero events: the continuity correction chosen, Mantel-Haenszel / NCH only; none by default, as netmetabin)
+    incr <- suppressWarnings(as.numeric(opt_get(opts, "zero_incr", "0")))
+    cc <- model %in% c("MH", "NCH") && !is.na(incr) && incr > 0
+    # (penalised likelihood with two treatments: netmetabin with drop = FALSE, see netmetabin_lrp2)
+    fn <- if (model == "LRP" && length(unique(c(arms$treat1, arms$treat2))) < 3) netmetabin_lrp2() else netmetabin
+    return(do.call(fn, c(list(event1 = arms$event1, n1 = arms$n1, event2 = arms$event2, n2 = arms$n2,
+                                      treat1 = arms$treat1, treat2 = arms$treat2, studlab = arms$studlab, sm = sm,
+                                      method = model, common = TRUE, random = (model == "LRP") && random,
+                                      cc.pooled = cc, incr = if (cc) incr else 0.5, backtransf = backtransf), refs)))
   }
-  netmeta(TE = dat1[[te]], seTE = dat1[[se]], treat1 = dat1$treat1, treat2 = dat1$treat2, studlab = dat1$studlab,
-          sm = sm, common = TRUE, random = random,
-          method.tau = opt_get(opts, "method_tau", "REML"),
-          method.random.ci = opt_get(opts, "random_ci", "classic"),
-          backtransf = backtransf, reference.group = ref)
+  do.call(netmeta, c(list(TE = dat1[[te]], seTE = dat1[[se]], treat1 = dat1$treat1, treat2 = dat1$treat2,
+                          studlab = dat1$studlab, sm = sm, common = TRUE, random = random,
+                          method.tau = opt_get(opts, "method_tau", "REML"),
+                          method.random.ci = opt_get(opts, "random_ci", "classic"),
+                          backtransf = backtransf), refs))
 }
 
 # node-splitting with the method chosen. SIDDE refits the model for every design and can take very long (hours for
@@ -104,6 +295,7 @@ nma_split <- function(x, opts = NULL) {
   method <- opt_get(opts, "split", "Back-calculation")
   mh <- inherits(x, "netmetabin") && !(x$method %in% c("Inverse", "LRP"))
   if (mh) method <- "SIDDE"
+  if (inherits(x, "netmetabin") && x$method == "LRP") method <- "Back-calculation"   # (SIDDE: not with LRP)
   # SIDDE in its own R process (tools/sidde_jobs.py, R_Codes/sidde_job.R): no node-splitting until it has finished
   if (method == "SIDDE" && identical(opt_get(opts, "split_defer", ""), "TRUE"))
     return(list(ne = NULL, method = "SIDDE running"))
@@ -167,6 +359,8 @@ run_NetMeta <- function(dat){
 }
 
 run_NetMeta_new <- function(dat, i, opts = NULL){
+  dat <- prep_outcome(dat, i, opts)   # (the network chosen, the zero-event choices)
+  dat_all <- dat   # (all the studies: the binary models use their arms, also without an estimate)
   ALL_DFs <- list()
   sm <- dat[[paste0("effect_size", i+1)]][1] 
 
@@ -187,8 +381,9 @@ run_NetMeta_new <- function(dat, i, opts = NULL){
 
   # Run network meta-analysis
   # (the options of Set up analysis: model, effects, heterogeneity estimator, intervals)
-  nma_temp <- nma_fit(dat, TE_col, seTE_col, sm, opts, dat = dat, i = i, reference.group = treatments[1])
+  nma_temp <- nma_fit(dat, TE_col, seTE_col, sm, opts, dat = dat_all, i = i, reference.group = treatments[1])
   sfx <- nma_sfx(nma_temp)
+  treatments <- nma_temp$trts[order(match(nma_temp$trts, treatments))]   # (the treatments of the network fitted)
 
   # Loop over treatments to extract all values
   for (treatment in treatments){
@@ -508,6 +703,7 @@ league_rank <- function(dat, outcome2=FALSE){
 
 # the network meta-analysis of outcome i (league_rank_new, and the SIDDE job in its own process: R_Codes/sidde_job.R)
 lt_fit <- function(dat, i, opts = NULL){
+    dat <- prep_outcome(dat, i, opts)   # (the network chosen, the zero-event choices)
     sm <- dat[[paste0("effect_size", i+1)]][1] 
     TE_col <- paste0("TE", i+1)  # Generating the column name dynamically
     seTE_col <- paste0("seTE", i+1)  
@@ -647,6 +843,7 @@ league_rank_new <- function(dat, i, opts = NULL){
 
 
 league_both <- function(dat, i, j, opts = NULL, opts2 = NULL){
+    dat <- prep_outcome(prep_outcome(dat, i, opts), j, opts2)   # (the networks chosen, the zero-event choices)
     # ---- Outcome i (primary) ----
     sm1 <- dat[[paste0("effect_size", i+1)]][1] 
     TE_col <- paste0("TE", i+1)
@@ -823,6 +1020,7 @@ funnel_funct <- function(dat){
 
 
 funnel_funct_new <- function(dat, i, opts = NULL){
+  dat <- prep_outcome(dat, i, opts)   # (the network chosen, the zero-event choices)
 
   ALL_DFs <- list()
   sm <- dat[[paste0("effect_size", i+1)]][1]
@@ -845,11 +1043,20 @@ funnel_funct_new <- function(dat, i, opts = NULL){
 
   # the study estimates are needed: inverse variance, with the effects and heterogeneity estimator chosen (Set up
   # analysis); the direct estimates of the same model centre the plot
+  # (penalised likelihood with the studies without events included: the model fitted uses them, but they have no
+  # estimate of their own, so without them the network of the study estimates can be split: each part fitted on its
+  # own, the studies without events cannot be shown on a funnel plot anyway)
   opts_iv <- if (is.null(opts)) NULL else modifyList(as.list(opts), list(model = "Inverse"))
-  x <- nma_fit(dat, paste0("TE", i+1), paste0("seTE", i+1), sm, opts_iv, reference.group = treatments[1],
-               backtransf = FALSE)
-  for (treatment in treatments){
-    ordered_strategies <- unique(c(dat$treat1, dat$treat2))
+  fit_iv <- function(d) nma_fit(d, TE_col, seTE_col, sm, opts_iv, reference.group = unique(c(d$treat1, d$treat2))[1],
+                                backtransf = FALSE)
+  fits <- tryCatch(list(fit_iv(dat)), error = function(e) {
+    if (!grepl("sub-network|not connected", conditionMessage(e), ignore.case = TRUE)) stop(e)
+    nc <- netconnection(dat$treat1, dat$treat2, dat$studlab)
+    lapply(split(dat, nc$subnet), fit_iv)
+  })
+  for (x in fits) {
+  for (treatment in treatments[treatments %in% x$trts]){   # (the treatments of the network fitted)
+    ordered_strategies <- treatments[treatments %in% x$trts]
     ordered_strategies <- ordered_strategies[ordered_strategies!=treatment]
     ordered_strategies <- c(ordered_strategies, rev(treatment))
     TE <- x$TE
@@ -903,6 +1110,7 @@ funnel_funct_new <- function(dat, i, opts = NULL){
     ALL_DFs[[treatment]] <- df
 
   }
+  }
   ALL_DFs <- do.call('rbind', ALL_DFs)
   return(ALL_DFs)
 }
@@ -913,7 +1121,8 @@ funnel_funct_new <- function(dat, i, opts = NULL){
 ## pairwise forest plots for all different comparisons in df
 ## sorted_dat: dat sorted by treatemnt comparison
 
-pairwise_forest_new <- function(dat,i){
+pairwise_forest_new <- function(dat, i, opts = NULL){
+    dat <- prep_outcome(dat, i, opts)   # (the network chosen, the zero-event choices)
     DFs_pairwise <- list()
     sm <- dat[[paste0("effect_size", i+1)]][1]
     TE_col <- paste0("TE", i+1)  # Generating the column name dynamically
@@ -1174,6 +1383,12 @@ get_pairwise_data_contrast_new <- function(dat, num_outcome=1){
 # the same data handling as run_NetMeta_new. small_values: "desirable" (small effects are good, e.g. a harmful
 # outcome) or "undesirable". Long table: treatment, rank, probability, sucra.
 run_rankogram <- function(dat, i, small_values = "undesirable", nsim = RANK_NSIM, opts = NULL){
+  # (rankograms are not available in netmeta for the binary models of netmetabin: then the inverse variance model
+  # with the same effects, the same studies (penalised likelihood: the studies without events included or not, as
+  # chosen) and netmeta's default continuity correction, 0.5, so that the studies without events it includes have
+  # an estimate and the network stays the one analysed)
+  opts_rg <- iv_opts(opts)
+  dat <- zero_te(subnet_only(dat, i, opts), i, opts_rg)   # (the network chosen, the zero-event choices)
   sm <- dat[[paste0("effect_size", i+1)]][1]
   TE_col <- paste0("TE", i+1)
   seTE_col <- paste0("seTE", i+1)
@@ -1183,9 +1398,6 @@ run_rankogram <- function(dat, i, small_values = "undesirable", nsim = RANK_NSIM
   tabnarms <- table(dat$studlab)
   sel.narms <- !iswhole((1 + sqrt(8 * tabnarms + 1)) / 2)
   if (sum(sel.narms) >= 1){dat <- dat %>% filter(!studlab %in% names(tabnarms)[sel.narms])}
-  # (the options of Set up analysis; rankograms are not available in netmeta for the binary models of netmetabin:
-  # then the inverse variance model with the same effects)
-  opts_rg <- if (opt_get(opts, "model", "Inverse") == "Inverse") opts else modifyList(as.list(opts), list(model = "Inverse"))
   nma <- nma_fit(dat, TE_col, seTE_col, sm, opts_rg, dat = dat, i = i)
   sfx <- nma_sfx(nma)
   is_random <- sfx == "random"

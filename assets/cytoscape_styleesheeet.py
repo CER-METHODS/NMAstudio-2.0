@@ -56,6 +56,9 @@ def get_stylesheet(node_size=False, classes=False, n_class=1, edg_col= 'grey', n
                                                'pie-3-background-color': '#5aa469',
                                                'pie-3-background-size': 'mapData(pie1, 0, 1, 0, 100)',
          })
+    # treatments and comparisons the analysis did not use (tools/utils.get_network_new): greyed
+    default_stylesheet += [{"selector": "node[?not_analysed]", "style": {"opacity": 0.35}},
+                           {"selector": "edge[?not_analysed]", "style": {"opacity": 0.3, "line-style": "dashed"}}]
     return default_stylesheet
 
 

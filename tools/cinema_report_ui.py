@@ -15,7 +15,8 @@ from tools.functions_cinema_report import (DOMAIN_NAMES, RATINGS, RATING_RULES, 
                                            report_table)
 
 REP_BOXES = ("rep", "repsum")
-RATING_COLOURS = {"High": "#3f8a4f", "Moderate": "#5a9bd5", "Low": "#b7791f", "Very low": "#B85042"}
+RATING_COLOURS = {"High": "#3f8a4f", "Moderate": "#5a9bd5", "Low": "#b7791f", "Very low": "#B85042",
+                  "Not rated": "#9aa5b1"}
 LEVEL_FILL = {"No concerns": "#5aa469", "Low risk": "#5aa469", "Some concerns": "#f2c879",
               "Major concerns": "#c0584a", "High risk": "#c0584a", "Not judged": "#d5dbe1"}
 
@@ -114,7 +115,8 @@ def rep_info(box):
                 "imprecision, heterogeneity and incoherence: CINeMA's rules with the smallest worthwhile "
                 "difference; reporting bias: the ROB-MEN table), the number of studies of the direct comparison, the "
                 "confidence rating and the reasons for downgrading. “Not judged”: the domain has no "
-                "judgement yet (see the note above the table); it does not lower the rating.")),
+                "judgement yet (see the note above the table); the comparison then has no confidence rating "
+                "(“Not rated”) until every domain is judged, unless you set its rating by hand.")),
             _section("Confidence rating", html.P(
                 "The CINeMA software proposes no rating: every comparison starts at High and is set by hand. The "
                 "CINeMA paper suggests starting at high and dropping 1 level for each domain with some concerns and 2 "
@@ -175,7 +177,7 @@ def _summary_figure(table):
         fig.add_trace(go.Bar(y=cats, x=[100 * c / n if c is not None else None for c in counts], orientation="h",
                              name=name, marker_color=colour, customdata=counts,
                              hovertemplate="%{y}: %{customdata} comparisons (%{x:.0f}%)<extra>" + name + "</extra>"))
-    for r_name in RATINGS:
+    for r_name in RATING_COLOURS:
         c = sum(1 for r in table if r["Confidence rating"] == r_name)
         fig.add_trace(go.Bar(y=cats, x=[None] * len(DOMAIN_NAMES) + [100 * c / n], orientation="h", name=r_name,
                              marker_color=RATING_COLOURS[r_name], customdata=[None] * len(DOMAIN_NAMES) + [c],
@@ -292,11 +294,12 @@ def register(net_df_of, selected_comparisons):
         chips = [html.Span([html.B(sum(1 for r in table if r["Confidence rating"] == name)), f" {name.lower()}"],
                            className="cinema-chip", style={"color": col, "borderColor": col})
                  for name, col in RATING_COLOURS.items()]
-        imported = [n for n in notes if n.startswith("From the imported results")]
+        imported = [n for n in notes if n.startswith(("From the imported results", "From the analysis"))]
         missing = [n for n in notes if n not in imported]
         parts = []
         if missing:
-            parts.append(html.Div([html.Div("Some domains are not complete (“Not judged” does not lower the rating):"),
+            parts.append(html.Div([html.Div("Some domains are not complete (comparisons with a domain “Not judged” have "
+                                            "no confidence rating yet, unless set by hand):"),
                                    html.Ul([html.Li(n) for n in missing])]))
         if imported:
             parts.append(html.Div(imported[0], className="cinema-rb-note-secondary"))
@@ -378,7 +381,10 @@ def register(net_df_of, selected_comparisons):
             raise PreventUpdate
         k = int(out_idx or 0)
         table, _, _ = _table(store, k, net_data, raw_data, settings, up)
-        df = pd.DataFrame([{kk: v for kk, v in r.items() if not kk.startswith("_")} for r in table])
+        # (comparisons without a confidence rating, a domain not judged yet: no rating in the league tables and
+        # NMA-KIT)
+        df = pd.DataFrame([{kk: v for kk, v in r.items() if not kk.startswith("_")} for r in table
+                           if r["Confidence rating"] in RATINGS])
         size = max(int(n_out or 0), k + 1)
         data = list(current) if isinstance(current, list) else []
         data += [None] * (size - len(data))

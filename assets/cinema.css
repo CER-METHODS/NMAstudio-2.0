@@ -1033,6 +1033,15 @@
     margin-bottom: 0.2em;
 }
 
+/* incoherence in a network without a closed loop: major concerns or no concerns */
+.cinema-page .cinema-noloop-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4em 0.8em;
+    margin: 0.2em 0 0.6em;
+}
+
 /* heterogeneity: "Add comparison-specific tau2" (as in the Results forest plots) */
 .cinema-page .cinema-tau2-row {
     display: flex;

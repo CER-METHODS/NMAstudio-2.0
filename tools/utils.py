@@ -597,9 +597,14 @@ def get_network(df):
     return cy_edges + cy_nodes
 
 
-def get_network_new(df, i):
+def get_network_new(df, i, opts=None):
+    """The network graph of outcome i: the comparisons with an estimate. opts (the options of the analysis run,
+    tools/analysis_options.options_for): also the comparisons that analysis uses (the studies without events
+    included), and the treatments and comparisons it does not use (not the network chosen, the studies without events
+    left out) marked not_analysed (shown greyed; the results show a message when they are selected)."""
     num_classes = None
-    df = df.dropna(subset=[f"TE{i + 1}", f"seTE{i + 1}"]).copy()
+    has, marks = graph_rows(df, i, opts)
+    df = df[has].copy()
     df["rob"] = df[rob_column(df, i)]  # the risk of bias of this outcome
     # print(df.columns)
     treat1_class = "treat_class1"
@@ -637,7 +642,7 @@ def get_network_new(df, i):
         num_classes = all_nodes_class["class"].max() + 1
     sorted_edges = np.sort(df[["treat1", "treat2"]], axis=1)  ## removes directionality
     df.loc[:, ["treat1", "treat2"]] = sorted_edges
-    edges = df.groupby(["treat1", "treat2"])[f"TE{i + 1}"].count().reset_index()
+    edges = df.groupby(["treat1", "treat2"]).size().reset_index(name=f"TE{i + 1}")   # (the number of studies)
     df_n1g = df.rename(columns={"treat1": "treat", f"n1{i + 1}": "n"}).groupby(
         ["treat"]
     )
@@ -805,7 +810,104 @@ def get_network_new(df, i):
                 for target, size, n2 in all_nodes_sized.values
             ]
 
+    mark_not_analysed(cy_edges, cy_nodes, marks)
     return cy_edges + cy_nodes
+
+
+def graph_options(settings, net_df, k):
+    """The options of the analysis run for outcome k (Set up analysis), for the network graphs (Results, NMA-KIT):
+    the network it used; None before an analysis was run."""
+    if not (settings or {}).get("used"):
+        return None
+    try:
+        from tools.analysis_options import options_for
+        return options_for(settings, net_df, k)
+    except Exception:
+        return None
+
+
+_ANALYSED_DATA = {}
+
+
+def analysed_data(df, net_data):
+    """CINeMA: the data with the estimates (TE, seTE) of each outcome as the analysis run used them (the network
+    chosen, the zero-event choices: net_data["analysis_opts"], kept by "Run analysis"; R cinema_te), so that its
+    random-effects inverse variance model uses the network analysed; unchanged without these options."""
+    all_opts = (net_data or {}).get("analysis_opts") if isinstance(net_data, dict) else None
+    todo = {int(k): o for k, o in (all_opts or {}).items()
+            if isinstance(o, dict) and (o.get("subnet") or o.get("zero_studies") or o.get("zero_incr"))}
+    todo = {k: o for k, o in todo.items() if f"TE{k + 1}" in df.columns}
+    if not todo:
+        return df
+    import hashlib
+    import json
+    import numpy as np
+    key = hashlib.md5((df.to_json(orient="split") + json.dumps(todo, sort_keys=True, default=str)).encode()).hexdigest()
+    if key in _ANALYSED_DATA:
+        return _ANALYSED_DATA[key].copy()
+    out = df.copy()
+    try:
+        with R_LOCK:
+            d = _process_rob_column(df.copy())
+            with localconverter(ro.default_converter + pandas2ri.converter):
+                df_r = ro.conversion.py2rpy(d.reset_index(drop=True))
+            for k, opts in todo.items():
+                res = ro.globalenv["cinema_te"](dat=df_r, i=int(k), opts=r_options(opts))
+                out[f"TE{k + 1}"] = np.array(res.rx2("TE"), dtype=float)
+                out[f"seTE{k + 1}"] = np.array(res.rx2("seTE"), dtype=float)
+    except Exception as e:
+        print(f"[analysed_data] {type(e).__name__}: {e}")
+        return df
+    if len(_ANALYSED_DATA) > 20:
+        _ANALYSED_DATA.clear()
+    _ANALYSED_DATA[key] = out
+    return out.copy()
+
+
+def graph_rows(df, i, opts=None):
+    """The rows of the network graph of outcome i: those with an estimate and (opts: the options of the analysis run)
+    those the analysis uses (the studies without events included); and the treatments and comparisons the analysis
+    uses (None without opts), for mark_not_analysed."""
+    has = df[f"TE{i + 1}"].notna() & df[f"seTE{i + 1}"].notna()
+    if not opts:
+        return has, None
+    try:
+        used = analysed_edges(df, i, opts)
+    except Exception:
+        return has, None   # (nothing marked)
+    keep = pd.Series([(str(s), str(a), str(b)) in used for s, a, b in zip(df["studlab"], df["treat1"], df["treat2"])],
+                     index=df.index)
+    a = df[keep]
+    marks = (set(a["treat1"].astype(str)) | set(a["treat2"].astype(str)),
+             {tuple(sorted((str(x), str(y)))) for x, y in zip(a["treat1"], a["treat2"])})
+    return has | keep, marks
+
+
+def mark_not_analysed(cy_edges, cy_nodes, marks):
+    """The treatments and comparisons of a network graph that the analysis does not use (graph_rows) marked
+    not_analysed: shown greyed (assets/cytoscape_styleesheeet.py); the results show a message when selected."""
+    if not marks:
+        return
+    trts, pairs = marks
+    for el in cy_edges:
+        if tuple(sorted((str(el["data"]["source"]), str(el["data"]["target"])))) not in pairs:
+            el["data"]["not_analysed"] = True
+    for el in cy_nodes:
+        if str(el["data"]["id"]) not in trts:
+            el["data"]["not_analysed"] = True
+
+
+def not_analysed_message(selected, outcome_name=None):
+    """The message for a treatment or comparison of the network graph that the analysis did not use (get_network_new,
+    not_analysed), selected on the graph; None otherwise."""
+    if not selected or not isinstance(selected, list) or not all(d.get("not_analysed") for d in selected):
+        return None   # (several selected, some analysed: the results of those)
+    d = selected[0]
+    what = (f"{d.get('source')} vs {d.get('target')}" if "source" in d else str(d.get("label") or d.get("id")))
+    of = f" of {outcome_name}" if outcome_name else ""
+    return (f"{what} was not analysed{of}: it is in a part of the network that is not connected to the network "
+            "analysed. To analyse it, choose its network on Set up analysis (or change the choices of Zero event "
+            "studies or the model, when they separate it) and run the analysis again.")
 
 
 ## ---------------------------  Parse DATA  -------------------------------- ##
@@ -932,10 +1034,11 @@ def __few(items, k=4):
     return ", ".join(items[:k]) + (f" and {len(items) - k} more" if len(items) > k else "")
 
 
-def data_checks(df, num_outcomes, outcome_names=None):
+def data_checks(df, num_outcomes, outcome_names=None, subnets=None):
     """Checks of the analysed data (one row per comparison: studlab, treat1, treat2, TE{k}, seTE{k}), for each
     outcome. Returns (warnings, notes): warnings point to data that the analysis leaves out or cannot use; notes
-    are for information only (e.g. studies that do not report an outcome)."""
+    are for information only (e.g. studies that do not report an outcome). subnets: {outcome index (0-based): the
+    treatments of the network chosen on Set up analysis, "A|B"} (a network not connected: a note, not a warning)."""
     warnings, notes = [], []
     n = int(num_outcomes or 0)
     names = list(outcome_names or [])
@@ -948,19 +1051,25 @@ def data_checks(df, num_outcomes, outcome_names=None):
         d[te] = pd.to_numeric(d[te], errors="coerce")
         d[se] = pd.to_numeric(d[se], errors="coerce")
         has = d[te].notna() & d[se].notna()
+        # binary outcomes with the events and participants of each arm: a comparison without an estimate (zero events)
+        # is reported; its handling is chosen on Set up analysis (Zero event studies), which also checks the network
+        arm_cols = [f"{c}{k}" for c in ("event1", "n1", "event2", "n2")]
+        arm_ok = (df[arm_cols].apply(pd.to_numeric, errors="coerce").notna().all(axis=1)
+                  if all(c in df.columns for c in arm_cols) else pd.Series(False, index=d.index))
         # studies that do not report the outcome (normal: information only)
-        missing = sorted(set(d.loc[~has, "studlab"]) - set(d.loc[has, "studlab"]))
+        reported = has | arm_ok
+        missing = sorted(set(d.loc[~reported, "studlab"]) - set(d.loc[reported, "studlab"]))
         if missing:
             notes.append(f"{name}: {len(missing)} {'study does' if len(missing) == 1 else 'studies do'} not report "
                          f"this outcome and {'is' if len(missing) == 1 else 'are'} not part of its analysis.")
         # standard errors that cannot be used: 0, negative or infinite (e.g. no events in either arm)
-        bad_se = d[has & ~((d[se] > 0) & np.isfinite(d[se]) & np.isfinite(d[te]))]
+        bad_se = d[has & ~arm_ok & ~((d[se] > 0) & np.isfinite(d[se]) & np.isfinite(d[te]))]
         if not bad_se.empty:
             warnings.append(f"{name}: {len(bad_se)} {'comparison has' if len(bad_se) == 1 else 'comparisons have'} a "
                             f"standard error of 0, negative or infinite (e.g. no events in either arm) and "
                             f"{'is' if len(bad_se) == 1 else 'are'} left out: "
                             f"{__few(bad_se['studlab'] + ' (' + bad_se['treat1'].astype(str) + ' vs ' + bad_se['treat2'].astype(str) + ')')}.")
-        ok = d[has & (d[se] > 0) & np.isfinite(d[se]) & np.isfinite(d[te])]
+        ok = d[(has & (d[se] > 0) & np.isfinite(d[se]) & np.isfinite(d[te])) | arm_ok]
         # a treatment compared with itself
         same = ok[ok["treat1"].astype(str).str.strip() == ok["treat2"].astype(str).str.strip()]
         if not same.empty:
@@ -999,7 +1108,11 @@ def data_checks(df, num_outcomes, outcome_names=None):
         for t in list(parent):
             groups.setdefault(root(t), set()).add(t)
         parts = sorted(groups.values(), key=len, reverse=True)
-        if len(parts) > 1:
+        sub = (subnets or {}).get(k - 1)
+        if len(parts) > 1 and sub:
+            notes.append(f"{name}: the network is not connected ({len(parts)} separate parts); only the network of "
+                         f"{', '.join(sub.split('|'))} is analysed (chosen on Set up analysis).")
+        elif len(parts) > 1:
             small = [sorted(p) for p in parts[1:]]
             warnings.append(f"{name}: the network is not connected ({len(parts)} separate parts). Interventions "
                             f"not linked to the main network: {__few([t for p in small for t in p], 6)}.")
@@ -1013,8 +1126,8 @@ def run_network_meta_analysis(df, i, opts=None):
 
 
 ## run metagen for pairwise forest plots
-def run_pairwise_MA(df, i):
-    forest_MA = apply_r_func_new(func=pairwise_forest_r, df=df, i=i)
+def run_pairwise_MA(df, i, opts=None):
+    forest_MA = apply_r_func_new(func=pairwise_forest_r, df=df, i=i, opts=opts)   # (opts: zero events)
     return forest_MA
 
 
@@ -1394,3 +1507,29 @@ def fit_header_widths(column_defs, char_px=8.8, extra_px=66, _top=True):
             leaf["flex"] = 1
             leaf["minWidth"] = leaf.get("width", 60)
     return out
+
+
+@_r_locked
+def analysed_edges(df, i, opts=None):
+    """The comparisons (studlab, treat1, treat2) of outcome i that the analysis with the options opts uses (R
+    analysed_edges in R_Codes/all_R_functions.R): for the network graph."""
+    df = _process_rob_column(df).copy()
+    for c in ("studlab", "treat1", "treat2"):   # (as text: the same keys as get_network_new's)
+        df[c] = df[c].astype(str)
+    with localconverter(ro.default_converter + pandas2ri.converter):
+        df_r = ro.conversion.py2rpy(df.reset_index(drop=True))
+        res = ro.conversion.rpy2py(ro.globalenv["analysed_edges"](dat=df_r, i=int(i), opts=r_options(opts)))
+    return {(str(a), str(b), str(c)) for a, b, c in zip(res["studlab"], res["treat1"], res["treat2"])}
+
+
+@_r_locked
+def zero_check(df, i, opts=None):
+    """Set up analysis, before "Run analysis": the treatments of outcome i left out of the network with the options
+    opts and the separate networks it makes, {"dropped": [...], "components": [{"treatments": [...], "studies": n}]}
+    (R zero_check in R_Codes/all_R_functions.R)."""
+    import json as _json
+    df = _process_rob_column(df)
+    with localconverter(ro.default_converter + pandas2ri.converter):
+        df_r = ro.conversion.py2rpy(df.reset_index(drop=True))
+    res = ro.globalenv["zero_check"](dat=df_r, i=int(i), opts=r_options(opts))
+    return _json.loads(str(res[0]))

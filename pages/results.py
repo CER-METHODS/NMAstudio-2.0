@@ -1301,9 +1301,10 @@ clientside_callback(
         # Reset button removed from results page
         #    Input('node_size_input', 'value'),
     ],
+    State("analysis_settings_STORAGE", "data"),
     prevent_initial_call=False,  # Must run on initial load to show network graph
 )
-def update_layout_year_slider(net_data, slider_year, out_fun):
+def update_layout_year_slider(net_data, slider_year, out_fun, settings=None):
     # Guard: Don't execute if data is not ready
     if not net_data or slider_year is None:
         return no_update, no_update
@@ -1365,16 +1366,21 @@ def update_layout_year_slider(net_data, slider_year, out_fun):
             ]
         else:
             net_datajs2 = net_data_df
-        elements = get_network_new(df=net_datajs2, i=outcome)
+        elements = get_network_new(df=net_datajs2, i=outcome, opts=_graph_options(settings, net_data_df, outcome))
     else:
         # Only filter by year if year column exists and has valid (non-NaN) values
         if "year" in net_datajs.columns and not net_datajs.year.isna().all():
             net_datajs = net_datajs[
                 (net_datajs.year.isna()) | (net_datajs.year <= slider_year)
             ]
-        elements = get_network_new(df=net_datajs, i=0)
+        elements = get_network_new(df=net_datajs, i=0, opts=_graph_options(settings, net_datajs, 0))
 
     return elements, elements
+
+
+def _graph_options(settings, net_df, k):
+    from tools.utils import graph_options
+    return graph_options(settings, net_df, k)
 
 
 ### ---------------------------------- FOREST PLOTS CALLBACKS ---------------------------------- ###
@@ -1386,7 +1392,7 @@ def update_layout_year_slider(net_data, slider_year, out_fun):
 )
 def TapNodeData_info(data):
     if data:
-        return "Reference treatment: ", data[0]["label"]
+        return "Reference treatment: ", data[0]["label"], (" (not analysed)" if data[0].get("not_analysed") else "")
     # nothing selected: the forest plot itself shows what to do
     return ""
 
@@ -1426,6 +1432,7 @@ def TapEdgeData(edge):
         studies_str = f"{n_studies}" + (" studies" if n_studies > 1 else " study")
         return (
             f"{edge[0]['source'].upper()} vs {edge[0]['target'].upper()}: {studies_str}"
+            + (" (not analysed)" if edge[0].get("not_analysed") else "")
         )
     else:
         return html.Span(
@@ -1444,6 +1451,18 @@ def _not_computed(source, what="pairwise"):
     if not (isinstance(source, dict) and source.get("results") == "uploaded"):
         return False
     return not source.get(what, source.get("pairwise"))
+
+
+def _not_analysed_figure(selected):
+    """A treatment or comparison of the network graph that the analysis did not use, selected: the message (a figure),
+    else None (tools/utils.not_analysed_message)."""
+    from tools.utils import not_analysed_message
+    msg = not_analysed_message(selected)
+    if not msg:
+        return None
+    import textwrap
+    from tools.plot_prompt import empty_prompt_figure
+    return empty_prompt_figure("<br>".join(textwrap.wrap(msg, 80)))
 
 
 def _not_computed_figure(what):
@@ -1471,6 +1490,9 @@ def _not_computed_figure(what):
 def TapNodeData_fig(
     data, outcome_idx, forest_data, pw_forest_data, style, pi, add_tau, net_storage
 ):
+    fig = _not_analysed_figure(data)
+    if fig is not None:
+        return fig, style
     return __TapNodeData_fig(
         data, outcome_idx, forest_data, pw_forest_data, style, pi, add_tau, net_storage
     )
@@ -1491,6 +1513,9 @@ def TapNodeData_fig(
 def TapNodeData_fig_bidim(
     data, forest_data_store, out_idx1, out_idx2, options, directions
 ):
+    fig = _not_analysed_figure(data)
+    if fig is not None:
+        return fig
     return __TapNodeData_fig_bidim(
         data, forest_data_store, out_idx1, out_idx2, options, directions
     )
@@ -1516,6 +1541,9 @@ def update_forest_pairwise(
 ):
     if _not_computed(source):
         return _not_computed_figure("pairwise meta-analyses forest plots"), style_pair
+    fig = _not_analysed_figure(edge)
+    if fig is not None:
+        return fig, style_pair
     return __update_forest_pairwise(
         edge, outcome_idx, forest_data_prws, style_pair, net_storage
     )
@@ -2237,6 +2265,9 @@ def consistency_upload_note(outcome_idx, source, outcome_names):
 def Tap_funnelplot(node, outcome_idx, funnel_data, orient, seq, net_data=None, source=None):
     if _not_computed(source, "funnel"):
         return _not_computed_figure("funnel plots")
+    fig = _not_analysed_figure(node) if orient != "order" else None
+    if fig is not None:
+        return fig
     if orient == "order":
         from tools.functions_funnel_plot import funnel_oriented
         return funnel_oriented(funnel_data, outcome_idx, net_data, "order", seq)
@@ -2305,6 +2336,9 @@ def Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data, source=None, for
         # uploaded results without the pairwise meta-analyses: centred on the uploaded direct estimates
         from tools.upload_results import direct_as_pairwise
         pw_data = direct_as_pairwise(forest_data)
+    fig = _not_analysed_figure(edge)
+    if fig is not None:
+        return fig
     return __Tap_funnelplot_normal(edge, outcome_idx, net_data, pw_data)
 
 
@@ -4086,6 +4120,9 @@ def update_rankograms(selected, outcome_idx, nodes, net_data, outcome_names, sou
     from tools.functions_rankogram import compute_rankogram, rankogram_figure, rankogram_prompt
     if not net_data:
         return rankogram_prompt("No analysis results yet")
+    fig = _not_analysed_figure(nodes)
+    if fig is not None:
+        return fig
     k = int(outcome_idx or 0)
     net_json = get_net_data_json(net_data)
     names = outcome_names if isinstance(outcome_names, list) else []

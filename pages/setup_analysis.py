@@ -27,7 +27,7 @@ def _set(settings, **keys):
     return p
 from tools.analysis_options import (MODELS, EFFECTS, TAU_METHODS, RANDOM_CI, SPLIT_METHODS, RANK_METHODS, DEFAULTS,
                                     MODELS_BY_TYPE, OUTCOME_KEYS, CHOICES, outcome_options, rank_method, outcome_info,
-                                    resolve)
+                                    resolve, ZERO_STUDIES, ZERO_INCR, incr_value)
 
 dash.register_page(__name__, path="/setup-analysis", name="Set up analysis")
 
@@ -161,6 +161,15 @@ HELP = {
          "again without each design (takes a lot of time); it is the only method for the Mantel–Haenszel and non-central hypergeometric "
          "models."],
     ],
+    "zero": [
+        [html.B("Inverse variance"), ": can include studies with zero events only with a continuity correction. "
+         "This model is not recommended in the presence of rare events."],
+        [html.B("Mantel–Haenszel"), " and the ", html.B("non-central hypergeometric model"), ": no continuity "
+         "correction is recommended for studies with zero events in one arm. Studies with zero events in all arms "
+         "should be excluded."],
+        [html.B("Penalised likelihood"), ": this model can include all studies with zero events in any number of "
+         "arms. No continuity correction is recommended."],
+    ],
     "rank": [
         [html.B("P-score"), " (", _ref("Rücker and Schwarzer 2015"), "): the mean extent of certainty that a "
          "treatment is better than its competitors (obtained analytically). ",
@@ -281,6 +290,9 @@ layout = html.Div(
         html.Div(
             _card("Run the analysis", [
                 html.Div(id="analysis_data_status"),
+                # the treatments the zero-event choices leave out, and a network split by them (network_check)
+                dcc.Loading(html.Div(id="analysis_network_check"), type="dot", color="#1f8a8a"),
+                dcc.Store(id="analysis_check_STORE"),
                 html.Div(id="analysis_framework_note"),   # (the Bayesian analysis: not available yet)
                 html.Div([
                     html.Button("Run analysis", id="run_default_analysis", n_clicks=0,
@@ -379,11 +391,12 @@ def outcome_seen(reveal, mode_values, mode_ids, framework, settings, net_data):
     Input({"type": "aopt_skip", "index": ALL}, "value"),
     State({"type": "aopt_mode", "index": ALL}, "id"),
     State({"type": "aopt_skip", "index": ALL}, "id"),
+    Input("analysis_check_STORE", "data"),   # (a network split by the zero-event choices, none chosen)
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
 )
 def analysis_ready(_path, framework, settings, panel_ids, reveal, mode_values, skip_values, mode_ids, skip_ids,
-                   net_data, names):
+                   check, net_data, names):
     from tools.analysis_data import all_names
     names = all_names(net_data, names)
     """The analysis needs an imported dataset (Setup, "Submit and setup analysis") and the analysis of every outcome
@@ -415,6 +428,11 @@ def analysis_ready(_path, framework, settings, panel_ids, reveal, mode_values, s
                f"still to specify ({left}; use Next).")
         return (True, html.Span(msg, className="analysis-missing"), note, rank_opts(True),
                 "Chosen once the analysis of every outcome is specified.")
+    blocked = [int(k) for k in ((check or {}).get("blocked") or []) if int(k) < n and int(k) not in skip]
+    if blocked and framework != "bayesian":
+        left = ", ".join(_name(names, k) for k in blocked)
+        return (True, html.Span(f"Choose the network to analyse for {left} (above).", className="analysis-missing"),
+                note, rank_opts(False), None)
     return framework == "bayesian", None, note, rank_opts(False), None
 
 
@@ -471,8 +489,8 @@ def _measure_step(net_data, df, names, k, chosen):
     )
 
 
-N_STEPS = 5   # the steps of an outcome: effect measure, analysis options (default / specify), synthesis model,
-#               random effects model, inconsistency
+N_STEPS = 6   # the steps of an outcome: effect measure, analysis options (default / specify), synthesis model,
+#               zero event studies (binary outcomes; hidden for the others), random effects model, inconsistency
 DONE = N_STEPS + 1   # (analysis_reveal "o": the number of steps shown; DONE: the last one done too)
 
 
@@ -488,7 +506,9 @@ def _mode_step(k, mode):
                            options=[{"label": lbl, "value": v} for v, lbl in MODES.items()],
                            value=mode if mode in MODES else None, className="ui-choices"),
             html.Div("Default analysis: inverse variance model, random effects (REML estimator for heterogeneity), "
-                     "normal-distribution confidence intervals, back-calculation (SIDE) to split direct and indirect evidence.",
+                     "normal-distribution confidence intervals, back-calculation (SIDE) to split direct and indirect evidence; "
+                     "binary outcomes: a continuity correction of 0.5 for studies with zero events, studies without "
+                     "events in any arm excluded.",
                      className="analysis-default-hint"),
         ]),
         className="setup-step setup-step-details analysis-step-wide analysis-step-run",
@@ -543,6 +563,31 @@ def _limit_option(settings, k):
         id={"type": "aopt_limit_row", "index": k}, className="analysis-option", style={"display": "none"})
 
 
+def _zero_step(k, o, info):
+    """Zero event studies (binary outcomes; for the others the step is there but hidden, without choices, so that
+    it is done at once): studies without events in any arm, and the continuity correction ("Other": a value)."""
+    other = o.get("zero_incr_value") or ""
+    return html.Div(
+        [_step(_card("Zero event studies", [
+            _option("zero_studies", "Studies without events in any arm", ZERO_STUDIES, k, o.get("zero_studies")),
+            html.Div(
+                [html.P("Continuity correction for studies with zero events in one arm", className="ui-subtitle"),
+                 dcc.RadioItems(id={"type": "aopt", "key": "zero_incr", "index": k},
+                                options=[{"label": lbl, "value": v} for v, lbl in ZERO_INCR.items()],
+                                value=o.get("zero_incr"), className="ui-choices"),
+                 html.Div([dcc.Input(id={"type": "aopt_incr", "index": k}, type="text", inputMode="decimal",
+                                     value=other, placeholder="e.g. 0.1", debounce=True,
+                                     className="analysis-incr-input"),
+                           html.Span(id={"type": "aopt_incr_msg", "index": k}, className="analysis-option-note")],
+                          id={"type": "aopt_incr_row", "index": k}, className="analysis-incr-row",
+                          style={} if o.get("zero_incr") == "other" else {"display": "none"}),
+                 html.Div(id={"type": "aopt_note", "key": "zero_incr", "index": k}, className="analysis-option-note")],
+                id={"type": "aopt_row", "key": "zero_incr", "index": k}, className="analysis-option"),
+        ]), _note(*_help(("zero", HELP["zero"])))),
+         _connector()],
+        style={} if info["binary"] else {"display": "none"})
+
+
 def _outcome_panel(net_data, df, names, settings, k, measure):
     """The steps of outcome k: effect measure (both frameworks), then synthesis model, random effects model and
     inconsistency (frequentist)."""
@@ -577,14 +622,15 @@ def _outcome_panel(net_data, df, names, settings, k, measure):
                                                                 o["effects"])]),
                               _note(*_help(("model", model_help)))),
                         _connector()]),
-                    _reveal_block(k, 3, [
+                    _reveal_block(k, 3, [_zero_step(k, o, info)]),
+                    _reveal_block(k, 4, [
                         _step(_card("Random effects model",
                                     [_option("method_tau", "Heterogeneity estimator", TAU_METHODS, k,
                                              o["method_tau"]),
                                      _option("random_ci", "Confidence intervals", RANDOM_CI, k, o["random_ci"])]),
                               _note(*_help(("method_tau", HELP["method_tau"]), ("random_ci", HELP["random_ci"])))),
                         _connector()]),
-                    _reveal_block(k, 4, [
+                    _reveal_block(k, 5, [
                         _step(_card("Inconsistency", [_option("split", "Method to split direct and indirect evidence", SPLIT_METHODS, k,
                                                               o["split"]),
                                                       _limit_option(settings, k)]),
@@ -879,20 +925,57 @@ def outcome_view(*args):
     tau_options = [{"label": lbl, "value": v, "disabled": "method_tau" in off} for v, lbl in TAU_METHODS.items()]
     ci_options = [{"label": lbl, "value": v, "disabled": "random_ci" in off} for v, lbl in RANDOM_CI.items()]
 
-    # node-splitting: SIDDE only with Mantel-Haenszel / NCH; SIDDE runs in its own process (tools/sidde_jobs.py)
-    split_options = [{"label": lbl, "value": v, "disabled": common_only and v == "Back-calculation"}
+    # node-splitting: SIDDE only with Mantel-Haenszel / NCH, back-calculation only with penalised likelihood; SIDDE
+    # runs in its own process (tools/sidde_jobs.py)
+    split_options = [{"label": lbl, "value": v,
+                      "disabled": (common_only and v == "Back-calculation") or (m == "LRP" and v == "SIDDE")}
                      for v, lbl in SPLIT_METHODS.items()]
     if common_only:
         notes["split"] = f"{MODELS[m]} allows the split of direct and indirect evidence by SIDDE only."
+    elif m == "LRP":
+        notes["split"] = "Penalised likelihood allows the split of direct and indirect evidence by back-calculation only."
 
+    # zero events (binary outcomes): studies without events, inverse variance with odds / risk ratios only; the
+    # correction, every model but penalised likelihood (resolve)
+    for key in ("zero_studies", "zero_incr"):
+        if info["binary"] and not o[key]:
+            off.add(key)
+    if "zero_studies" in off:
+        notes["zero_studies"] = (
+            f"Not used: studies without events add no information to the {MODELS[m]} model." if m != "Inverse" else
+            "Not used for the risk difference: these studies are included whenever a correction is used.")
+    if "zero_incr" in off:
+        notes["zero_incr"] = "Not used: no continuity correction is recommended for penalised likelihood."
+    elif info["binary"] and m in ("MH", "NCH"):
+        notes["zero_incr"] = (f"{MODELS[m]}: netmeta's default is no correction (an arm without events in every "
+                              "study of its design is then left out).")
+    zero_studies_options = [{"label": lbl, "value": v, "disabled": "zero_studies" in off or not info["binary"]}
+                            for v, lbl in ZERO_STUDIES.items()]
+    rd = m == "Inverse" and info["sm"] == "RD"
+    zero_incr_options = [{"label": lbl, "value": v,
+                          "disabled": "zero_incr" in off or not info["binary"] or (rd and v == "0")}
+                         for v, lbl in ZERO_INCR.items()]
+    if rd:
+        notes["zero_incr"] = ("Risk difference: an arm without events needs a correction for its variance (no "
+                              "correction is not available).")
+    elif (m == "Inverse" and info["binary"] and chosen.get("zero_studies") == "include"
+          and chosen.get("zero_incr") == "0"):
+        notes["zero_studies"] = ("Without a continuity correction the studies without events in any arm have no "
+                                 "estimate: they are left out.")
+
+    options = {"model": model_options, "effects": effects_options, "method_tau": tau_options,
+               "random_ci": ci_options, "split": split_options, "zero_studies": zero_studies_options,
+               "zero_incr": zero_incr_options}
     classes = ["analysis-option is-not-used" if key in off else "analysis-option" for key in OUTCOME_KEYS]
-    return ([model_options, effects_options, tau_options, ci_options, split_options]
+    return ([options[key] for key in OUTCOME_KEYS]
             + [notes[key] for key in OUTCOME_KEYS] + classes)
 
 
 @callback(
     Output({"type": "aopt", "key": "effects", "index": MATCH}, "value", allow_duplicate=True),
     Output({"type": "aopt", "key": "split", "index": MATCH}, "value", allow_duplicate=True),
+    Output({"type": "aopt", "key": "zero_studies", "index": MATCH}, "value", allow_duplicate=True),
+    Output({"type": "aopt", "key": "zero_incr", "index": MATCH}, "value", allow_duplicate=True),
     Input({"type": "aopt", "key": "model", "index": MATCH}, "value"),
     State({"type": "analysis_measure", "index": MATCH}, "value"),
     State("net_data_STORAGE", "data"),
@@ -900,9 +983,12 @@ def outcome_view(*args):
     prevent_initial_call=True,
 )
 def common_model_choices(model, measure, net_data, names):
+    """The choices a binary model implies, selected (the other choices are disabled then, or not recommended):
+    Mantel-Haenszel / NCH: "Common effect", SIDDE, studies without events excluded and no continuity correction;
+    penalised likelihood: back-calculation, studies without events included (they can still be excluded), no
+    continuity correction."""
     from tools.analysis_data import all_names
     names = all_names(net_data, names)
-    """Mantel-Haenszel / NCH: "Common effect" and SIDDE selected (the other choices are disabled then)."""
     first = ctx.outputs_list[0]
     k = (first[0] if isinstance(first, list) else first)["id"]["index"]
     df = _net(net_data)
@@ -910,7 +996,9 @@ def common_model_choices(model, measure, net_data, names):
         raise PreventUpdate
     o, _ = resolve(dict(DEFAULTS, model=model or "Inverse"), _info(net_data, df, names, k, measure))
     if o["model"] in ("MH", "NCH"):
-        return "common", "SIDDE"
+        return "common", "SIDDE", "exclude", "0"
+    if o["model"] == "LRP":
+        return no_update, "Back-calculation", "include", "0"
     raise PreventUpdate
 
 
@@ -918,22 +1006,47 @@ def common_model_choices(model, measure, net_data, names):
     Output("analysis_settings_STORAGE", "data", allow_duplicate=True),
     Input({"type": "aopt", "key": ALL, "index": ALL}, "value"),
     Input("analysis_opt_rank", "value"),
+    Input({"type": "aopt_incr", "index": ALL}, "value"),
+    Input({"type": "aopt_subnet", "index": ALL}, "value"),   # (a split network: the one analysed; network_check)
     State({"type": "aopt", "key": ALL, "index": ALL}, "id"),
+    State({"type": "aopt_incr", "index": ALL}, "id"),
+    State({"type": "aopt_subnet", "index": ALL}, "id"),
     State("analysis_settings_STORAGE", "data"),
     prevent_initial_call=True,
 )
-def options_save(values, rank, ids, settings):
-    """The options of each outcome and the ranking (analysis_settings_STORAGE["frequentist"])."""
+def options_save(values, rank, incr_values, subnet_values, ids, incr_ids, subnet_ids, settings):
+    """The options of each outcome and the ranking (analysis_settings_STORAGE["frequentist"]; the continuity
+    correction typed in with "Other": "zero_incr_value")."""
     if not ids:
         raise PreventUpdate
     outcomes = {}
     for i, v in zip(ids, values):
         if v:
             outcomes.setdefault(str(i["index"]), {})[i["key"]] = v
+    for i, v in zip(incr_ids or [], incr_values or []):
+        if incr_value(v):
+            outcomes.setdefault(str(i["index"]), {})["zero_incr_value"] = incr_value(v)
+    for i, v in zip(subnet_ids or [], subnet_values or []):
+        if v:
+            outcomes.setdefault(str(i["index"]), {})["subnet"] = v
     chosen = {"rank": rank if rank in RANK_METHODS else None, "outcomes": outcomes}   # (the ranking: once chosen)
     if (settings or {}).get("frequentist") == chosen:
         raise PreventUpdate
     return _set(settings, frequentist=chosen)
+
+
+@callback(
+    Output({"type": "aopt_incr_row", "index": MATCH}, "style"),
+    Output({"type": "aopt_incr_msg", "index": MATCH}, "children"),
+    Input({"type": "aopt", "key": "zero_incr", "index": MATCH}, "value"),
+    Input({"type": "aopt_incr", "index": MATCH}, "value"),
+)
+def incr_other_shown(choice, value):
+    """Zero events, "Other": the field for the correction, with a message when the value is not a number above 0."""
+    if choice != "other":
+        return {"display": "none"}, None
+    bad = bool(str(value or "").strip()) and not incr_value(value)
+    return {}, ("Enter a number above 0, e.g. 0.1." if bad else None)
 
 
 @callback(
@@ -1039,15 +1152,17 @@ def _complete(reveal, k, skip, framework, modes=None):
     # the choices of the cards (a card without any choice to make: the next one appears at once)
     Input({"type": "aopt", "key": ALL, "index": ALL}, "options"),
     Input({"type": "analysis_measure", "index": ALL}, "options"),
+    Input({"type": "aopt_incr", "index": ALL}, "value"),   # zero events, "Other": the correction typed in
     State({"type": "aopt", "key": ALL, "index": ALL}, "id"),
     State({"type": "analysis_measure", "index": ALL}, "id"),
     State({"type": "aopt_mode", "index": ALL}, "id"),
+    State({"type": "aopt_incr", "index": ALL}, "id"),
     State("analysis_reveal", "data"),
     State("analysis_framework", "value"),
     prevent_initial_call=True,
 )
 def analysis_reveal_update(_fw, _steps, idx, _rank, mode_values, opt_values, measure_values, opt_options,
-                           measure_options, opt_ids, measure_ids, mode_ids, reveal, framework):
+                           measure_options, incr_values, opt_ids, measure_ids, mode_ids, incr_ids, reveal, framework):
     """A click in a card reveals the next one: the framework, then the steps of the outcome one after the other
     (Bayesian: the effect measure only), then the ranking (once every outcome is specified), then "Run the analysis"."""
     if not isinstance(reveal, dict):
@@ -1098,14 +1213,18 @@ def analysis_reveal_update(_fw, _steps, idx, _rank, mode_values, opt_values, mea
     def no_choice(kk, step):
         if step == 1:   # default analysis or specify: always a choice
             return False
-        keys = {0: ["measure"], 2: ["model", "effects"], 3: ["method_tau", "random_ci"], 4: ["split"]}[step]
+        keys = {0: ["measure"], **STEP_KEYS}[step]
         return all(choices.get((kk, key), 2) <= 1 for key in keys)
 
-    STEP_KEYS = {2: ["model", "effects"], 3: ["method_tau", "random_ci"], 4: ["split"]}
+    STEP_KEYS = {2: ["model", "effects"], 3: ["zero_studies", "zero_incr"], 4: ["method_tau", "random_ci"],
+                 5: ["split"]}
+    incr_ok = {int(i["index"]): bool(incr_value(v)) for i, v in zip(incr_ids or [], incr_values or [])}
 
     def chosen(kk, step):
         """Specify your analysis: a card done once each of its options with a choice to make has a value."""
-        return all(choices.get((kk, key), 2) <= 1 or values.get((kk, key)) for key in STEP_KEYS[step])
+        return (all(choices.get((kk, key), 2) <= 1 or values.get((kk, key)) for key in STEP_KEYS[step])
+                # (zero events, "Other": a correction typed in)
+                and not (step == 3 and values.get((kk, "zero_incr")) == "other" and not incr_ok.get(kk)))
 
     modes = {str(i["index"]): v for i, v in zip(mode_ids or [], mode_values or [])}
     measured = {str(i["index"]) for i, v in zip(measure_ids or [], measure_values or []) if v}
@@ -1254,7 +1373,7 @@ def outcomes_summary(_path, measures, net_data, names):
 _STEPS = ["para-check-data", "para-anls-data", "para-pairwise-data", "para-LT-data", "para-FA-data"]
 
 
-def _methods_note(settings, names_all, keep):
+def _methods_note(settings, names_all, keep, split=()):
     """The note of the analysis window: for each outcome whether the default analysis or the one specified on Set up
     analysis is run (or the outcome is skipped)."""
     modes = (settings or {}).get("mode") or {}
@@ -1266,6 +1385,9 @@ def _methods_note(settings, names_all, keep):
             what = "user-specified analysis"
         else:
             what = "default analysis"
+        sub = ((((settings or {}).get("frequentist") or {}).get("outcomes") or {}).get(str(k)) or {}).get("subnet")
+        if k in keep and sub and k in split:
+            what += f" (only the network of {sub.replace('|', ', ')})"
         items.append(html.Li([html.B(name or f"Outcome {k + 1}"), f": {what}"]))
     return [html.P("Network meta-analyses are conducted with the R package netmeta.", className="nma-methods-intro"),
             html.Ul(items, className="ui-note-list")]
@@ -1297,11 +1419,12 @@ def _methods_note(settings, names_all, keep):
     State("cinema_net_data_STORAGE", "data"),
     State("cinema_filename_STORAGE", "data"),
     State("league_outcomes_RUN", "data"),
+    State("analysis_check_STORE", "data"),   # (the outcomes whose network is split: network_check)
     prevent_initial_call=True,
     running=[(Output("run_default_analysis", "disabled"), True, False)],
 )
 def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=None, cinema_reports=None,
-                         cinema_files=None, league_pair=None):
+                         cinema_files=None, league_pair=None, check=None):
     """Opens the analysis window: its steps start when it opens (pages/setup.py). The imported dataset is
     kept, so the analysis can be run again from here without importing it again; the progress of a previous
     run is cleared first."""
@@ -1339,6 +1462,10 @@ def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=No
     settings = dict(settings or {})
     freq = dict(settings.get("frequentist") or {})
     own = freq.get("outcomes") or {}
+    # (a network chosen: only for the outcomes whose network is split now)
+    split = {int(x) for x in ((check or {}).get("split") or [])}
+    own = {kk: ({x: y for x, y in v.items() if x != "subnet"} if int(kk) not in split else v)
+           for kk, v in own.items() if isinstance(v, dict)}
     freq["outcomes"] = {str(j): own[str(k)] for j, k in enumerate(keep) if str(k) in own}
     # the outcomes specified stay so for the data as converted now ("Setup new analysis": the options shown at once)
     if settings.get("seen_outcomes"):
@@ -1347,8 +1474,163 @@ def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=No
     settings["used"] = {"framework": "frequentist", "frequentist": freq,
                         "measures": {str(j): measures[k] for j, k in enumerate(keep)},
                         "sidde_limit": {str(j): limits[str(k)] for j, k in enumerate(keep) if str(k) in limits}}
-    note = _methods_note(settings, names_all, keep)
+    # the options of each outcome analysed, with the data (CINeMA uses the same network: tools/utils.analysed_data)
+    try:
+        from tools.analysis_options import options_for
+        from tools.utils import get_net_data_json
+        import pandas as pd
+        new_df = pd.read_json(get_net_data_json(new_net), orient="split")
+        new_net["analysis_opts"] = {str(j): options_for(settings, new_df, j) for j in range(len(keep))}
+    except Exception as e:
+        print(f"[Run analysis] analysis_opts: {type(e).__name__}: {e}")
+    note = _methods_note(settings, names_all, keep, split)
     change = {k: settings[k] for k in ("seen_outcomes", "used") if k in settings}
     return ([True] + [None] * len(_STEPS) + [None] * len(_STEPS)   # results of NMAstudio
             + [{}, _set(settings, **change), new_net, None, [names_all[k] for k in keep], len(keep)] + cinema_out
             + [note])
+
+
+# ---------- before "Run analysis": the treatments left out and a network split by the zero-event choices ----------
+
+_CHECK_DATA = {}   # (the data converted to the measures chosen, by data and measures: the check runs at each change)
+
+
+def _check_data(net_data, measures):
+    import hashlib
+    import pandas as pd
+    from tools.analysis_data import build_analysis_data
+    from tools.utils import get_net_data_json
+    key = hashlib.md5((json.dumps(net_data, sort_keys=True, default=str) + json.dumps(measures)).encode()).hexdigest()
+    if key not in _CHECK_DATA:
+        if len(_CHECK_DATA) >= 4:
+            _CHECK_DATA.pop(next(iter(_CHECK_DATA)))
+        new = build_analysis_data(net_data, measures, list(range(len(measures))))
+        _CHECK_DATA[key] = pd.read_json(get_net_data_json(new), orient="split")
+    return _CHECK_DATA[key]
+
+
+def _why_left_out(opts):
+    """Why treatments are left out with the options of an outcome (the zero-event choices, the model)."""
+    m, inc = opts.get("model", "Inverse"), opts.get("zero_incr")
+    no_corr = inc is not None and _incr_number(inc) == 0
+    if m in ("MH", "NCH") and no_corr:
+        return (f"{MODELS[m]} without a continuity correction leaves out the treatment arms without events in every "
+                "study of their design")
+    if m == "Inverse" and no_corr:
+        return "without a continuity correction the comparisons with zero events are left out"
+    return "the studies without events in any arm are left out"
+
+
+def _data_parts(df, k):
+    """The number of separate networks of outcome k in the data (the comparisons with an estimate or with the events
+    and participants of each arm), whatever the choices of the analysis."""
+    import pandas as pd
+    te, se = f"TE{k + 1}", f"seTE{k + 1}"
+    if te not in df.columns or se not in df.columns:
+        return 1
+    has = pd.to_numeric(df[te], errors="coerce").notna() & pd.to_numeric(df[se], errors="coerce").notna()
+    arm = [f"{c}{k + 1}" for c in ("event1", "n1", "event2", "n2")]
+    if all(c in df.columns for c in arm):
+        has = has | df[arm].notna().all(axis=1)
+    parent = {}
+
+    def root(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for a, b in zip(df.loc[has, "treat1"].astype(str), df.loc[has, "treat2"].astype(str)):
+        parent[root(a)] = root(b)
+    return len({root(t) for t in list(parent)}) or 1
+
+
+def _incr_number(v):
+    try:
+        return float(str(v))
+    except (TypeError, ValueError):
+        return None
+
+
+@callback(
+    Output("analysis_network_check", "children"),
+    Output("analysis_check_STORE", "data"),
+    Input("analysis_settings_STORAGE", "data"),
+    Input("analysis_frequentist_step", "style"),   # (shown: the analysis of every outcome is specified)
+    State("net_data_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
+    prevent_initial_call=True,
+)
+def network_check(settings, rank_style, net_data, names):
+    """For each outcome analysed, with its options (the zero-event choices, the model): the treatments left out of its
+    network (a note), and a network split into separate networks (the one to analyse chosen here; "Run analysis"
+    waits until it is chosen)."""
+    from tools.analysis_data import chosen_measures, all_names
+    from tools.analysis_options import options_for
+    from tools.utils import zero_check
+    if (not net_data or (rank_style or {}).get("display") == "none"
+            or framework_of(settings) != "frequentist"):
+        return None, {}
+    names_all = all_names(net_data, names)
+    df0 = _net(net_data)
+    if df0 is None:
+        return None, {}
+    n_all = len(names_all) or _n_outcomes(df0, names)
+    skip = set((settings or {}).get("skip") or [])
+    try:
+        df = _check_data(net_data, chosen_measures(settings, net_data, df0, n_all))
+    except Exception:   # (the data could not be converted: "Run analysis" says so)
+        return None, {}
+    current = dict(settings or {}, used=None)   # (the options chosen now, not those of the last run)
+    boxes, blocked, split = [], [], []
+    for k in range(n_all):
+        if k in skip:
+            continue
+        opts = options_for(current, df, k)
+        chosen_net = opts.pop("subnet", None)
+        try:
+            res = zero_check(df, k, opts)
+        except Exception:
+            continue
+        name = _name(names_all, k)
+        comps = res.get("components") or []
+        dropped = res.get("dropped") or []
+        if len(comps) > 1:
+            choices = [{"label": f"Network {j + 1}: " + ", ".join(c["treatments"])
+                                 + f" ({len(c['treatments'])} treatments, {c['studies']} "
+                                   f"stud{'y' if c['studies'] == 1 else 'ies'})",
+                        "value": "|".join(c["treatments"])} for j, c in enumerate(comps)]
+            split.append(k)
+            value = chosen_net if chosen_net in [c["value"] for c in choices] else None
+            if value is None:
+                blocked.append(k)
+            # (separate networks in the data themselves, or made by the zero-event choices / the model)
+            parts = _data_parts(df, k)
+            either = f" ({', '.join(dropped)} will not be in any)" if dropped else ""
+            if parts >= len(comps) and not dropped:
+                text = (f"{name}: the network of this outcome consists of {len(comps)} separate networks (no study "
+                        "connects them), so they cannot be analysed together. Choose the network to analyse.")
+            elif parts > 1:
+                text = (f"{name}: the network of this outcome consists of {parts} separate networks (no study connects "
+                        f"them), and with these choices {_why_left_out(opts)}: {len(comps)} separate networks"
+                        f"{either}. Choose the network to analyse, or change the choices of Zero event studies or the "
+                        "model for this outcome.")
+            else:
+                text = (f"{name}: {_why_left_out(opts)}, and the network splits into {len(comps)} separate "
+                        f"networks{either}. Choose the network to analyse, or change the choices of Zero event "
+                        "studies or the model for this outcome.")
+            boxes.append(html.Div([
+                html.Span("!", className="ui-note-icon nma-warning-icon"),
+                html.Div([
+                    html.Span(text),
+                    dcc.RadioItems(id={"type": "aopt_subnet", "index": k}, options=choices, value=value,
+                                   className="ui-choices analysis-subnet-choices"),
+                ], className="sidde-text"),
+            ], className="ui-note nma-warning-note analysis-network-note"))
+        elif dropped:
+            boxes.append(html.Div([
+                html.Span("i", className="ui-note-icon"),
+                html.Div(f"{name}: {_why_left_out(opts)}: {', '.join(dropped)} will not be in the network of this "
+                         "outcome.", className="sidde-text"),
+            ], className="ui-note analysis-network-note"))
+    return (boxes or None), {"blocked": blocked, "split": split}

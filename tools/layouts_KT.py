@@ -252,6 +252,12 @@ def kt_class_legend(prefix):
     return html.Div(id=f"{prefix}-class-legend", className="results-class-legend", style={"display": "none"})
 
 
+def kt_not_analysed_note(prefix):
+    """The message when a treatment or comparison of the network graph that the analysis did not use is selected
+    (greyed in the graph; callback kt_not_analysed in pages/knowledge_translation.py)."""
+    return html.Div(id=f"{prefix}-not-analysed-note", className="results-prompt", style={"display": "none"})
+
+
 def kt_fullname_upload(prefix, info=None):
     """"Upload the full intervention names" (CSV: abbreviation, fullname), then the uploaded file name
     in green with a Download button, as for the description of the interventions.
@@ -580,7 +586,7 @@ def skt_nonexpert():
                                                                                         },
                                                                             layout={'name':'circle','animate': False, 'fit':True },
                                                                             stylesheet=get_stylesheet()),
-                                                                            kt_class_legend("kt"),
+                                                                            kt_class_legend("kt"), kt_not_analysed_note("kt"),
                                                                             # ranking results (P-score heatmap window): under the network graph
                                                                             html.Div([
                                                                                 html.Button('Click to see the ranking for the selected outcome', id='ranking_button',
@@ -734,7 +740,7 @@ def skt_layout():
                                                                                 },
                                                                     layout={'name':'circle','animate': False, 'fit':True },
                                                                     stylesheet=get_stylesheet()),
-                                                                    kt_class_legend("kt2"),
+                                                                    kt_class_legend("kt2"), kt_not_analysed_note("kt2"),
                                                                     ], 
                                                                     style={'border-right': '3px solid #B85042',
                                                                             'width': '50%'}),
