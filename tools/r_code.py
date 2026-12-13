@@ -32,8 +32,9 @@ SCRIPT_FILE = "nmastudio_analysis.R"
 STEPS = [
     ("run_NetMeta_new", "nma", "network meta-analysis (forest plots, NMA-KIT)"),
     ("pairwise_forest_new", "pairwise", "pairwise meta-analyses (forest plots of direct estimates)"),
-    ("league_rank_new", "league", "league table, P-scores, global inconsistency and split of direct and indirect evidence"),
+    ("league_rank_new", "league", "league table, ranking, global inconsistency and split of direct and indirect evidence"),
     ("funnel_funct_new", "funnel", "comparison-adjusted funnel plot"),
+    ("run_rankogram", "rankogram", "rankogram: probability of each rank"),
 ]
 
 
@@ -111,6 +112,85 @@ def _function_source(src, name):
     return None
 
 
+@functools.lru_cache(maxsize=2)
+def _r_definitions(mtime):
+    """The top-level definitions of the R file, in file order: [(name, code with the comment lines just above)]
+    (parsed by R: one-line functions, constants and environments too). mtime: the cache key."""
+    import rpy2.robjects as ro
+    from tools.utils import R_LOCK
+    code = r"""
+    function(f) {
+      ex <- parse(file = f, keep.source = TRUE)
+      sr <- attr(ex, "srcref")
+      lines <- readLines(f, warn = FALSE)
+      prev <- 0
+      nm <- character(0); txt <- character(0)
+      for (k in seq_along(ex)) {
+        e <- ex[[k]]; s <- sr[[k]]
+        first <- s[1]; last <- s[3]
+        start <- first
+        while (start - 1 > prev && grepl("^\\s*#", lines[start - 1])) start <- start - 1
+        name <- if (is.call(e) && as.character(e[[1]])[1] %in% c("<-", "=") && is.name(e[[2]]))
+          as.character(e[[2]]) else ""
+        nm <- c(nm, name); txt <- c(txt, paste(lines[start:last], collapse = "\n"))
+        prev <- last
+      }
+      list(nm, txt)
+    }"""
+    with R_LOCK:
+        res = ro.r(code)(R_FILE)
+        names, texts = list(res[0]), list(res[1])
+    return [(n, t) for n, t in zip(names, texts) if n]
+
+
+def _needed_definitions(start):
+    """The definitions of the R file that the functions in start need (themselves, and recursively every function
+    or value of the file they refer to), in file order."""
+    import os
+    defs = _r_definitions(os.path.getmtime(R_FILE))
+    by = dict(defs)
+    need, todo = set(), [n for n in start if n in by]
+    ident = re.compile(r"[A-Za-z.][A-Za-z0-9._]*")
+    while todo:
+        n = todo.pop()
+        if n in need:
+            continue
+        need.add(n)
+        body = "\n".join(ln.split("#", 1)[0] for ln in by[n].splitlines())   # (not the names in comments)
+        todo += [m for m in set(ident.findall(body)) if m in by and m not in need]
+    return [(n, t) for n, t in defs if n in need]
+
+
+def _describe(opts, sm):
+    """The options of an outcome in words (the comment above its calls)."""
+    from tools.analysis_options import MODELS, TAU_METHODS, RANDOM_CI
+    o = opts or {}
+    parts = [sm] if sm else []
+    m = o.get("model", "Inverse")
+    parts.append(MODELS.get(m, m))
+    parts.append("random effects" if o.get("effects", "random") == "random" else "common effect")
+    if o.get("method_tau"):
+        parts.append(f"τ² {TAU_METHODS.get(o['method_tau'], o['method_tau'])}")
+    if o.get("random_ci"):
+        parts.append(f"intervals {RANDOM_CI.get(o['random_ci'], o['random_ci'])}")
+    if o.get("zero_studies"):
+        parts.append(f"studies without events {'included' if o['zero_studies'] == 'include' else 'excluded'}")
+    if o.get("zero_incr") not in (None, ""):
+        parts.append("no continuity correction" if str(o["zero_incr"]) in ("0", "0.0")
+                     else f"continuity correction {o['zero_incr']}")
+    if o.get("split"):
+        parts.append(f"split of direct and indirect evidence: {o['split']}")
+    if o.get("subnet"):
+        parts.append("only the network of " + ", ".join(str(o["subnet"]).split("|")))
+    return "; ".join(str(x) for x in parts)
+
+
+def _r_list(opts):
+    """The options as the R list NMAstudio passes (every value as text, as tools/utils.r_options)."""
+    items = [f'{k} = "{str(v)}"' for k, v in (opts or {}).items() if v not in (None, "")]
+    return "list(" + ", ".join(items) + ")" if items else "NULL"
+
+
 def _setup_lines(src):
     """The options() and library() lines at the top of the R file (before the first function)."""
     head = src.split("<- function", 1)[0]
@@ -181,7 +261,11 @@ def _uploaded_steps(source, n):
     return out
 
 
-def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None, cinema=None):
+def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None, cinema=None,
+                   analysis_opts=None, split_methods=None):
+    """The R script. analysis_opts: {outcome index: the options of the analysis run for it} (Set up analysis);
+    split_methods: {outcome index: the method of the split of direct and indirect evidence used in the end, e.g.
+    back-calculation when SIDDE took too long}."""
     src = _r_source()
     r_version, netmeta_v, meta_v = _versions()
     n = max(1, int(num_outcomes or 1))
@@ -234,17 +318,42 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title, sourc
         "# ---------- NMAstudio functions (R_Codes/all_R_functions.R) ----------",
     ]
     used = list(dict.fromkeys(x[0] for st in steps_by_outcome.values() for x in st))
-    names = ["iswhole"] + used + (["league_both"] if both else [])
-    for name in names:
-        code = _function_source(src, name) if name != "iswhole" else next(
-            (ln for ln in src.splitlines() if ln.startswith("iswhole <- function")), None)
-        if code:
-            lines += [code, ""]
+    names = used + (["league_both"] if both else [])
+    cinema_ks = _cinema_outcomes(cinema)
+    if cinema_ks:
+        names += CINEMA_FUNCTIONS + ["cinema_te"]
+    # (the functions called, and every function or value of the R file they use)
+    for _, code in _needed_definitions(names):
+        lines += [code, ""]
+
+    # the options of the analysis of each outcome (Set up analysis), as NMAstudio passes them to the functions
+    opts_of = {}
+    for i in range(n):
+        o = dict((analysis_opts or {}).get(i) or (analysis_opts or {}).get(str(i)) or {})
+        o.pop("split_defer", None)
+        how = str((split_methods or {}).get(i) or "")
+        if o.get("split") == "SIDDE" and how.startswith("Back-calculation"):
+            o["split"] = "Back-calculation"   # (SIDDE took too long: back-calculation was chosen)
+        opts_of[i] = o
+    sidde = any(o.get("split") == "SIDDE" or o.get("model") in ("MH", "NCH") for o in opts_of.values())
+    lines += ["# ---------- options of the analysis (Set up analysis) ----------"]
+    if sidde:
+        lines += ["# NMAstudio runs SIDDE in the background, with the time limit chosen on Set up analysis;",
+                  "# here it runs without a time limit (it can take long for networks with many designs)",
+                  "SIDDE_LIMIT <- Inf"]
+    for i in range(n):
+        label, sm = _outcome_label(i, outcome_names, df)
+        lines.append(f"opts_{i + 1} <- {_r_list(opts_of[i])}  # {label}")
 
     lines += ["# ---------- analyses run for this project ----------"]
     for i in range(n):
         label, sm = _outcome_label(i, outcome_names, df)
-        lines += ["", f"# Outcome {i + 1}: {label}" + (f" ({sm}, random-effects model)" if sm else "")]
+        lines += ["", f"# Outcome {i + 1}: {label} ({_describe(opts_of[i], sm)})"]
+        how = str((split_methods or {}).get(i) or "")
+        if how.startswith("none"):
+            lines.append("# (SIDDE was stopped in NMAstudio: no split of direct and indirect evidence was shown)")
+        elif how.startswith("Back-calculation") and "SIDDE" in how:
+            lines.append("# (SIDDE took too long in NMAstudio: back-calculation was used instead)")
         steps = steps_by_outcome.get(i) or []
         if not steps:
             lines.append("# (results uploaded; nothing run by NMAstudio)")
@@ -257,14 +366,15 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title, sourc
                 col = f"outcome{i + 1}_direction"
                 harmful = col in df.columns and df[col].notna().any() and str(df[col].dropna().iloc[0]) == "harmful"
                 extra = f', small_values = "{"desirable" if harmful else "undesirable"}"'
-            lines.append(f"{var} <- {func}(dat, i = {i}{extra})  # {what}")
+            lines.append(f"{var} <- {func}(dat, i = {i}{extra}, opts = opts_{i + 1})  # {what}")
     if both:
         a, b = both
         la, _ = _outcome_label(a, outcome_names, df)
         lb, _ = _outcome_label(b, outcome_names, df)
         lines += ["", f"# League table of two outcomes: {la} and {lb}",
-                  f"league_both_{a + 1}_{b + 1} <- league_both(dat, i = {a}, j = {b})"]
-    lines += cinema_script_lines(src, df, cinema, outcome_names)
+                  f"league_both_{a + 1}_{b + 1} <- league_both(dat, i = {a}, j = {b}, opts = opts_{a + 1}, "
+                  f"opts2 = opts_{b + 1})"]
+    lines += cinema_script_lines(src, df, cinema, outcome_names, opts_of, uploaded)
     lines.append("")
     return "\n".join(lines)
 
@@ -292,7 +402,7 @@ def _cinema_outcomes(cinema):
     return sorted(ks)
 
 
-def cinema_script_lines(src, df, cinema, outcome_names):
+def cinema_script_lines(src, df, cinema, outcome_names, opts_of=None, uploaded=False):
     """The CINeMA part of the R script: the R functions and their calls for each evaluated outcome, with the settings
     of the judgements (made in Python by NMAstudio from these results) as comments. [] without an evaluation."""
     ks = _cinema_outcomes(cinema)
@@ -305,10 +415,7 @@ def cinema_script_lines(src, df, cinema, outcome_names):
              "# judgements from them with CINeMA's (and ROB-MEN's) rules, listed for each outcome.",
              "# metafor is needed for cinema_smallstudy: install.packages(\"metafor\") if missing.",
              "# ==========================================================================================", ""]
-    for name in CINEMA_FUNCTIONS:
-        code = _function_source(src, name)
-        if code:
-            lines += [code, ""]
+    # (the functions: with the others above)
     from tools.functions_cinema_rb import common_reference
     trts = sorted(set(df["treat1"].astype(str)) | set(df["treat2"].astype(str))) if "treat1" in df else []
     for k in ks:
@@ -322,15 +429,26 @@ def cinema_script_lines(src, df, cinema, outcome_names):
         ref = common_reference(rb.get("setup") or {}, trts, rb.get("model_ref"))
         model = "common" if ref and rb.get("model") == "common" else "unrelated"
         n = k + 1
-        lines += [f"# Outcome {n}: {label}" + (f" ({sm})" if sm else ""),
-                  f"contrib_{n} <- cinema_contributions(dat, i = {k}, method = \"{method}\")"
+        o = (opts_of or {}).get(k) or {}
+        d = "dat"
+        lines += [f"# Outcome {n}: {label}" + (f" ({sm})" if sm else "")]
+        if o.get("subnet") or o.get("zero_studies") or o.get("zero_incr"):
+            # (as tools/utils.analysed_data: the random-effects inverse variance model of CINeMA uses the network
+            # analysed: the network chosen, the studies without events included or not)
+            d = f"dat_cinema_{n}"
+            lines += [f"{d} <- dat",
+                      f"te <- cinema_te(dat, i = {k}, opts = opts_{n})  # the network analysed",
+                      f"{d}$TE{n} <- te$TE; {d}$seTE{n} <- te$seTE"]
+        lines += [f"contrib_{n} <- cinema_contributions({d}, i = {k}, method = \"{method}\")"
                   "  # contribution of each study: within-study bias, indirectness, reporting bias",
-                  f"est_{n}     <- cinema_estimates(dat, i = {k})"
-                  "  # estimates: imprecision, heterogeneity, incoherence",
-                  (f"nmr_{n}     <- cinema_smallstudy(dat, i = {k}, model = \"common\", ref = \"{ref}\")"
-                   if model == "common" else f"nmr_{n}     <- cinema_smallstudy(dat, i = {k})")
+                  f"est_{n}     <- cinema_estimates({d}, i = {k})"
+                  + ("  # estimates: imprecision, heterogeneity, incoherence" if uploaded else
+                     f"  # inverse variance estimates, used only where the analysis above (nma_{n}, league_{n}) has "
+                     "none: the imprecision, heterogeneity and incoherence use the estimates of the analysis"),
+                  (f"nmr_{n}     <- cinema_smallstudy({d}, i = {k}, model = \"common\", ref = \"{ref}\")"
+                   if model == "common" else f"nmr_{n}     <- cinema_smallstudy({d}, i = {k})")
                   + "  # small-study effects (ROB-MEN)",
-                  f"egger_{n}   <- cinema_funnel_tests(dat, i = {k})"
+                  f"egger_{n}   <- cinema_funnel_tests({d}, i = {k})"
                   "  # Egger's test, comparisons with >= 10 studies"]
         notes = [f"#   within-study bias: rule {sl.get('rule') or 'not chosen'}"
                  + (f", thresholds {sl.get('thresholds')}" if sl.get("rule") == "threshold" and sl.get("thresholds")
@@ -345,6 +463,32 @@ def cinema_script_lines(src, df, cinema, outcome_names):
                  + (f", {len(rep.get('overrides') or {})} rating(s) set by hand" if rep.get("overrides") else "")]
         lines += ["# Judgements made by NMAstudio for this outcome:", *notes, ""]
     return lines
+
+
+def _run_options(net_data, df, num_outcomes, settings, netsplit_all):
+    """The options of the analysis run for each outcome (kept with the data by "Run analysis"; for older projects,
+    those of the settings of the last run) and the split method used in the end (the split table)."""
+    from tools.analysis_options import options_for
+    n = max(1, int(num_outcomes or 1))
+    kept = (net_data or {}).get("analysis_opts") if isinstance(net_data, dict) else None
+    opts = {}
+    for i in range(n):
+        o = (kept or {}).get(str(i))
+        if o is None:
+            try:
+                o = options_for(settings, df, i)
+            except Exception:
+                o = {}
+        opts[i] = o
+    how = {}
+    for i, js in enumerate(netsplit_all or []):
+        try:
+            t = pd.read_json(io.StringIO(js), orient="split") if js else None
+            if t is not None and "split_method" in t.columns and t["split_method"].notna().any():
+                how[i] = str(t["split_method"].dropna().iloc[0])
+        except (ValueError, TypeError):
+            pass
+    return opts, how
 
 
 # ---------- callbacks ----------
@@ -362,10 +506,12 @@ def cinema_script_lines(src, df, cinema, outcome_names):
     State("project_title_STORAGE", "data"),
     State("results_source_STORAGE", "data"),
     State("cinema_eval_STORAGE", "data"),
+    State("analysis_settings_STORAGE", "data"),
+    State("net_split_ALL_data_STORAGE", "data"),
     prevent_initial_call=True,
 )
 def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_names, league, title, source=None,
-                cinema=None):
+                cinema=None, settings=None, netsplit_all=None):
     if ctx.triggered_id == "r-code-close":
         return False, no_update, no_update
     if not n_open:
@@ -374,7 +520,8 @@ def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_n
         return True, "", "Run the analysis first (Setup page): the R code of your analysis appears here."
     try:
         df = _analysis_data(net_data)
-        code = build_r_script(df, num_outcomes, outcome_names, league, title, source, cinema)
+        opts, how = _run_options(net_data, df, num_outcomes, settings, netsplit_all)
+        code = build_r_script(df, num_outcomes, outcome_names, league, title, source, cinema, opts, how)
     except Exception as e:  # never leave the window empty
         return True, "", f"The R code could not be put together: {e}"
     if isinstance(source, dict) and source.get("results") == "uploaded":
