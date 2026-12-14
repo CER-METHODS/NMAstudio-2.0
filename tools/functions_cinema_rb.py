@@ -83,7 +83,8 @@ def smallstudy_estimates(net_df, out_idx, model="unrelated", ref=None):
     if model == "common" and ref:
         return _r_cached(_nmr_prefix(model, ref), "cinema_smallstudy", net_df, out_idx, model="common",
                          ref=str(ref))
-    return _r_cached("nmr-v2-", "cinema_smallstudy", net_df, out_idx)
+    # (v3: a treatment in a single study gets the slope of its comparator, R cinema_smallstudy)
+    return _r_cached("nmr-v3-", "cinema_smallstudy", net_df, out_idx)
 
 
 def funnel_tests(net_df, out_idx):

@@ -1600,7 +1600,10 @@ cinema_smallstudy <- function(dat, i, model = "unrelated", ref = NULL) {
     }
     V <- as.matrix(Matrix::bdiag(Vblocks))
     common <- identical(model, "common") && !is.null(ref) && as.character(ref) %in% trts
-    ref <- if (common) as.character(ref) else trts[1]
+    # the number of studies of each treatment; a slope per treatment: the reference is the treatment in most studies
+    # (it changes none of the estimates that the data identify)
+    n_st <- sapply(trts, function(t) length(unique(st[tA == t | tB == t])))
+    ref <- if (common) as.character(ref) else names(n_st)[which.max(n_st)]
     basic <- setdiff(trts, ref)
     X <- matrix(0, length(ys), length(basic), dimnames = list(NULL, basic))
     for (r in seq_along(ys)) {
@@ -1615,6 +1618,24 @@ cinema_smallstudy <- function(dat, i, model = "unrelated", ref = NULL) {
     } else {
         Xi <- X * cv
         colnames(Xi) <- paste0("int_", basic)
+        # a treatment in a single study: its slope cannot be told apart from its effect. It gets the slope of its
+        # comparator in that study (the arm in most studies), so that its estimate is the result of its study,
+        # whatever the reference (netmeta's netmetareg instead fixes it relative to the reference treatment)
+        single <- names(n_st)[n_st == 1]
+        root <- function(t, seen = character(0)) {
+            if (!(t %in% single) || t %in% seen) return(t)
+            s1 <- unique(st[tA == t | tB == t])
+            arms <- setdiff(unique(c(tA[st %in% s1], tB[st %in% s1])), t)
+            if (!length(arms)) return(t)
+            comp <- arms[order(-n_st[arms], arms)][1]
+            root(comp, c(seen, t))
+        }
+        for (t in intersect(single, basic)) {
+            r <- root(t)
+            if (r == t) next
+            if (r != ref) Xi[, paste0("int_", r)] <- Xi[, paste0("int_", r)] + Xi[, paste0("int_", t)]
+            Xi <- Xi[, colnames(Xi) != paste0("int_", t), drop = FALSE]
+        }
     }
     XX <- cbind(X, Xi)
     # interactions that cannot be estimated (e.g. a treatment in studies of equal variance) are dropped

@@ -429,9 +429,20 @@ def rb_info(box):
             "small-study effects when the network estimate lies outside the 95% interval of the meta-regression "
             "estimate (this includes intervals that do not overlap), favouring the intervention that the network "
             "estimate favours more. A meta-regression estimate outside the network interval alone is not used: the "
-            "extrapolation is often very imprecise. The small plot in each row shows the two intervals. ROB-MEN's application uses a Bayesian model; "
-            "NMAstudio fits it with frequentist methods (metafor, REML), so the results can differ slightly. It "
+            "extrapolation is often very imprecise. The small plot in each row shows the two intervals. It "
             "assumes no other explanation (e.g. another covariate) for the difference."),
+            html.P([html.B("The models compared. "),
+                    "The meta-regression is a frequentist random-effects inverse-variance model of the study "
+                    "estimates (R package metafor, REML; the same model as netmeta's netmetareg), with the study "
+                    "variance as covariate (multi-arm studies: the mean of the variances of their comparisons; their "
+                    "comparisons are correlated, as in the network meta-analysis). The network estimate it is compared "
+                    "with is the one of the model specified on Set up analysis. When that model is not inverse "
+                    "variance (Mantel\u2013Haenszel, non-central hypergeometric, penalised likelihood), the "
+                    "meta-regression still uses inverse variance (continuity correction of 0.5), so part of the "
+                    "difference between the two estimates can come from the models themselves rather than from "
+                    "small-study effects; with rare events this difference can be large. For interventions in a single "
+                    "study, the network meta-regression and the NMA give the same estimate for the comparison in that "
+                    "study (the result of that study)."]),
             html.P([html.B("One common slope. "), "When your general assumption is that bias favours the active "
                     "interventions over one common inactive intervention (e.g. placebo), or that there is no publication "
                     "bias (then choose the inactive common comparator), a second model can be chosen: "
