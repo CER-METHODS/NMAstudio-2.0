@@ -954,7 +954,7 @@
 }
 .analysis-page .analysis-help:last-child { margin-bottom: 0; }
 /* under the choices of an option, in its card: what the data or the model allow */
-.analysis-page .analysis-option-note {
+.setup-page .analysis-option-note {
     max-width: 34em;
     margin: 0.55em auto 0;
     padding: 0.45em 0.8em;
@@ -964,7 +964,7 @@
     background: var(--c-accent-soft, #fdeee8);
     border-radius: var(--radius-md, 8px);
 }
-.analysis-page .analysis-option-note:empty { display: none; }
+.setup-page .analysis-option-note:empty { display: none; }
 /* an option the data or the model make irrelevant: greyed out (the side note says why) */
 .analysis-page .analysis-option.is-not-used .ui-choices {
     pointer-events: none;   /* (the choices themselves are disabled: faded by the rule for disabled choices) */
@@ -1270,7 +1270,7 @@
 /* Set up analysis, the analysis in R code (tools/r_editor.py) */
 /* the R editor: the text box (transparent text) over a coloured copy of the code with line numbers
    (assets/r_editor.js); the box, the copy and the numbers share font, size, line height and padding */
-.analysis-page .analysis-r-editor {
+.setup-page .analysis-r-editor {
     position: relative;
     --r-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --r-size: 15px;   /* (px: the root font size of the app is small, rem would be ~10px) */
@@ -1283,9 +1283,9 @@
     background: #fbfcfd;
     overflow: hidden;
 }
-.analysis-page .analysis-r-editor .analysis-r-code,
-.analysis-page .analysis-r-editor .analysis-r-hl,
-.analysis-page .analysis-r-editor .analysis-r-gutter {
+.setup-page .analysis-r-editor .analysis-r-code,
+.setup-page .analysis-r-editor .analysis-r-hl,
+.setup-page .analysis-r-editor .analysis-r-gutter {
     font-family: var(--r-font);
     font-size: var(--r-size);
     line-height: var(--r-line);
@@ -1293,7 +1293,7 @@
     letter-spacing: normal;
     font-variant-ligatures: none;
 }
-.analysis-page .analysis-r-editor .analysis-r-code {
+.setup-page .analysis-r-editor .analysis-r-code {
     position: relative;
     z-index: 1;
     display: block;
@@ -1313,14 +1313,14 @@
     resize: vertical;
     box-shadow: none;
 }
-.analysis-page .analysis-r-editor .analysis-r-code:focus {
+.setup-page .analysis-r-editor .analysis-r-code:focus {
     outline: 2px solid var(--c-primary-soft);
     border: 0;
 }
-.analysis-page .analysis-r-editor .analysis-r-code::selection {
+.setup-page .analysis-r-editor .analysis-r-code::selection {
     background: rgba(31, 138, 138, 0.22);
 }
-.analysis-page .analysis-r-editor .analysis-r-hl {
+.setup-page .analysis-r-editor .analysis-r-hl {
     position: absolute;
     inset: 0;
     margin: 0;
@@ -1332,7 +1332,7 @@
     overflow: hidden;
     pointer-events: none;
 }
-.analysis-page .analysis-r-editor .analysis-r-gutter {
+.setup-page .analysis-r-editor .analysis-r-gutter {
     position: absolute;
     top: 0;
     bottom: 0;
@@ -1359,25 +1359,25 @@
 .analysis-r-hl .r-arg { color: #6c4fa3; }
 .analysis-r-hl .r-op  { color: #c0584a; font-weight: 600; }
 .analysis-r-hl .r-var { color: #1b242b; }
-.analysis-page .analysis-r-buttons {
+.setup-page .analysis-r-buttons {
     display: flex;
     gap: 0.7em;
     margin: 0.7em 0 0.4em;
 }
-.analysis-page .analysis-r-msg ul {
+.setup-page .analysis-r-msg ul {
     margin: 0.3em 0 0 1.1em;
     padding: 0;
     color: inherit;   /* (assets/style.css makes every list white) */
 }
 
 /* "How to specify the analysis": the two options side by side, in two equal columns */
-.analysis-page .ui-choices.analysis-mode-choices {
+.setup-page .ui-choices.analysis-mode-choices {
     display: grid !important;
     grid-template-columns: repeat(2, max-content);   /* (each box as wide as its text) */
     justify-content: center;
     gap: 0.7em;
 }
-.analysis-page .ui-choices.analysis-mode-choices label {
+.setup-page .ui-choices.analysis-mode-choices label {
     border-radius: 12px;
     padding: 0.6em 0.9em;
     justify-content: flex-start;
@@ -1386,17 +1386,22 @@
     height: 100%;
     box-sizing: border-box;
 }
-.analysis-page .ui-choices.analysis-mode-choices input {
+.setup-page .ui-choices.analysis-mode-choices input {
     margin-top: 0.25em;
 }
-.analysis-page .analysis-mode-title {
+.setup-page .analysis-mode-title {
     display: block;
     font-weight: 600;
 }
-.analysis-page .analysis-mode-sub {
+.setup-page .analysis-mode-sub {
     display: block;
     margin-top: 0.15em;
     font-size: 0.86em;
     font-weight: 400;
     color: var(--c-muted, #6b7785);
+}
+
+/* the data import in R code: the choice of the next page, a little apart from the message above it */
+.setup-page #import_r_next {
+    margin-top: 0.9em;
 }

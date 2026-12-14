@@ -239,6 +239,12 @@ layout = html.Div(
             className="setup-hidden-message",
             style={"display": "none"},
         ),
+        # a dataset imported ("Submit"), not analysed yet: it is kept (hide_uploader_when_results_ready)
+        html.Div(
+            id="import_pending_message",
+            className="setup-hidden-message",
+            style={"display": "none"},
+        ),
         # ---------- 1. project details: title + protocol link ----------
         html.Div(
             [
@@ -400,6 +406,54 @@ layout = html.Div(
                     className="setup-step",
                 ),
                 __connector("arrow_step_primary"),
+                # ---------- how the rest of the import is specified (after the format and the number of outcomes):
+                # step by step (the cards) or in R code (tools/r_import_editor.py) ----------
+                html.Div([
+                    html.Div(
+                        __card("How to specify the data import", [
+                            dcc.RadioItems(
+                                id="import_input_mode",
+                                options=[{"label": html.Span("Step by step", className="analysis-mode-title"),
+                                          "value": "cards"},
+                                         {"label": html.Span([
+                                             html.Span("Directly through the R code", className="analysis-mode-title"),
+                                             html.Span("(not recommended for non experienced R users)",
+                                                       className="analysis-mode-sub")]), "value": "r"}],
+                                value="cards",   # (step by step preselected at every import)
+                                className="ui-choices analysis-mode-choices"),
+                            html.Div("Both allow the same import options, but for users with experience in R the "
+                                     "second option is faster.", className="analysis-option-note"),
+                        ]),
+                        className="setup-step"),
+                    __connector("arrow_import_mode"),
+                    html.Div(
+                        __card("The data import in R code", [
+                            # (the code coloured, with line numbers, behind the text box: assets/r_editor.js)
+                            html.Div([
+                                html.Div(className="analysis-r-gutter", **{"aria-hidden": "true"}),
+                                html.Pre(className="analysis-r-hl", **{"aria-hidden": "true"}),
+                                dcc.Textarea(id="import_r_code", value="", spellCheck=False,
+                                             className="analysis-r-code"),
+                            ], className="analysis-r-editor"),
+                            html.Div([
+                                html.Button("Submit", id="import_r_submit", n_clicks=0,
+                                            className="ui-button ui-button-accent"),
+                            ], className="analysis-r-buttons"),
+                            html.Div(id="import_r_msg", className="analysis-r-msg"),
+                            # the code checked: the next page (as at the end of the import step by step)
+                            html.Div([
+                                html.Button("Setup analysis", id="import_r_go_analysis", n_clicks=0,
+                                            className="ui-button ui-button-accent setup-run-button"),
+                                html.Span("or", className="setup-run-or"),
+                                html.Button("Import existing results", id="import_r_go_results", n_clicks=0,
+                                            className="ui-button ui-button-secondary setup-run-button"),
+                            ], id="import_r_next", className="setup-run-choices", style={"display": "none"}),
+                            dcc.Store(id="import_r_checked"),   # (the code checked and its choices)
+                            dcc.Store(id="import_r_run"),   # (the choices of the code, read: data_trans imports)
+                        ]),
+                        id="import_r_step", className="setup-step", style={"display": "none"}),
+                ], id="import_mode_block", style={"display": "none"}),
+                html.Div([
                 # 5. outcome types and names
                 html.Div(
                     [
@@ -514,6 +568,7 @@ layout = html.Div(
                     style={"display": "none"},
                     id="run_button",
                 ),
+                ], id="import_cards_wrap"),   # (hidden when the import is specified in R code)
             ],
         ),
         # modal_checks moved to app.py global layout (dbc.Modal doesn't render in page layouts)
@@ -1570,6 +1625,7 @@ def __treatment_names_display(treatment_options):
     [
         Input("upload_modal_data2", "n_clicks"),
         Input("import_results_button", "n_clicks"),
+        Input("import_r_run", "data"),   # (the import specified in R code: its choices)
     ],
     [
         State("radio-format", "value"),
@@ -1596,6 +1652,7 @@ def __treatment_names_display(treatment_options):
 def data_trans(
     upload,
     import_results,
+    r_run,
     search_value_format,
     overall_variables,
     number_outcomes,
@@ -1618,6 +1675,26 @@ def data_trans(
     # "Submit and setup analysis" -> /setup-analysis; "Import existing results" -> /import-results (the same import)
     to_results = dash.ctx.triggered_id == "import_results_button"
     upload = import_results if to_results else upload
+    if dash.ctx.triggered_id == "import_r_run":
+        # the import specified in R code (tools/r_import_editor.py): its choices instead of those of the cards
+        if not isinstance(r_run, dict) or not isinstance(r_run.get("settings"), dict):
+            return [dash.no_update] * 13
+        st = r_run["settings"]
+        to_results = r_run.get("to") == "results"
+        upload = 1
+        search_value_format = st["format"]
+        overall_variables = list(st["overall"])
+        number_outcomes = st["n"]
+        outcome_type = list(st["types"])
+        effectselectors = list(st["effect"])
+        directionselectors = list(st["direction"])
+        variableselectors = [c for v in st["variables"] for c in v]
+        outcome_names_input = list(st["names"])
+        effect_modifier_checkbox = list(st["modifiers"])
+        no_effect_modifier = ["no"] if st.get("skip") else []
+        robselectors = list(st["rob"])
+        indirselectors = list(st["indirect"])
+        league_outcomes = list(st.get("league") or [])
     # Guard: Check if this is a genuine button click (not from persisted session state)
     if not upload or upload == 0:
         return [dash.no_update] * 13
@@ -2141,23 +2218,42 @@ def finalize_analysis(n_clicks):
     [
         Output("uploader", "style"),
         Output("uploader-hidden-message", "style"),
+        Output("import_pending_message", "style"),
+        Output("import_pending_message", "children"),
     ],
     [
         Input("results_ready_STORAGE", "data"),
         Input("setup_page_location", "pathname"),  # Also trigger on page navigation
     ],
     State("setup_page_location", "search"),
+    State("raw_data_STORAGE", "data"),
+    State("import_settings_STORAGE", "data"),
+    State("outcome_names_STORAGE", "data"),
     prevent_initial_call=False,  # Must run on initial load to check if results are already ready
 )
-def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=None):
-    """Hide the uploader section when results are ready and show informational message"""
+def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=None, raw_data=None, settings=None,
+                                     names=None):
+    """Hide the uploader section when results are ready and show informational message; a dataset imported but not
+    analysed yet: kept, with the way to the analysis or to change the import"""
     # Base style for the uploader element
     base_style = {"display": "block"}
+    hide = {"display": "none"}
     if "edit=1" in str(search or ""):
-        return base_style, {"display": "none"}  # "Import additional data": the uploader stays available
+        return base_style, hide, hide, None  # "Import additional data": the uploader stays available
     if results_ready_STORAGE:
-        return {"display": "none"}, {"display": "block"}  # Hide uploader, show message
-    return base_style, {"display": "none"}  # Show uploader, hide message
+        return {"display": "none"}, {"display": "block"}, hide, None  # Hide uploader, show message
+    if isinstance(raw_data, dict) and raw_data.get("data") and isinstance(settings, dict) and settings.get("format"):
+        # imported ("Submit"), not analysed yet
+        file = settings.get("filename") or "your dataset"
+        outs = [str(x) for x in (names or [])][:int(settings.get("n") or len(names or []))]
+        msg = __note(f"Your dataset \u201c{file}\u201d is imported ({len(outs)} outcome{'s' if len(outs) != 1 else ''}: "
+                     f"{', '.join(outs)}) and kept until you reset the project. ",
+                     html.A("Continue to Set up analysis", href="/setup-analysis"), " to run the analysis, or ",
+                     html.A("change the import", href="/setup?edit=1"),
+                     " (every choice filled in). To upload a new dataset, first reset the project with the Reset "
+                     "data button above.")
+        return hide, hide, {"display": "block"}, msg
+    return base_style, hide, hide, None  # Show uploader, hide message
 
 
 # Populate project title input and label from STORAGE on page load
@@ -2326,3 +2422,138 @@ if DEBUG_MODE:
 
     # The actual JavaScript function will be in assets/clientside.js
     # It will console.log all _STORAGE items whenever any of them change
+
+
+# ---------- the data import in R code (tools/r_import_editor.py): read, not run; the same choices as the cards ----------
+
+@callback(
+    Output("import_mode_block", "style"),
+    Output("import_r_step", "style"),
+    Output("import_cards_wrap", "style"),
+    Input("datatable-upload2", "contents"),
+    Input("import_input_mode", "value"),
+    Input("radio-format", "value"),
+    Input("num_outcomes_button", "n_clicks"),
+    State("number-outcomes", "value"),
+)
+def import_mode_view(contents, mode, fmt, n_click, n):
+    """Once the file is uploaded and its format and number of outcomes are chosen: the rest of the import step by
+    step (the cards) or in R code (the editor instead of the cards)."""
+    hide, show = {"display": "none"}, {}
+    if not contents or not fmt or not n_click or not n:
+        return hide, hide, show
+    return show, (show if mode == "r" else hide), (hide if mode == "r" else show)
+
+
+@callback(
+    Output("import_r_code", "value"),
+    Output("import_r_msg", "children", allow_duplicate=True),
+    Input("import_input_mode", "value"),
+    Input("datatable-upload2", "contents"),
+    Input("radio-format", "value"),
+    Input("num_outcomes_button", "n_clicks"),
+    State("datatable-upload2", "filename"),
+    State("import_r_code", "value"),
+    State({"type": "dataselectors_1", "index": ALL}, "value"),
+    State("number-outcomes", "value"),
+    State({"type": "outcometype", "index": ALL}, "value"),
+    State({"type": "nameoutcomes", "index": ALL}, "value"),
+    State({"type": "directionselectors", "index": ALL}, "value"),
+    State({"type": "variableselectors", "index": ALL}, "value"),
+    State({"type": "robselectors", "index": ALL}, "value"),
+    State({"type": "indirselectors", "index": ALL}, "value"),
+    State({"type": "outcomeprimary", "index": ALL}, "value"),
+    State("import_edit_RUN", "data"),
+    prevent_initial_call="initial_duplicate",
+)
+def import_r_fill(mode, contents, fmt, _n_click, filename, code, overall, n, types, names, directions,
+                  variables, robs, indirs, league, preset):
+    """The editor (after the format and the number of outcomes): the choices made in the cards written as R (or those
+    of the last import, "Import additional data", or a template with the columns guessed from their names); another
+    file, format or number of outcomes: written again; the code written is kept otherwise."""
+    from tools.r_import_editor import generate, template_settings, card_settings
+    from tools.utils import parse_contents
+    if mode != "r" or not contents or not fmt or not n:
+        raise PreventUpdate
+    trig = dash.ctx.triggered_id
+    if trig == "import_input_mode" and code:
+        raise PreventUpdate   # (the code written: kept)
+    try:
+        columns = list(parse_contents(contents, filename).columns)
+        n = int(n)
+    except Exception as e:
+        return f"# The file could not be read: {e}", None
+    if trig != "radio-format" and types and len(types) == n and all(types):
+        st = card_settings(fmt, overall, n, types, names, directions, variables, robs, indirs, [], False, league)
+    elif isinstance(preset, dict) and preset.get("format") == fmt and int(preset.get("n") or 0) == n:
+        st = preset
+    else:
+        st = template_settings(columns, fmt, n)
+    return generate(st, columns), None
+
+
+@callback(
+    Output("import_r_msg", "children", allow_duplicate=True),
+    Output("import_r_checked", "data"),
+    Input("import_r_submit", "n_clicks"),
+    State("import_r_code", "value"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("radio-format", "value"),
+    State("number-outcomes", "value"),
+    prevent_initial_call=True,
+)
+def import_r_submit(n, code, contents, filename, fmt=None, n_out=None):
+    """"Submit": the R code read (R parse, not run) into the choices of the import; without an error, the choice of
+    the next page appears (Setup analysis or Import existing results)."""
+    from tools.r_import_editor import read
+    from tools.utils import parse_contents
+    if not n or not contents:
+        raise PreventUpdate
+    try:
+        columns = list(parse_contents(contents, filename).columns)
+        settings, errors, notes = read(code or "", columns, filename, fmt, n_out)
+    except Exception as e:
+        settings, errors, notes = None, [f"The code could not be read: {e}"], []
+    if errors:
+        return html.Div([html.Span("!", className="ui-note-icon nma-warning-icon"),
+                         html.Div([html.B("Not submitted, please correct:"),
+                                   html.Ul([html.Li(e) for e in errors])], className="sidde-text")],
+                        className="ui-note nma-warning-note"), None
+    msg = html.Div([html.Span("i", className="ui-note-icon"),
+                    html.Div([html.B("Submitted: "), "the data import is the one written in the code. Choose below "
+                              "how to continue.",
+                              html.Ul([html.Li(x) for x in notes]) if notes else None], className="sidde-text")],
+                   className="ui-note")
+    return msg, {"code": code, "settings": settings}
+
+
+@callback(
+    Output("import_r_next", "style"),
+    Input("import_r_checked", "data"),
+    Input("import_r_code", "value"),
+)
+def import_r_next_shown(checked, code):
+    """The choice of the next page: once the code is submitted without an error, until it is changed."""
+    ok = isinstance(checked, dict) and checked.get("settings") and checked.get("code") == code
+    return {} if ok else {"display": "none"}
+
+
+@callback(
+    Output("import_r_run", "data"),
+    Input("import_r_go_analysis", "n_clicks"),
+    Input("import_r_go_results", "n_clicks"),
+    State("import_r_checked", "data"),
+    State("import_r_code", "value"),
+    prevent_initial_call=True,
+)
+def import_r_go(_a, _r, checked, code):
+    """Setup analysis or Import existing results: the choices of the code submitted imported as with the cards
+    (data_trans)."""
+    import time
+    trig = dash.ctx.triggered_id
+    if (trig not in ("import_r_go_analysis", "import_r_go_results") or not dash.ctx.triggered[0]["value"]
+            or not isinstance(checked, dict) or checked.get("code") != code or not checked.get("settings")):
+        raise PreventUpdate
+    return {"settings": checked["settings"], "to": "results" if trig == "import_r_go_results" else "analysis",
+            "ts": time.time()}

@@ -157,15 +157,18 @@ function(code) {
     }
     if (is.call(v) && identical(v[[1]], as.name("-")) && length(v) == 2 && is.numeric(v[[2]]))
       return(list(kind = "num", value = -as.numeric(v[[2]])))
-    if (is.call(v) && identical(v[[1]], as.name("c")))
-      return(list(kind = "vec", items = lapply(as.list(v)[-1], val)))
+    if (is.call(v) && (identical(v[[1]], as.name("c")) || identical(v[[1]], as.name("list")))) {
+      a <- as.list(v)[-1]
+      nms <- names(a); if (is.null(nms)) nms <- rep("", length(a))
+      return(list(kind = "vec", items = lapply(seq_along(a), function(j) c(list(name = nms[j]), val(a[[j]])))))
+    }
     list(kind = "other", text = paste(deparse(v), collapse = " "))
   }
   out <- lapply(seq_along(ex), function(k) {
     e <- ex[[k]]; line <- sr[[k]][1]
     if (is.call(e) && as.character(e[[1]])[1] %in% c("<-", "=") && length(e) == 3 && is.name(e[[2]])) {
       rhs <- e[[3]]
-      if (is.call(rhs) && is.name(rhs[[1]]) && !(as.character(rhs[[1]]) %in% c("c", "-"))) {
+      if (is.call(rhs) && is.name(rhs[[1]]) && !(as.character(rhs[[1]]) %in% c("c", "-", "list"))) {
         a <- as.list(rhs)[-1]
         nms <- names(a); if (is.null(nms)) nms <- rep("", length(a))
         return(list(line = line, target = as.character(e[[2]]), kind = "call", fun = as.character(rhs[[1]]),

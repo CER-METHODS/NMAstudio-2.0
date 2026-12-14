@@ -736,7 +736,10 @@ def outcome_panels_render(_path, _applied, net_data, names, settings, search=Non
     from tools.analysis_data import explicit_measure
     measured = {k for k in range(n) if explicit_measure(settings, net_data, df, k)}
     done = {k for k in seen & measured if bayes or modes.get(str(k)) in MODES} | skip
-    reveal = {"fw": bool(seen), "rank": bool(seen),
+    # (the framework already chosen, e.g. a new import of the data after the analysis was set up: the steps of the
+    # outcomes open at once, as after choosing it)
+    fw_chosen = (settings or {}).get("framework") in FRAMEWORKS
+    reveal = {"fw": bool(seen) or fw_chosen, "rank": bool(seen),
               "o": {str(k): (DONE if k in done else 0 if k not in measured and k not in seen
                              else 1 if k not in measured else 3 if modes.get(str(k)) == "custom"
                              else 2 if k in seen else 0) for k in range(n)}}
