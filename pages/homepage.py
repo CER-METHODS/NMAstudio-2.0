@@ -61,7 +61,7 @@ layout = html.Div(
         _heading("What results can you get from NMAstudio?"),
         html.Div(
             [
-                html.Div([html.Img(src=icon, alt="", className="home-result-icon"),
+                html.Div([html.Img(alt="", className="home-result-icon", **{"data-src": icon}),
                           html.Span(label, className="home-result-label")], className="home-result")
                 for icon, label in RESULTS
             ],
@@ -79,7 +79,7 @@ layout = html.Div(
             [
                 html.Div(
                     [
-                        html.Img(src=icon, alt="", className="home-kit-icon"),
+                        html.Img(alt="", className="home-kit-icon", **{"data-src": icon}),
                         html.Div(name, className="home-kit-name " + name_class),
                         html.Div(text, className="home-kit-text"),
                     ],
@@ -128,9 +128,9 @@ layout = html.Div(
         # ---------- institutions ----------
         html.Div(
             [
-                html.Img(src="/assets/logos/oslo_logo.png", alt="University of Oslo", className="home-inst-logo"),
-                html.Img(src="/assets/logos/universite2.jpeg", alt="Université Paris Cité", className="home-inst-logo"),
-                html.Img(src="/assets/logos/inserm_logo.png", alt="Inserm", className="home-inst-logo"),
+                html.Img(alt="University of Oslo", className="home-inst-logo", **{"data-src": "/assets/logos/oslo_logo.png"}),
+                html.Img(alt="Université Paris Cité", className="home-inst-logo", **{"data-src": "/assets/logos/universite2.jpeg"}),
+                html.Img(alt="Inserm", className="home-inst-logo", **{"data-src": "/assets/logos/inserm_logo.png"}),
             ],
             className="home-institutions",
         ),

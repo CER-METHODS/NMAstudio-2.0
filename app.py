@@ -36,7 +36,13 @@ from assets.modal_values import modal_checks  # Data analysis progress modal
 import tools.sidde_jobs  # noqa: F401  (callbacks of the SIDDE jobs)
 import tools.r_queue  # noqa: F401  (the analysis window: "in the queue" while another analysis runs)
 
-app = dash.Dash(__name__, use_pages=True, suppress_callback_exceptions=True)
+# compress=True: the JavaScript libraries, styles and callback data sent gzip-compressed (Flask-Compress, in
+# requirements.txt): the first visit loads several times less (they are cached by the browser afterwards)
+app = dash.Dash(__name__, use_pages=True, suppress_callback_exceptions=True, compress=True)
+# (Dash serves its JavaScript as text/javascript, not in Flask-Compress's default types)
+app.server.config["COMPRESS_MIMETYPES"] = list(dict.fromkeys(
+    list(app.server.config.get("COMPRESS_MIMETYPES") or []) + ["text/javascript", "application/javascript",
+                                                                "application/json", "text/css", "text/html"]))
 
 NMASTUDIO_art = "/assets/logos/nmastudio_art2.gif"
 LOAD = "/assets/logos/small.gif"

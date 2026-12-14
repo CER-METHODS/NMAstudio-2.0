@@ -38,7 +38,7 @@ def Navbar():
                         title="NMAstudio home",
                     ),
                     # NMA-KIT and About pages only: the NMA-KIT logo to the right of NMAstudio's (an image, not a link)
-                    html.Img(src=NMA_KIT_LOGO, alt="NMA-KIT", id="nma-header-kit-logo",
+                    html.Img(alt="NMA-KIT", id="nma-header-kit-logo", **{"data-src": NMA_KIT_LOGO},   # (loaded when shown: lazy_images.js)
                              className="nma-header-kit-logo", style={"display": "none"}),
                 ],
                 className="nma-header-logos",
