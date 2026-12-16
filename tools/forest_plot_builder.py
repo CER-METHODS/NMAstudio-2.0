@@ -193,9 +193,15 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
                         showarrow=False))
     ann.append(dict(x=0, y=1, xref="paper", yref="paper", xanchor="right", yanchor="bottom",
                     xshift=-NAME_GAP, yshift=4, text=f"<b>{name_header}</b>", showarrow=False))
+    foot_lines = []
     if footnote:
-        ann.append(dict(x=0, y=0, xref="paper", yref="paper", xanchor="right", yanchor="top",
-                        xshift=-NAME_GAP, yshift=-8, text=footnote, showarrow=False,
+        # (wrapped to about the width of the row names: a long footnote, e.g. the model of the analysis, would
+        # otherwise widen the left margin and push the plot out of its box)
+        import textwrap
+        wrap_chars = max(26, int(max(len(str(t)) for t in names + [name_header]) * CHAR_PX / 6.4))
+        foot_lines = [line for part in str(footnote).split("<br>") for line in (textwrap.wrap(part, wrap_chars) or [""])]
+        ann.append(dict(x=0, y=0, xref="paper", yref="paper", xanchor="right", yanchor="top", align="right",
+                        xshift=-NAME_GAP, yshift=-8, text="<br>".join(foot_lines), showarrow=False,
                         font=dict(color=MUTED, size=11)))
 
     # ---------- value columns (right) ----------
@@ -256,8 +262,8 @@ def forest_figure(rows, *, effect_label, log, columns, name_header,
 
     # ---------- layout ----------
     left = int(max(len(str(t)) for t in names + [name_header]) * CHAR_PX + NAME_GAP + 12)
-    if footnote:  # small font, under the row names
-        left = max(left, int(len(footnote) * 6.4 + NAME_GAP + 12))
+    if foot_lines:  # small font, under the row names (wrapped above)
+        left = max(left, int(max(len(line) for line in foot_lines) * 6.4 + NAME_GAP + 12))
     right = int(sum(widths) + 24)
     top = (56 if show_pi else 34) + (34 if title else 0)
     bottom = 92

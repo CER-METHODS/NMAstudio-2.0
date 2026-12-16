@@ -66,6 +66,7 @@ def Navbar():
                     __nav_link("CINeMA", "/cinema", link_id="nav_cinema", active="partial"),
                     __nav_link("NMA-KIT", "/knowledge-translation", link_id="skt_button"),
                     __nav_link("About", "/about"),
+                    __nav_link("Contact", "/contact"),
                 ],
                 className="nma-header-nav",
             ),

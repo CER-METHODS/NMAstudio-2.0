@@ -3,14 +3,12 @@ Team, funding and citation are on the About page (pages/about.py).
 Styles: assets/home.css (the animated title colours are in assets/style.css)."""
 
 import dash
-from dash import html, dcc, Input, Output, callback
-from dash_extensions import Download
-from dash_extensions.snippets import send_file
+from dash import html, dcc
+from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
 
 dash.register_page(__name__, path="/", redirect_from=["/home"])
 
 MAIN_PIC = "/assets/logos/mainpage.png"
-TUTORIAL_URL = "https://youtu.be/CGj729iqBOQ"
 
 # what NMAstudio produces (animated icons in assets/logos)
 RESULTS = [
@@ -94,37 +92,31 @@ layout = html.Div(
             "absolute effects from a risk you specify · study-level information · projects you can save and share",
             className="home-kit-features",
         ),
-        # ---------- before uploading ----------
-        _heading("Before uploading your data, you can:"),
+        # ---------- tutorial videos (tools/tutorial_videos.py) ----------
         html.Div(
             [
-                html.Div([
-                    html.Button("Download a demonstration dataset", id="demodata", n_clicks=0,
-                                className="ui-button ui-button-secondary"),
-                    Download(id="download-demodata"),
-                ]),
-                html.Span("and", className="home-and"),
-                html.Div([
-                    html.Button("See an explanation of the included variables", id="data_explain", n_clicks=0,
-                                className="ui-button ui-button-secondary"),
-                    Download(id="download-data-explain"),
-                ]),
+                html.Span("Tutorial videos:", className="home-tutorials-label"),
+                tutorial_button("home", "import", ["\u25B6 ", "Importing your data (5 min)"],
+                                className="home-tutorial"),
+                tutorial_modal("home", "import"),
+                tutorial_button("home", "analysis", ["\u25B6 ", "Setting up the analysis (4 min)"],
+                                className="home-tutorial"),
+                tutorial_modal("home", "analysis"),
+                tutorial_button("home", "results", ["\u25B6 ", "Exploring the results (7 min)"],
+                                className="home-tutorial"),
+                tutorial_modal("home", "results"),
+                tutorial_button("home", "cinema", ["\u25B6 ", "Evaluating the confidence with CINeMA (5 min)"],
+                                className="home-tutorial"),
+                tutorial_modal("home", "cinema"),
+                tutorial_button("home", "kit", ["\u25B6 ", "Building the NMA-KIT (7 min)"],
+                                className="home-tutorial"),
+                tutorial_modal("home", "kit"),
             ],
-            className="home-actions",
+            className="home-tutorials",
         ),
-        html.A("Click here to watch a tutorial video", href=TUTORIAL_URL, target="_blank",
-               className="home-tutorial"),
-        html.Span("More tutorials coming soon...", className="home-muted"),
         # ---------- start ----------
         _heading("Now you are ready to:"),
         dcc.Link("Start", href="/setup", id="upload_homepage", className="ui-button home-start"),
-        # ---------- questions ----------
-        _heading("Any questions?"),
-        html.P([
-            "Please get in touch at ",
-            html.A("anna.chaimani@medisin.uio.no", href="mailto:anna.chaimani@medisin.uio.no",
-                   className="home-link"),
-        ], className="home-contact"),
         # ---------- institutions ----------
         html.Div(
             [
@@ -147,20 +139,8 @@ layout = html.Div(
 )
 
 
-### download demo data ####
-@callback(
-    Output("download-demodata", "data"),
-    Input("demodata", "n_clicks"),
-    prevent_initial_call=True,
-)
-def func(n_clicks):
-    return send_file("db/psoriasis_long_complete.csv")
-
-
-@callback(
-    Output("download-data-explain", "data"),
-    Input("data_explain", "n_clicks"),
-    prevent_initial_call=True,
-)
-def func_explain(n_clicks):
-    return send_file("Documentation/variables_explain.pdf")
+register_tutorial("home", "import")
+register_tutorial("home", "analysis")
+register_tutorial("home", "results")
+register_tutorial("home", "cinema")
+register_tutorial("home", "kit")

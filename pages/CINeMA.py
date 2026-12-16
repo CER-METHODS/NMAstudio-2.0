@@ -12,6 +12,7 @@ import io
 
 from tools.functions_project_setup import __upload_cinema
 from tools.ui_components import empty_state
+from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
 
 dash.register_page(__name__, path="/cinema", name="CINeMA")
 
@@ -67,13 +68,14 @@ _cinema_main = html.Div(id="cinema_main_content", children=[
                         ],
                         className="ui-hero ui-hero-compact",
                     ),
+                    tutorial_modal("cinema", "cinema"),
                     # ---------- the choice: evaluate in NMAstudio / upload the reports ----------
                     html.Div(
                         dcc.RadioItems(
                             id="cinema_mode",
                             options=[
                                 {"label": _choice_label(
-                                    "\u2713", "Run the evaluation in NMAstudio",
+                                    "\u2713", "Run the evaluation in NMAstudio 2",
                                     "Judge the six CINeMA domains for each comparison here, with the results of "
                                     "your analysis.",
                                     # (in the card, as "Open CINeMA" in the other one; cinema_go2 below)
@@ -142,7 +144,9 @@ _cinema_main = html.Div(id="cinema_main_content", children=[
                         [
                             html.Div(
                                 [
-                                    html.Span("Run the evaluation in NMAstudio", className="cinema-panel-title"),
+                                    html.Span("Run the evaluation in NMAstudio 2", className="cinema-panel-title"),
+                                    # the tutorial video (tools/tutorial_videos.py)
+                                    tutorial_button("cinema", "cinema"),
                                 ],
                                 className="cinema-panel-head",
                             ),
@@ -369,7 +373,7 @@ layout = html.Div(id="cinema-page", className="nma-modern cinema-page", children
             "The confidence in the results of each comparison is evaluated with CINeMA, here in NMAstudio or by "
             "uploading the CINeMA reports, so this page becomes available once an analysis has been run.",
             steps=[
-                "Go to Setup and upload your dataset (or load the Psoriasis demo project).",
+                "Go to Setup and upload your dataset (a demonstration dataset can be downloaded there).",
                 "Complete the setup steps and click Run analysis.",
                 "When the analysis has finished, come back to this page.",
             ],
@@ -388,3 +392,6 @@ def cinema_has_data(results_ready):
     """No analysis results yet: the message only (as Results and NMA-KIT)."""
     ok = bool(results_ready)
     return ({"display": "none"}, {}) if ok else ({}, {"display": "none"})
+
+
+register_tutorial("cinema", "cinema")   # the "Watch how" button of the header (tools/tutorial_videos.py)

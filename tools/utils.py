@@ -3,6 +3,7 @@ import string
 import random
 from pandas.api.types import is_numeric_dtype
 import pandas as pd
+from dash.exceptions import PreventUpdate
 
 # Monkey patch for pandas 2.0+ compatibility with rpy2
 # rpy2's pandas2ri uses iteritems() which was removed in pandas 2.0
@@ -605,6 +606,8 @@ def get_network_new(df, i, opts=None):
     num_classes = None
     has, marks = graph_rows(df, i, opts)
     df = df[has].copy()
+    if df.empty:   # (e.g. the year bar of Results: no study of this outcome published up to that year)
+        return []
     df["rob"] = df[rob_column(df, i)]  # the risk of bias of this outcome
     # print(df.columns)
     treat1_class = "treat_class1"
@@ -1217,6 +1220,12 @@ def generate_funnel_data(df, i, opts=None):
 # shutil.rmtree(f'{__TEMP_LOGS_AND_GLOBALS}/{dir}', ignore_errors=True)
 
 
+class NoAnalysisYet(PreventUpdate, KeyError):
+    """net_data_STORAGE without "data": a dataset imported on Setup but not analysed yet. The callbacks of Results,
+    CINeMA and NMA-KIT then leave their outputs as they are (PreventUpdate; their pages show the "no results yet"
+    note); a KeyError for the code that catches one."""
+
+
 def get_net_data_json(net_data_storage):
     """
     Extract the JSON string from net_data_STORAGE dict.
@@ -1247,7 +1256,7 @@ def get_net_data_json(net_data_storage):
         )
 
     if "data" not in net_data_storage:
-        raise KeyError(
+        raise NoAnalysisYet(
             f"net_data_STORAGE dict missing required 'data' key. "
             f"Found keys: {list(net_data_storage.keys())}"
         )

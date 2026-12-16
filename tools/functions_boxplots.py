@@ -25,14 +25,18 @@ HIGHLIGHT_FILL = "rgba(232, 104, 74, 0.18)"
 FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
 
 
-def _modifier_data(value, net_data):
-    """Rows (study x comparison) with the numeric value of the effect modifier, or None."""
+def _modifier_data(value, net_data, outcome=None):
+    """Rows (study x comparison) with the numeric value of the effect modifier, or None; with `outcome` (its index),
+    also the standard error of each comparison for that outcome (column "se")."""
     nd = pd.read_json(get_net_data_json(net_data), orient="split")
     col = value if value in nd.columns else (value + "1" if value + "1" in nd.columns else None)
     if col is None:
         return None, value
-    cols = ["treat1", "treat2", col] + [c for c in ("studlab", "sample_size") if c in nd.columns]
+    se_col = f"seTE{int(outcome) + 1}" if outcome is not None else None
+    cols = ["treat1", "treat2", col] + [c for c in ("studlab", se_col) if c and c in nd.columns]
     df = nd[cols].copy()
+    if se_col and se_col in df.columns:
+        df = df.rename(columns={se_col: "se"})
     df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.dropna(subset=[col])
     if df.empty:
@@ -191,34 +195,41 @@ def _box_summary(comp, group, name, max_studies=12):
     return "<br>".join(lines)
 
 
-def __update_scatter(value, edges, net_data, label=None):
+def __update_scatter(value, edges, net_data, label=None, outcome=0):
+    """Scatter plot of the effect modifier across the comparisons. Point size: the inverse variance (1/seTE^2) of each
+    study comparison for the outcome shown (equal sizes when the outcome has no standard errors)."""
     if not value or not net_data:
         return _empty("scatter")
-    df, value = _modifier_data(value, net_data)
+    df, value = _modifier_data(value, net_data, outcome)
     if df is None:
         return _empty("scatter")
     name = label or _label(value)
     sel = _selected(edges)
-    has_size = "sample_size" in df.columns and pd.to_numeric(df["sample_size"], errors="coerce").notna().any()
-    if has_size:
-        df["sample_size"] = pd.to_numeric(df["sample_size"], errors="coerce").fillna(0)
-        sizeref = 2.0 * max(float(df["sample_size"].max()), 1.0) / (26.0 ** 2)
+    has_size = False
+    if "se" in df.columns:   # (the inverse variance of each study comparison, for the outcome shown)
+        se = pd.to_numeric(df["se"], errors="coerce")
+        w = 1.0 / se.where(se > 0) ** 2
+        if w.notna().any():
+            df["weight"] = w.fillna(0)
+            has_size = True
+            sizeref = 2.0 * max(float(df["weight"].max()), 1e-9) / (26.0 ** 2)
     fig = go.Figure()
     for comp, group in df.groupby("Comparison", sort=True):
         on = comp in sel
         marker = dict(color=HIGHLIGHT if on else TEAL, opacity=0.75, line=dict(color="#fff", width=1))
         if has_size:
-            marker.update(size=group["sample_size"], sizemode="area", sizeref=sizeref, sizemin=4)
+            marker.update(size=group["weight"], sizemode="area", sizeref=sizeref, sizemin=4)
         else:
             marker.update(size=9)
-        custom = group[["studlab"] + (["sample_size"] if has_size else [])].values
+        custom = group[["studlab"] + (["weight"] if has_size else [])].values
         fig.add_trace(go.Scatter(
             x=[comp] * len(group), y=group["value"], mode="markers", name=comp, marker=marker,
             customdata=custom,
             hovertemplate="<b>%{x}</b><br>%{customdata[0]}<br>" + name + ": %{y:.2f}"
-                          + ("<br>Study size: %{customdata[1]:,.0f}" if has_size else "") + "<extra></extra>",
+                          + ("<br>Weight (1/SE\u00b2): %{customdata[1]:,.2f}" if has_size else "")
+                          + "<extra></extra>",
         ))
     fig = _finish(fig, df, name, bool(sel & set(df["Comparison"])), "scatter")
     if has_size:
-        fig.layout.annotations[0].text += " · point size: study size"
+        fig.layout.annotations[0].text += " \u00b7 size: inverse variance"
     return fig

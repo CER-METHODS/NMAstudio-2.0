@@ -42,6 +42,7 @@ import pandas as pd
 import numpy as np
 from io import StringIO
 from tools.kt_info import kt_info_content
+from tools.tutorial_videos import register_tutorial
 
 # Register page with Dash
 dash.register_page(
@@ -65,7 +66,7 @@ layout = html.Div(
                 "The NMA-KIT needs analysis results",
                 "The NMA-KIT builds an interactive summary of your findings from the network meta-analysis results, so it becomes available once an analysis has been run.",
                 steps=[
-                    "Go to Setup and upload your dataset (or load the Psoriasis demo project).",
+                    "Go to Setup and upload your dataset (a demonstration dataset can be downloaded there).",
                     "Complete the setup steps and click Run analysis.",
                     "When the analysis has finished, come back to this page.",
                 ],
@@ -476,13 +477,17 @@ from tools.functions_boxplots import __update_boxplot, __update_scatter
               State('cytoscape_skt', 'selectedEdgeData'),
               State('net_data_STORAGE', 'data'),
               Input('kt_modifier_names', 'data'),
+              State('stand-sktdropdown-out', 'value'),
+              State('sktdropdown-out', 'value'),
               )
 def update_boxplot_scatter(scatter, value, is_open, summary_shown, edges_summary, edges_detailed, net_data,
-                           mod_names=None):
+                           mod_names=None, outcome_summary=0, outcome_detailed=0):
     edges = edges_summary if summary_shown else edges_detailed
     label = modifier_name(value, mod_names) if value else None  # the user's own name (effect modifier cards)
     if scatter:
-        return __update_scatter(value, edges, net_data, label)
+        # (point size: the inverse variance for the outcome of the report shown)
+        outcome = outcome_summary if summary_shown else outcome_detailed
+        return __update_scatter(value, edges, net_data, label, outcome=int(outcome or 0))
     return __update_boxplot(value, edges, net_data, label)
 
 
@@ -2923,3 +2928,6 @@ def sidde_status_kit(store):
     """SIDDE running / waiting / the question after the time limit (tools/sidde_jobs.py)."""
     from tools.sidde_jobs import status_children
     return status_children(store)
+
+
+register_tutorial("kit", "kit")   # the "Watch how" button of the header (tools/layouts_KT.py)

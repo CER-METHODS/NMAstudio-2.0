@@ -29,11 +29,11 @@ from assets.storage import (  # type: ignore
     __get_state_of,
 )
 from assets.skt_storage import SKT_EMPTY_STORAGE, SKT_STORAGE_KEYS  # type: ignore
-from assets.psoriasisDemo import PSORIASIS_DATA  # type: ignore
 from assets.Tabs.saveload_modal_button import saveload_modal  # type: ignore
 from assets.modal_values import options_format  # type: ignore
 
 # modal_checks moved to app.py global layout (dbc.Modal doesn't render in page layouts)
+from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
 from tools.functions_project_setup import (
     __selectbox1_options,
     __update_options,
@@ -159,13 +159,7 @@ layout = html.Div(
                 ),
                 html.Div(
                     [
-                        html.Button(
-                            "Load Psoriasis demo project",
-                            id="load_psor",
-                            n_clicks=0,
-                            className="ui-button ui-button-accent",
-                        ),
-                        saveload_modal,  # saveload_modal_button.py
+                        tutorial_button("setup", "import"),   # (tools/tutorial_videos.py)
                         html.A(
                             [
                                 html.Img(
@@ -183,16 +177,14 @@ layout = html.Div(
                             placement="top",
                             target="reset_project",
                         ),
+                        saveload_modal,  # saveload_modal_button.py (at the right of Reset data)
                     ],
                     className="setup-toolbar ui-hero-actions",
                 ),
+                tutorial_modal("setup", "import"),
                 dcc.ConfirmDialog(
                     id="confirm-reset",
                     message="All changes will be lost! Are you sure you want to continue?",
-                ),
-                dcc.ConfirmDialog(
-                    id="confirm-psor",
-                    message="All changes will be lost! Are you sure you want to load demo?",
                 ),
                 dcc.ConfirmDialog(
                     id="confirm-project-title",
@@ -308,6 +300,39 @@ layout = html.Div(
         ),
         __connector("arrow_protocol"),
         # ---------- data upload and analysis steps ----------
+        # a dataset imported (or analysed): the upload card kept, inactive, with the name of the file
+        # (hide_uploader_when_results_ready; a new dataset: first "Reset data")
+        html.Div(
+            id="upload_done",
+            className="setup-steps",
+            style={"display": "none"},
+            children=[
+                html.Div(
+                    [
+                        __card(
+                            "Upload your dataset",
+                            [
+                                html.Div(
+                                    html.Div(
+                                        [
+                                            html.Span("⇪", className="ui-dropzone-icon"),
+                                            html.Span("Dataset imported"),
+                                            html.Span("To upload a new dataset, first reset the project (Reset data, "
+                                                      "above).", className="ui-dropzone-hint"),
+                                        ],
+                                        className="ui-dropzone-inner",
+                                    ),
+                                    className="ui-dropzone setup-dropzone-done",
+                                ),
+                                html.P("", id="upload_done_file", className="ui-filename"),
+                            ],
+                        ),
+                        __note("The dataset should be uploaded in CSV format."),
+                    ],
+                    className="setup-step",
+                ),
+            ],
+        ),
         html.Div(
             id="uploader",
             className="setup-steps",
@@ -338,6 +363,21 @@ layout = html.Div(
                                     className="ui-dropzone",
                                 ),
                                 html.P("", id="uploaded_datafile2", className="ui-filename"),
+                                # no dataset yet: the demonstration dataset and the explanation of its variables
+                                html.P(
+                                    [
+                                        html.Button("Download a demonstration dataset", id="setup_demodata",
+                                                    n_clicks=0, className="setup-upload-link"),
+                                        html.Br(),
+                                        "along with ",
+                                        html.Button("an explanation of the included variables",
+                                                    id="setup_data_explain", n_clicks=0,
+                                                    className="setup-upload-link"),
+                                        dcc.Download(id="setup_download_demodata"),
+                                        dcc.Download(id="setup_download_data_explain"),
+                                    ],
+                                    className="setup-upload-help",
+                                ),
                             ],
                         ),
                         __note("The dataset should be uploaded in CSV format."),
@@ -687,45 +727,6 @@ dash.clientside_callback(
     Input("reset_done_RUN", "data"),
     prevent_initial_call=True,
 )
-
-
-# Load psoriasis CHECKED
-@callback(
-    Output("confirm-psor", "displayed"),
-    Input("load_psor", "n_clicks"),
-    prevent_initial_call=True,
-)
-def display_confirm_psor(_value):
-    return True
-
-
-@callback(
-    STORAGEOUTPUT
-    + [
-        Output("treatment_fullnames_SKT", "data", allow_duplicate=True),
-        Output("setup_page_location", "pathname"),
-    ],
-    [Input("confirm-psor", "submit_n_clicks")],
-    [STORAGESTATE],
-    prevent_initial_call=True,
-)
-def load_psr(_nclicks, storagium):
-    # Guard: only proceed if user actually clicked (not on initial page load)
-    if not _nclicks or _nclicks == 0:
-        return [dash.no_update] * (len(STORAGEOUTPUT) + 2)
-    print(f"[DEBUG] load_psr: CALLBACK TRIGGERED with n_clicks={_nclicks}")
-    res = __load_project(storagium, PSORIASIS_DATA)
-    # Set results_ready to True - it's already included in STORAGEOUTPUT
-    # The __load_project function returns all storage values, we need to update results_ready
-    idx = __get_state_of("results_ready_STORAGE")
-    print(f"[DEBUG] load_psr: Setting results_ready at index {idx} to True")
-    print(f"[DEBUG] load_psr: Before = {res[idx]}, After setting to True")
-    res[idx] = True
-    print(f"[DEBUG] load_psr: res[{idx}] = {res[idx]}")
-    # Redirect to results page by setting pathname (with refresh=True, causes page reload)
-    print(f"[DEBUG] load_psr: Redirecting to /results")
-    # Clear SKT storage and redirect
-    return res + [SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], "/results"]
 
 
 # "Import additional data" (Results): /setup?edit=1 reopens the import with the dataset already imported (no new
@@ -2220,6 +2221,8 @@ def finalize_analysis(n_clicks):
         Output("uploader-hidden-message", "style"),
         Output("import_pending_message", "style"),
         Output("import_pending_message", "children"),
+        Output("upload_done", "style"),
+        Output("upload_done_file", "children"),
     ],
     [
         Input("results_ready_STORAGE", "data"),
@@ -2238,13 +2241,15 @@ def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=Non
     # Base style for the uploader element
     base_style = {"display": "block"}
     hide = {"display": "none"}
+    # the inactive upload card (a dataset imported or analysed): the name of its file
+    file = (settings.get("filename") if isinstance(settings, dict) else None) or "your dataset"
+    done = ({"display": "block"}, file)
     if "edit=1" in str(search or ""):
-        return base_style, hide, hide, None  # "Import additional data": the uploader stays available
+        return base_style, hide, hide, None, hide, ""  # "Import additional data": the uploader stays available
     if results_ready_STORAGE:
-        return {"display": "none"}, {"display": "block"}, hide, None  # Hide uploader, show message
+        return (hide, {"display": "block"}, hide, None) + done  # Hide uploader, show message
     if isinstance(raw_data, dict) and raw_data.get("data") and isinstance(settings, dict) and settings.get("format"):
         # imported ("Submit"), not analysed yet
-        file = settings.get("filename") or "your dataset"
         outs = [str(x) for x in (names or [])][:int(settings.get("n") or len(names or []))]
         msg = __note(f"Your dataset \u201c{file}\u201d is imported ({len(outs)} outcome{'s' if len(outs) != 1 else ''}: "
                      f"{', '.join(outs)}) and kept until you reset the project. ",
@@ -2252,8 +2257,8 @@ def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=Non
                      html.A("change the import", href="/setup?edit=1"),
                      " (every choice filled in). To upload a new dataset, first reset the project with the Reset "
                      "data button above.")
-        return hide, hide, {"display": "block"}, msg
-    return base_style, hide, hide, None  # Show uploader, hide message
+        return (hide, hide, {"display": "block"}, msg) + done
+    return base_style, hide, hide, None, hide, ""  # Show uploader, hide message
 
 
 # Populate project title input and label from STORAGE on page load
@@ -2464,10 +2469,12 @@ def import_mode_view(contents, mode, fmt, n_click, n):
     State({"type": "indirselectors", "index": ALL}, "value"),
     State({"type": "outcomeprimary", "index": ALL}, "value"),
     State("import_edit_RUN", "data"),
+    State("effect_modifier_checkbox", "value"),
+    State("no_effect_modifier", "value"),
     prevent_initial_call="initial_duplicate",
 )
 def import_r_fill(mode, contents, fmt, _n_click, filename, code, overall, n, types, names, directions,
-                  variables, robs, indirs, league, preset):
+                  variables, robs, indirs, league, preset, modifiers=None, no_modifier=None):
     """The editor (after the format and the number of outcomes): the choices made in the cards written as R (or those
     of the last import, "Import additional data", or a template with the columns guessed from their names); another
     file, format or number of outcomes: written again; the code written is kept otherwise."""
@@ -2484,7 +2491,8 @@ def import_r_fill(mode, contents, fmt, _n_click, filename, code, overall, n, typ
     except Exception as e:
         return f"# The file could not be read: {e}", None
     if trig != "radio-format" and types and len(types) == n and all(types):
-        st = card_settings(fmt, overall, n, types, names, directions, variables, robs, indirs, [], False, league)
+        st = card_settings(fmt, overall, n, types, names, directions, variables, robs, indirs,
+                           modifiers or [], bool(no_modifier), league)
     elif isinstance(preset, dict) and preset.get("format") == fmt and int(preset.get("n") or 0) == n:
         st = preset
     else:
@@ -2557,3 +2565,27 @@ def import_r_go(_a, _r, checked, code):
         raise PreventUpdate
     return {"settings": checked["settings"], "to": "results" if trig == "import_r_go_results" else "analysis",
             "ts": time.time()}
+
+
+
+@callback(
+    Output("setup_download_demodata", "data"),
+    Input("setup_demodata", "n_clicks"),
+    prevent_initial_call=True,
+)
+def download_demodata(n_clicks):
+    """The demonstration dataset (upload card)"""
+    return dcc.send_file("db/psoriasis_long_complete.csv")
+
+
+@callback(
+    Output("setup_download_data_explain", "data"),
+    Input("setup_data_explain", "n_clicks"),
+    prevent_initial_call=True,
+)
+def download_data_explain(n_clicks):
+    """The explanation of the variables of the demonstration dataset (upload card)"""
+    return dcc.send_file("Documentation/variables_explain.pdf")
+
+
+register_tutorial("setup", "import")   # the "Watch how" button of the header (tools/tutorial_videos.py)

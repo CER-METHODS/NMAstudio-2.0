@@ -2,6 +2,7 @@
 one domain at a time, two boxes as on the Results page. First domain: within-study bias (study limitations),
 tools/functions_cinema_eval.py; the others are to come."""
 import dash
+from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
 from dash import html, dcc, callback, clientside_callback, Input, Output, State, ALL, ctx, no_update
 from dash.exceptions import PreventUpdate
 import dash_cytoscape as cyto
@@ -10,6 +11,7 @@ import dash_daq as daq
 import pandas as pd
 
 from assets.modal_values import modal_cin, modal_edges_cin
+from assets.Tabs.saveload_modal_button import saveload_modal
 from assets.dropdowns_values import CIN_Dropdown_graphlayout
 from assets.cytoscape_styleesheeet import get_stylesheet
 from tools.layouts_KT import kt_network_tools
@@ -423,13 +425,19 @@ layout = html.Div(id="cinema-eval-page", className="nma-modern cinema-page cinem
                                 className="ui-hero-text",
                             ),
                             html.Div(
-                                dcc.Link("\u2190 Back to CINeMA options", href="/cinema",
-                                         className="ui-button-secondary cinema-back"),
+                                [
+                                    tutorial_button("cinemaeval", "cinema"),   # the tutorial video (tools/tutorial_videos.py)
+                                    dcc.Link("\u2190 Back to CINeMA options", href="/cinema",
+                                             className="ui-button-secondary cinema-back"),
+                                    # Save / Load project (assets/Tabs/saveload_modal_button.py), as on Setup and Results
+                                    saveload_modal,
+                                ],
                                 className="ui-hero-actions",
                             ),
                         ],
                         className="ui-hero ui-hero-compact cinema-eval-hero",
                     ),
+                    tutorial_modal("cinemaeval", "cinema"),
                     # the demo project: small differences from its stored results
                     html.Div(id="cinema_eval_demo_note", className="cinema-missing cinema-eval-demo-note",
                              style={"display": "none"}),
@@ -571,7 +579,8 @@ layout = html.Div(id="cinema-eval-page", className="nma-modern cinema-page cinem
     Input("number_outcomes_STORAGE", "data"),
 )
 def cinema_eval_has_data(net_data, n_out):
-    ok = bool(net_data) and int(n_out or 0) > 0
+    # (the analysis run: a dataset imported but not analysed yet has no results to evaluate)
+    ok = isinstance(net_data, dict) and bool(net_data.get("data")) and int(n_out or 0) > 0
     return ({"display": "none"}, {}) if ok else ({}, {"display": "none"})
 
 
@@ -1397,3 +1406,6 @@ def cinema_eval_demo_note(forest_data):
     if not is_demo_results(forest_data):
         return [], {"display": "none"}
     return [html.Span("!", className="cinema-missing-icon"), html.Span(DEMO_NOTE)], {}
+
+
+register_tutorial("cinemaeval", "cinema")   # the "Watch how" button of the header (tools/tutorial_videos.py)

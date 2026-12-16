@@ -9,6 +9,7 @@ import dash_cytoscape as cyto
 from tools.functions_skt_others import get_skt_elements, skt_stylesheet
 from tools.functions_chatbot import render_chatbot
 from tools.r_code import r_code_modal  # "See R code" window
+from tools.tutorial_videos import tutorial_button, tutorial_modal
 from assets.Tabs.saveload_modal_button import saveload_modal  # Save / Load project (title box)
 from tools.kt_table_standard import treat_compare_grid, modal_compare_grid, modal_fullname_grid
 from tools.kt_table_advance import grid
@@ -383,10 +384,12 @@ def switch_table():
                     className="ui-hero-text",
                 ),
                 # Save / Load project (assets/Tabs/saveload_modal_button.py), as on the Setup page
-                html.Div(saveload_modal, className="ui-hero-actions"),
+                # and the tutorial video (tools/tutorial_videos.py; registered in pages/knowledge_translation.py)
+                html.Div([tutorial_button("kit", "kit"), saveload_modal], className="ui-hero-actions"),
             ],
             className="ui-hero ui-hero-compact kt-hero",
         ),
+        tutorial_modal("kit", "kit"),
         # own card: report version + outcome
         html.Div(
             [
@@ -445,9 +448,9 @@ def switch_table():
                 [
                     html.Span("i", className="ui-note-icon"),
                     html.Span([
-                        "No CINeMA reports uploaded, so some features are not available. Go to the ",
+                        "No CINeMA evaluation yet, so some features are not available. Go to the ",
                         dcc.Link("CINeMA", href="/cinema"),
-                        " page to upload the reports.",
+                        " page to run the evaluation.",
                     ]),
                 ],
                 className="ui-note kt-note",

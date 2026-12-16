@@ -1,0 +1,81 @@
+/* tutorial videos: the button and its pop-up player (tools/tutorial_videos.py) */
+.tut-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    background: rgba(15, 30, 35, 0.72);
+    align-items: center;
+    justify-content: center;
+    padding: 2vh 2vw;
+}
+
+.tut-modal-box {
+    width: min(1280px, 94vw);
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+}
+
+.tut-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6em 0.9em 0.6em 1.2em;
+    border-bottom: 1px solid var(--c-border, #dfe6ec);
+}
+
+.tut-modal-title {
+    font-weight: 600;
+    color: var(--c-primary-dark, #156b6b);
+}
+
+.tut-modal-close {
+    border: none;
+    background: none;
+    font-size: 1.8em;
+    line-height: 1;
+    color: var(--c-ink-muted, #6b7785);
+    cursor: pointer;
+    padding: 0 0.2em;
+}
+
+.tut-modal-close:hover {
+    color: var(--c-accent, #d9654c);
+}
+
+.tut-modal-body {
+    background: #000;
+}
+
+.tut-video-frame {
+    display: block;
+    width: 100%;
+    max-height: 84vh;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    background: #000;
+}
+
+/* home page: the list of the tutorial videos */
+.nma-home .home-tutorials {
+    margin-top: 1.6em;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4em 0.9em;
+}
+
+.nma-home .home-tutorials-label {
+    font-size: 1.15em;
+    color: var(--c-ink, #1b242b);
+}
+
+.nma-home .home-tutorials .home-tutorial {
+    margin-top: 0;
+    border: none;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+}

@@ -25,6 +25,7 @@ def _set(settings, **keys):
     for k, v in keys.items():
         p[k] = v
     return p
+from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
 from tools.analysis_options import (MODELS, EFFECTS, TAU_METHODS, RANDOM_CI, SPLIT_METHODS, RANK_METHODS, DEFAULTS,
                                     MODELS_BY_TYPE, OUTCOME_KEYS, CHOICES, outcome_options, rank_method, outcome_info,
                                     resolve, ZERO_STUDIES, ZERO_INCR, incr_value)
@@ -197,16 +198,21 @@ layout = html.Div(
         dcc.Location(id="analysis_page_location", refresh=True),
         dcc.Store(id="analysis_outcome_idx", data=0),   # the outcome shown (Previous / Next)
         html.Div(
-            html.Div(
-                [
-                    html.Span("Analysis", className="ui-eyebrow"),
-                    html.H2("Setup your analysis", className="ui-heading"),
-                    html.P("Each step offers the choices your data allow.", className="ui-intro"),
-                ],
-                className="ui-hero-text",
-            ),
+            [
+                html.Div(
+                    [
+                        html.Span("Analysis", className="ui-eyebrow"),
+                        html.H2("Setup your analysis", className="ui-heading"),
+                        html.P("Each step offers the choices your data allow.", className="ui-intro"),
+                    ],
+                    className="ui-hero-text",
+                ),
+                # the tutorial video of this page (tools/tutorial_videos.py)
+                html.Div(tutorial_button("analysis", "analysis"), className="ui-hero-actions"),
+            ],
             className="ui-hero ui-hero-compact",
         ),
+        tutorial_modal("analysis", "analysis"),
         # "Setup new analysis" (Results, Data import: /setup-analysis?new=1): the options of the last analysis are there
         html.Div(
             _note("New analysis: the options of your last analysis are filled in below. Change the effect measure or "
@@ -1583,8 +1589,12 @@ def _check_data(net_data, measures):
     return _CHECK_DATA[key]
 
 
-def _why_left_out(opts):
-    """Why treatments are left out with the options of an outcome (the zero-event choices, the model)."""
+def _why_left_out(opts, binary=True):
+    """Why treatments are left out with the options of an outcome (the zero-event choices, the model); for an outcome
+    that is not binary, the comparisons without an estimate or its standard error."""
+    if not binary:
+        return ("the comparisons without an effect estimate or its standard error (for example a missing mean, "
+                "standard deviation or number of participants) are left out")
     m, inc = opts.get("model", "Inverse"), opts.get("zero_incr")
     no_corr = inc is not None and _incr_number(inc) == 0
     if m in ("MH", "NCH") and no_corr:
@@ -1667,6 +1677,13 @@ def network_check(settings, rank_style, net_data, names):
         except Exception:
             continue
         name = _name(names_all, k)
+        try:
+            binary = bool(outcome_info(df, k).get("binary"))
+        except Exception:
+            binary = True
+        why = _why_left_out(opts, binary)
+        change = ("change the choices of Zero event studies or the model for this outcome" if binary
+                  else "complete the data of this outcome")
         comps = res.get("components") or []
         dropped = res.get("dropped") or []
         if len(comps) > 1:
@@ -1686,13 +1703,11 @@ def network_check(settings, rank_style, net_data, names):
                         "connects them), so they cannot be analysed together. Choose the network to analyse.")
             elif parts > 1:
                 text = (f"{name}: the network of this outcome consists of {parts} separate networks (no study connects "
-                        f"them), and with these choices {_why_left_out(opts)}: {len(comps)} separate networks"
-                        f"{either}. Choose the network to analyse, or change the choices of Zero event studies or the "
-                        "model for this outcome.")
+                        f"them), and with these choices {why}: {len(comps)} separate networks"
+                        f"{either}. Choose the network to analyse, or {change}.")
             else:
-                text = (f"{name}: {_why_left_out(opts)}, and the network splits into {len(comps)} separate "
-                        f"networks{either}. Choose the network to analyse, or change the choices of Zero event "
-                        "studies or the model for this outcome.")
+                text = (f"{name}: {why}, and the network splits into {len(comps)} separate "
+                        f"networks{either}. Choose the network to analyse, or {change}.")
             boxes.append(html.Div([
                 html.Span("!", className="ui-note-icon nma-warning-icon"),
                 html.Div([
@@ -1704,7 +1719,7 @@ def network_check(settings, rank_style, net_data, names):
         elif dropped:
             boxes.append(html.Div([
                 html.Span("i", className="ui-note-icon"),
-                html.Div(f"{name}: {_why_left_out(opts)}: {', '.join(dropped)} will not be in the network of this "
+                html.Div(f"{name}: {why}: {', '.join(dropped)} will not be in the network of this "
                          "outcome.", className="sidde-text"),
             ], className="ui-note analysis-network-note"))
     return (boxes or None), {"blocked": blocked, "split": split}
@@ -1862,3 +1877,6 @@ def r_code_apply(n, code, settings, net_data, names):
     changes["r_code"] = {"code": code, "gen": gen}
     return (_set(settings, **changes), _applied_note(notes), {"code": code, "gen": gen}, time.time(),
             changes["frequentist"]["rank"])
+
+
+register_tutorial("analysis", "analysis")   # the "Watch how" button of the header (tools/tutorial_videos.py)

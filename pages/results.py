@@ -19,6 +19,7 @@ from assets.modal_values import (
 import dash_cytoscape as cyto
 from assets.cytoscape_styleesheeet import get_stylesheet
 from tools.navbar import Navbar
+from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
 from assets.Tabs.tabdata import tab_data, raw_data
 from tools.utils import get_network_new
 import os
@@ -138,7 +139,7 @@ layout = html.Div(
                 "No results to show yet",
                 "This page shows the network meta-analysis results: network graph, forest plots, league tables, ranking, consistency and funnel plots. They appear once an analysis has been run.",
                 steps=[
-                    "Go to Setup and upload your dataset (or load the Psoriasis demo project).",
+                    "Go to Setup and upload your dataset (a demonstration dataset can be downloaded there).",
                     "Complete the setup steps and click Run analysis.",
                     "When the analysis has finished, come back to this page.",
                 ],
@@ -185,6 +186,7 @@ layout = html.Div(
                             # a full page load (as the header links): after an in-page switch from Results, Dash did
                             # not start the analysis steps when the analysis window opened
                             # back to the import with the dataset and choices filled in (pages/setup.py restore_import)
+                            tutorial_button("results", "results"),   # the tutorial video (tools/tutorial_videos.py)
                             html.A("Import additional data", href="/setup?edit=1",
                                    className="ui-button-secondary results-analysis-link",
                                    title="Add outcomes, optional variables or effect modifiers to the imported "
@@ -194,6 +196,7 @@ layout = html.Div(
                     ],
                     className="ui-hero ui-hero-compact results-hero",
                 ),
+                tutorial_modal("results", "results"),
                 # ---------- choose results + download options (own card) ----------
                 html.Div(
                     [
@@ -1559,15 +1562,16 @@ def update_forest_pairwise(
         Input("dropdown-effectmod", "value"),
         Input("cytoscape", "selectedEdgeData"),
         Input("net_data_STORAGE", "data"),
+        Input("_outcome_select", "value"),   # (the scatter plot: point size by inverse variance for this outcome)
     ],
     prevent_initial_call=False,  # Run on page load to show instructions
 )
-def update_boxplot(scatter, value, edges, net_data):
+def update_boxplot(scatter, value, edges, net_data, outcome_idx=0):
     print(
         f"[DEBUG update_boxplot] Called with scatter={scatter}, value={value}, edges={edges}, net_data type={type(net_data)}"
     )
     if scatter:
-        return __update_scatter(value, edges, net_data)
+        return __update_scatter(value, edges, net_data, outcome=int(outcome_idx or 0))
     return __update_boxplot(value, edges, net_data)
 
 
@@ -4183,3 +4187,6 @@ def netsplit_sidde_note(outcome_idx, sidde_store):
                          html.Span("SIDDE has not finished: choose what to do in the message at the top of the "
                                    "page.")], className="ui-note nma-warning-note results-not-available")
     return None
+
+
+register_tutorial("results", "results")   # the "Watch how" button of the header (tools/tutorial_videos.py)

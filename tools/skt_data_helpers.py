@@ -1095,6 +1095,14 @@ def update_kt_plots_scale(value_effect, value_change, lower, rowData, effect_siz
     return df.to_dict("records")
 
 
+def _gap(a, b):
+    """a - b, or None when either is missing (e.g. no direct or no indirect estimate for the comparison)."""
+    try:
+        return None if a is None or b is None or pd.isna(a) or pd.isna(b) else a - b
+    except TypeError:
+        return None
+
+
 def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_upper, effect_size):
     treatments_orig = pd.DataFrame(row["Treatments"])  # keep original
     treatments = treatments_orig.copy()                # work on copy
@@ -1166,22 +1174,23 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
 
         CI_upper = filter_df['CI_upper'][0]
         CI_lower = filter_df['CI_lower'][0]
-        filter_df.at[0, "CI_width_hf"] = CI_upper - filter_df[f"{effect_size}"][0]
-        filter_df.at[0, "lower_error"] = filter_df[f"{effect_size}"][0] - CI_lower
+        filter_df.at[0, "CI_width_hf"] = _gap(CI_upper, filter_df[f"{effect_size}"][0])
+        filter_df.at[0, "lower_error"] = _gap(filter_df[f"{effect_size}"][0], CI_lower)
         filter_df = pd.concat([filter_df] * num_line, ignore_index=True)
     
         for index, value in enumerate(reversed(value_effect)):
             if value == "PI":
                 CI_upper = filter_df["pre_upper"][index]
                 CI_lower = filter_df["pre_lower"][index]
-                filter_df["CI_width_hf"][index] = CI_upper - filter_df[effect_size][index]
-                filter_df["lower_error"][index] = filter_df[effect_size][index] - CI_lower
+                filter_df["CI_width_hf"][index] = _gap(CI_upper, filter_df[effect_size][index])
+                filter_df["lower_error"][index] = _gap(filter_df[effect_size][index], CI_lower)
                 filter_df["name"][index] = "PI"
             else:
                 filter_df["Treatment"][index] = value
                 filter_df[effect_size][index] = filter_df[value][index]
-                filter_df["CI_width_hf"][index] = filter_df[f"{value}_up"][index] - filter_df[value][index]
-                filter_df["lower_error"][index] = filter_df[value][index] - filter_df[f"{value}_low"][index]
+                # (no estimate of this kind for the comparison: None, the row says so below)
+                filter_df["CI_width_hf"][index] = _gap(filter_df[f"{value}_up"][index], filter_df[value][index])
+                filter_df["lower_error"][index] = _gap(filter_df[value][index], filter_df[f"{value}_low"][index])
                 filter_df["name"][index] = value
           
         colors = {
@@ -1202,9 +1211,18 @@ def __kt_options_forstplot_row(value_effect, row, lower, scale_lower, scale_uppe
         for idx in range(filter_df.shape[0]):
             data_point = filter_df.iloc[idx]
             value = data_point[f"{effect_size}"]
-            if pd.isna(value):
-                continue
             name = data_point["name"]
+            if pd.isna(value):
+                # a comparison without direct (or indirect) evidence: a note in place of the estimate
+                if name in ("direct", "indirect"):
+                    fig.add_trace(go.Scatter(
+                        # at the left end of the axis, clear of the line of no effect
+                        x=[10 ** range_scale[0] if is_ratio(effect_size) else range_scale[0]],
+                        y=[data_point["Treatment"]], mode="text", textposition="middle right", cliponaxis=False,
+                        text=[f"no {name} evidence"], textfont=dict(size=10, color="#707B7C"),
+                        showlegend=False, hovertemplate=f"no {name} evidence for this comparison<extra></extra>",
+                    ))
+                continue
             (
                 fig.add_trace(
                     go.Scatter(

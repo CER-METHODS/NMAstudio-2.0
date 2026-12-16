@@ -43,7 +43,8 @@
 /* Save/Load button is a shared component with inline colours: restyle it here only */
 .setup-page #open_saveload,
 .nma-results .ui-hero #open_saveload,
-.nma-kt .ui-hero #open_saveload {
+.nma-kt .ui-hero #open_saveload,
+.cinema-eval-page .ui-hero #open_saveload {
     display: inline-flex;
     align-items: center;
     min-height: 2.4em;
@@ -67,7 +68,8 @@
 .setup-page #open_saveload:hover,
 .setup-page #open_saveload:focus-visible,
 .nma-results .ui-hero #open_saveload:hover,
-.nma-kt .ui-hero #open_saveload:hover {
+.nma-kt .ui-hero #open_saveload:hover,
+.cinema-eval-page .ui-hero #open_saveload:hover {
     background: var(--c-primary-dark) !important;
     border-color: var(--c-primary-dark);
     transform: translateY(-1px);
@@ -100,6 +102,7 @@
 /* the title, protocol and upload steps have no inline display: give them the grid */
 .setup-page .setup-step-details,
 .setup-page #upload_original_data,
+.setup-page #upload_done > .setup-step,
 .setup-page #number-outcomes-input:not([style*="none"]) {
     display: grid;
 }
@@ -577,6 +580,9 @@
     cursor: pointer;
 }
 .analysis-page .upload-results-drop a {
+    font: inherit;
+    letter-spacing: normal;
+    text-transform: none;
     color: var(--c-primary-dark);
     font-weight: 600;
     text-decoration: underline;
@@ -1404,4 +1410,40 @@
 /* the data import in R code: the choice of the next page, a little apart from the message above it */
 .setup-page #import_r_next {
     margin-top: 0.9em;
+}
+
+/* upload card: the demonstration dataset and the explanation of its variables */
+.setup-page .setup-upload-help {
+    margin: 0.7em 0 0;
+    line-height: 1.9;
+    font-size: 16px;
+    color: var(--c-ink-muted);
+    text-align: center;
+}
+
+.setup-page .setup-upload-link {
+    border: none;
+    background: none;
+    padding: 0;
+    font: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--c-primary-dark);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.setup-page .setup-upload-link:hover {
+    color: var(--c-accent);
+}
+
+/* the upload card once a dataset is imported: inactive (a new dataset: first "Reset data") */
+.setup-page .setup-dropzone-done,
+.setup-page .setup-dropzone-done:hover {
+    cursor: default;
+    opacity: 0.6;
+    background: var(--c-surface-muted, #f1f4f6);
+    border-color: var(--c-border, #dfe6ec);
 }

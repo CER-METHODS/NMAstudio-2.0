@@ -342,7 +342,7 @@
    two-column grid.
    Network panel spans the whole left column, next to both right-hand panels
    (data / forest / league ... on top, transitivity / funnel ... below). */
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) {
     display: grid !important; /* the page-visibility callback sets display: block inline */
     grid-template-columns: 42% minmax(0, 1fr);
     column-gap: 4%;
@@ -350,11 +350,11 @@
     align-items: stretch;
 }
 
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > br {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > br {
     display: none;
 }
 
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-1 {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-1 {
     grid-column: 1;
     grid-row: 1 / span 2;
     display: flex !important;
@@ -365,25 +365,25 @@
     margin: 0 !important;
 }
 
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-2,
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-3 {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-2,
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-3 {
     grid-column: 2;
     float: none;
     width: auto !important;
     margin: 0 !important;
 }
 
-.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-3 {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])) > #one-half-3 {
     grid-row: 2;
 }
 
 /* the network panel keeps its own height (not stretched to the results boxes next to it, which can be very long):
    the graph is 50% of the window by default, and the user makes it taller or shorter with the handle at the bottom of
    the panel (assets/box_resize.js) */
-:is(.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])), .nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]))) > #one-half-1 {
+:is(.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])), .nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]))) > #one-half-1 {
     align-self: start;
 }
-:is(.nma-results #main_page:has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])), .nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]))) #cytoscape {
+:is(.nma-results #main_page:not([style*="display: none"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]):not([style*="93.4%"])):has(> #one-half-2:not([style*="93.4%"])), .nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"]))) #cytoscape {
     flex: none;
     min-height: 0;
     overflow: hidden;
@@ -397,7 +397,7 @@
 
 /* Results panel expanded + lower panel zoomed out: results across the top,
    network panel on the left next to the lower panel underneath. */
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) {
     display: grid !important;
     grid-template-columns: 42% minmax(0, 1fr);
     column-gap: 4%;
@@ -405,11 +405,11 @@
     align-items: stretch;
 }
 
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > br {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > br {
     display: none;
 }
 
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-2 {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-2 {
     grid-column: 1 / -1;
     grid-row: 1;
     float: none;
@@ -417,7 +417,7 @@
     margin: 0 !important;
 }
 
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-1 {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-1 {
     grid-column: 1;
     grid-row: 2;
     display: flex !important;
@@ -428,7 +428,7 @@
     margin: 0 !important;
 }
 
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-3 {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="50.6%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-3 {
     grid-column: 2;
     grid-row: 2;
     float: none;
@@ -439,22 +439,22 @@
 
 /* Both results boxes expanded: one under the other across the full width, the network graph below them (as on
    the CINeMA evaluation page) */
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) {
     display: grid !important;
     grid-template-columns: minmax(0, 1fr);
     row-gap: 1.25em;
 }
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > br {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > br {
     display: none;
 }
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > :is(#one-half-1, #one-half-2, #one-half-3) {
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > :is(#one-half-1, #one-half-2, #one-half-3) {
     float: none;
     width: auto !important;
     margin: 0 !important;
 }
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-2 { grid-row: 1; }
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-3 { grid-row: 2; }
-.nma-results #main_page:has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-1 { grid-row: 3; }
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-2 { grid-row: 1; }
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-3 { grid-row: 2; }
+.nma-results #main_page:not([style*="display: none"]):has(> #one-half-2[style*="93.4%"]):has(> #one-half-3[style*="93.4%"]):has(> #one-half-1:not([style*="display: none"])) > #one-half-1 { grid-row: 3; }
 
 /* publication year slider row (Data tab): label, slider, info button on one line */
 .nma-results .results-slider-row {

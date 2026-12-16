@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>NMAstudio – the demonstration dataset</title>
-<!-- Source of Documentation/variables_explain.pdf (home page: "See an explanation of the included variables").
+<!-- Source of Documentation/variables_explain.pdf (Setup, upload card: "an explanation of the included variables").
      To make the PDF again:
      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer \
         --print-to-pdf=Documentation/variables_explain.pdf Documentation/variables_explain.html -->
@@ -93,9 +93,11 @@ It is in <b>long format</b>: one row per <b>arm</b> of each study (a study with 
       concerns), <code>H</code> high. Used to colour the network graph and the league tables.</td>
       <td class="use">Risk of bias of each outcome <span class="tag opt">optional</span></td></tr>
   <tr><td class="var">indirectness</td><td>Indirectness of the study for the review question: <code>L</code> low,
-      <code>M</code> moderate, <code>H</code> high. <b>Made up for this example:</b> these judgements are <b>not</b>
-      part of the Cochrane review; they were added only so that the indirectness domain of the CINeMA evaluation in
-      NMAstudio can be tried.</td>
+      <code>M</code> moderate, <code>H</code> high. <b>Illustrative values, made up for this example:</b> they
+      are <b>not</b> judgements of the Cochrane review, which judged indirectness once for all comparisons, as moderate
+      (some concerns), because the participants of the trials (mean age 45 years, mostly men, severe psoriasis) are not
+      typical of daily practice (2023 version of the review, <a href="https://doi.org/10.1002/14651858.CD011535.pub6">doi.org/10.1002/14651858.CD011535.pub6</a>). They were added only so that the indirectness domain of the
+      CINeMA evaluation in NMAstudio can be tried with judgements that differ between studies.</td>
       <td class="use">Indirectness of each outcome <span class="tag opt">optional</span></td></tr>
 </table>
 
@@ -117,8 +119,8 @@ participants in each arm; for a continuous outcome the mean, the standard deviat
       arms, so this outcome is best left out when trying NMAstudio.</td>
       <td class="use">Continuous outcome: mean, SD, no. of participants</td></tr>
 </table>
-<div class="note">The psoriasis demo project of NMAstudio (Setup: “Load Psoriasis demo project”) uses <b>PASI90</b> and
-<b>SAE</b>, with the risk ratio (RR) as effect measure.</div>
+<div class="note">The tutorial video <b>Importing your data</b> (Setup: “Watch how”) imports this dataset with
+<b>PASI90</b>, <b>SAE</b> and the quality of life (<b>DLQI</b>), step by step and directly through R code.</div>
 
 <div class="keep">
 <h2>Potential effect modifiers <span class="tag opt">optional</span></h2>
@@ -174,7 +176,7 @@ them (empty cells).</p>
       names; check them.)</li>
   <li><b>Outcomes</b>: e.g. 2 outcomes, both binary: <b>PASI90</b> (<code>rPASI90</code>, <code>nPASI90</code>, RR,
       beneficial) and <b>SAE</b> (<code>rSAE</code>, <code>nSAE</code>, RR, harmful); risk of bias <code>bias</code>;
-      indirectness <code>indirectness</code> (made-up values, to try the CINeMA evaluation).</li>
+      indirectness <code>indirectness</code> (illustrative values, to try the CINeMA evaluation).</li>
   <li><b>Effect modifiers</b>: e.g. <code>age</code>, <code>weight</code>, <code>pasi_score</code>, or “Skip”.</li>
   <li>Then either <b>Submit and setup analysis</b> (NMAstudio runs the analysis) <b>or Import existing results</b> (results
       of an analysis run elsewhere: example results of this dataset are on that page).</li>

@@ -21,7 +21,10 @@ year_info = html.P(
 infoYear = __info_modal("year", "Network over time", year_info)
 
 scatter_info = html.P(
-    "Please include a 'sample_size' column in your dataset to make the scatter point sizes proportional to sample size. Otherwise, all points will have the same size.",
+    "Each point is a study, shown under the comparison it makes and at its value of the effect modifier. The size "
+    "of a point is proportional to the inverse variance of the study's effect estimate (1/SE\u00b2) for the "
+    "outcome shown, so more precise studies have larger points; hover over a point to see the study and its "
+    "weight. If the standard errors are not available, all points have the same size.",
     className="infoModal",
     style={"display": "inline-block", "text-align": "left", "font-size": "large"},
 )
