@@ -1023,17 +1023,15 @@ def outcome_view(*args):
                               "study of its design is then left out).")
     zero_studies_options = [{"label": lbl, "value": v, "disabled": "zero_studies" in off or not info["binary"]}
                             for v, lbl in ZERO_STUDIES.items()]
-    rd = m == "Inverse" and info["sm"] == "RD"
+    # inverse variance: no correction is not available (an arm without events has no estimate without one: netmeta
+    # leaves the study out, or fails for the risk difference)
+    iv = m == "Inverse" and info["binary"]
     zero_incr_options = [{"label": lbl, "value": v,
-                          "disabled": "zero_incr" in off or not info["binary"] or (rd and v == "0")}
+                          "disabled": "zero_incr" in off or not info["binary"] or (iv and v == "0")}
                          for v, lbl in ZERO_INCR.items()]
-    if rd:
-        notes["zero_incr"] = ("Risk difference: an arm without events needs a correction for its variance (no "
-                              "correction is not available).")
-    elif (m == "Inverse" and info["binary"] and chosen.get("zero_studies") == "include"
-          and chosen.get("zero_incr") == "0"):
-        notes["zero_studies"] = ("Without a continuity correction the studies without events in any arm have no "
-                                 "estimate: they are left out.")
+    if iv:
+        notes["zero_incr"] = ("Inverse variance: an arm without events needs a continuity correction (without it, "
+                              "the study would be left out).")
 
     options = {"model": model_options, "effects": effects_options, "method_tau": tau_options,
                "random_ci": ci_options, "split": split_options, "zero_studies": zero_studies_options,
@@ -1052,9 +1050,10 @@ def outcome_view(*args):
     State({"type": "analysis_measure", "index": MATCH}, "value"),
     State("net_data_STORAGE", "data"),
     State("outcome_names_STORAGE", "data"),
+    State({"type": "aopt", "key": "zero_incr", "index": MATCH}, "value"),
     prevent_initial_call=True,
 )
-def common_model_choices(model, measure, net_data, names):
+def common_model_choices(model, measure, net_data, names, incr=None):
     """The choices a binary model implies, selected (the other choices are disabled then, or not recommended):
     Mantel-Haenszel / NCH: "Common effect", SIDDE, studies without events excluded and no continuity correction;
     penalised likelihood: back-calculation, studies without events included (they can still be excluded), no
@@ -1071,6 +1070,9 @@ def common_model_choices(model, measure, net_data, names):
         return "common", "SIDDE", "exclude", "0"
     if o["model"] == "LRP":
         return no_update, "Back-calculation", "include", "0"
+    # inverse variance (back from the other models): "No correction" is not available, 0.5
+    if o["model"] == "Inverse" and o.get("zero_incr") is not None and incr == "0":
+        return no_update, no_update, no_update, o["zero_incr"]
     raise PreventUpdate
 
 

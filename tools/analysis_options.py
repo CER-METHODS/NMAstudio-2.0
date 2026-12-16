@@ -162,8 +162,9 @@ def resolve(options, info):
             o["zero_studies"] = None   # (Mantel-Haenszel / NCH: always excluded; penalised likelihood: the choice)
         if o["model"] == "LRP":
             o["zero_incr"] = None
-        # risk difference: an arm without events has no variance without a correction (netmeta fails): 0.5
-        if o["model"] == "Inverse" and info["sm"] == "RD" and o.get("zero_incr") == "0":
+        # inverse variance: an arm without events has no estimate without a correction (OR / RR: netmeta leaves the
+        # study out; RD: no variance, netmeta fails): 0.5 (also for projects saved with "No correction")
+        if o["model"] == "Inverse" and o.get("zero_incr") == "0":
             o["zero_incr"] = DEFAULTS["zero_incr"]
     return o, notes
 

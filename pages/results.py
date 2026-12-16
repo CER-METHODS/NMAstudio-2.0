@@ -2094,14 +2094,17 @@ def update_cinema_display_both_outcomes(league_table_data, cinema_data, cinema_f
         Input("_outcome_select", "value"),
         Input("net_split_data_STORAGE", "data"),
         Input("consistency_data_STORAGE", "data"),
+        # a selected intervention: its comparisons (as a selected comparison: that comparison)
+        Input("cytoscape", "selectedNodeData"),
     ],
     State("outcome_names_STORAGE", "data"),
     State("net_split_ALL_data_STORAGE", "data"),
     State("results_source_STORAGE", "data"),
 )
-def netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_names=None, net_split_all=None,
-             source=None):
-    return __netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_names, net_split_all, source)
+def netsplit(edges, outcome_idx, net_split_data, consistency_data, nodes=None, outcome_names=None,
+             net_split_all=None, source=None):
+    return __netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_names, net_split_all, source,
+                      nodes=nodes)
 
 
 @callback(

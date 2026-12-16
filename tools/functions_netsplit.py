@@ -3,7 +3,7 @@ from dash import no_update
 
 
 def __netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_names=None, net_split_all=None,
-               source=None):
+               source=None, nodes=None):
     # Guard: return no_update if outcome_idx is None or data is missing
     if outcome_idx is None or not net_split_data or not consistency_data:
         return no_update
@@ -40,8 +40,13 @@ def __netsplit(edges, outcome_idx, net_split_data, consistency_data, outcome_nam
         # slctd_comps += [f'{src} vs {trgt}']
         slctd_comps += [f"{src} vs {trgt}", f"{trgt} vs {src}"]
 
-    if edges and df is not None:
-        df = df[df.Comparison.isin(slctd_comps)]
+    # selected interventions (nodes): every comparison that includes one of them
+    slctd_treats = {str(n.get("id")) for n in nodes or [] if isinstance(n, dict) and n.get("id") is not None}
+
+    if (edges or slctd_treats) and df is not None and not df.empty:
+        parts = df.Comparison.astype(str).str.split(" vs ", n=1, expand=True).reindex(columns=[0, 1])
+        keep = df.Comparison.isin(slctd_comps) | parts[0].isin(slctd_treats) | parts[1].isin(slctd_treats)
+        df = df[keep]
 
     data_cols = [{"name": c, "id": c} for c in df.columns]
     data_output = df.to_dict("records") if df is not None else dict()
