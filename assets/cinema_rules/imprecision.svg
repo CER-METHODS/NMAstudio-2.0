@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1330" height="766" viewBox="0 0 1330 766" font-family="Inter, Helvetica, Arial, sans-serif">
+<rect width="1330" height="766" fill="#ffffff"/>
+<text x="24" y="40" font-size="22" font-weight="700" fill="#1f1f1f">CINeMA imprecision: every situation, smallest worthwhile difference 0.2</text>
+<text x="24" y="66" font-size="14.5" fill="#5f5f5f">Odds ratio (log scale). Range of equivalence 1 − 0.2 = 0.80 to 1 / 0.80 = 1.25 (shaded): effects inside it are too small to matter.</text>
+<rect x="619.9" y="94" width="77.3" height="580" fill="#dbe8f5"/>
+<text x="658.6" y="88" font-size="13" font-weight="600" fill="#2c5d8f" text-anchor="middle">range of equivalence</text>
+<line x1="619.9" x2="619.9" y1="94" y2="674" stroke="#2c5d8f" stroke-width="1.2" stroke-dasharray="5,4"/>
+<line x1="697.2" x2="697.2" y1="94" y2="674" stroke="#2c5d8f" stroke-width="1.2" stroke-dasharray="5,4"/>
+<line x1="658.6" x2="658.6" y1="94" y2="674" stroke="#1f1f1f" stroke-width="1.6"/>
+<line x1="330" x2="860" y1="674" y2="674" stroke="#9a9a9a"/>
+<line x1="379.8" x2="379.8" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="379.8" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">0.2</text>
+<line x1="450.0" x2="450.0" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="450.0" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">0.3</text>
+<line x1="538.5" x2="538.5" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="538.5" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">0.5</text>
+<line x1="619.9" x2="619.9" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="619.9" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">0.8</text>
+<line x1="658.6" x2="658.6" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="658.6" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">1</text>
+<line x1="697.2" x2="697.2" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="697.2" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">1.25</text>
+<line x1="778.6" x2="778.6" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="778.6" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">2</text>
+<line x1="848.8" x2="848.8" y1="674" y2="679" stroke="#9a9a9a"/>
+<text x="848.8" y="695" font-size="13" fill="#5f5f5f" text-anchor="middle">3</text>
+<text x="508.3" y="718" font-size="13" fill="#5f5f5f" text-anchor="middle">← favours first intervention</text>
+<text x="778.6" y="718" font-size="13" fill="#5f5f5f" text-anchor="middle">favours second intervention →</text>
+<text x="24" y="114" font-size="13" font-weight="700" fill="#5f5f5f">OR (95% CI)</text>
+<text x="890" y="114" font-size="13" font-weight="700" fill="#5f5f5f">Judgement</text>
+<text x="24" y="146" font-size="14" font-weight="700" fill="#1f1f1f">Point estimate favours the first intervention (OR &lt; 1): judged on the upper limit</text>
+<line x1="24" x2="1306" y1="154" y2="154" stroke="#e7e7e7"/>
+<text x="40" y="180.0" font-size="14" fill="#1f1f1f">0.60 (0.45 to 0.85)</text>
+<line x1="520.3" x2="630.4" y1="175.0" y2="175.0" stroke="#0aac23" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="520.3" x2="520.3" y1="169.0" y2="181.0" stroke="#0aac23" stroke-width="2"/>
+<line x1="630.4" x2="630.4" y1="169.0" y2="181.0" stroke="#0aac23" stroke-width="2"/>
+<rect x="564.1" y="169.0" width="12" height="12" fill="#0aac23" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="175.0" r="10" fill="#0aac23"/><text x="902" y="180.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✓</text>
+<text x="922" y="180.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="180.0" font-size="12.5" fill="#5f5f5f">CI excludes 1</text>
+<text x="40" y="214.0" font-size="14" fill="#1f1f1f">0.50 (0.20 to 0.95)</text>
+<line x1="379.8" x2="649.7" y1="209.0" y2="209.0" stroke="#0aac23" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="379.8" x2="379.8" y1="203.0" y2="215.0" stroke="#0aac23" stroke-width="2"/>
+<line x1="649.7" x2="649.7" y1="203.0" y2="215.0" stroke="#0aac23" stroke-width="2"/>
+<rect x="532.5" y="203.0" width="12" height="12" fill="#0aac23" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="209.0" r="10" fill="#0aac23"/><text x="902" y="214.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✓</text>
+<text x="922" y="214.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="214.0" font-size="12.5" fill="#5f5f5f">CI excludes 1 (a wide CI still counts)</text>
+<text x="40" y="248.0" font-size="14" fill="#1f1f1f">0.92 (0.82 to 1.10)</text>
+<line x1="624.2" x2="675.1" y1="243.0" y2="243.0" stroke="#0aac23" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="624.2" x2="624.2" y1="237.0" y2="249.0" stroke="#0aac23" stroke-width="2"/>
+<line x1="675.1" x2="675.1" y1="237.0" y2="249.0" stroke="#0aac23" stroke-width="2"/>
+<rect x="638.1" y="237.0" width="12" height="12" fill="#0aac23" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="243.0" r="10" fill="#0aac23"/><text x="902" y="248.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✓</text>
+<text x="922" y="248.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="248.0" font-size="12.5" fill="#5f5f5f">CI entirely inside 0.80 to 1.25</text>
+<text x="40" y="282.0" font-size="14" fill="#1f1f1f">0.75 (0.55 to 1.10)</text>
+<line x1="555.0" x2="675.1" y1="277.0" y2="277.0" stroke="#e09b00" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="555.0" x2="555.0" y1="271.0" y2="283.0" stroke="#e09b00" stroke-width="2"/>
+<line x1="675.1" x2="675.1" y1="271.0" y2="283.0" stroke="#e09b00" stroke-width="2"/>
+<rect x="602.7" y="271.0" width="12" height="12" fill="#e09b00" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="277.0" r="10" fill="#e09b00"/><text x="902" y="282.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">!</text>
+<text x="922" y="282.0" font-size="14" font-weight="700" fill="#1f1f1f">Some concerns</text>
+<text x="1046" y="282.0" font-size="12.5" fill="#5f5f5f">CI includes 1, upper limit below 1.25</text>
+<text x="40" y="316.0" font-size="14" fill="#1f1f1f">0.75 (0.45 to 1.25)</text>
+<line x1="520.3" x2="697.2" y1="311.0" y2="311.0" stroke="#dc3c3d" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="520.3" x2="520.3" y1="305.0" y2="317.0" stroke="#dc3c3d" stroke-width="2"/>
+<line x1="697.2" x2="697.2" y1="305.0" y2="317.0" stroke="#dc3c3d" stroke-width="2"/>
+<rect x="602.7" y="305.0" width="12" height="12" fill="#dc3c3d" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="311.0" r="10" fill="#dc3c3d"/><text x="902" y="316.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✕</text>
+<text x="922" y="316.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="316.0" font-size="12.5" fill="#5f5f5f">upper limit reaches 1.25</text>
+<text x="40" y="350.0" font-size="14" fill="#1f1f1f">0.80 (0.40 to 1.60)</text>
+<line x1="499.9" x2="740.0" y1="345.0" y2="345.0" stroke="#dc3c3d" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="499.9" x2="499.9" y1="339.0" y2="351.0" stroke="#dc3c3d" stroke-width="2"/>
+<line x1="740.0" x2="740.0" y1="339.0" y2="351.0" stroke="#dc3c3d" stroke-width="2"/>
+<rect x="613.9" y="339.0" width="12" height="12" fill="#dc3c3d" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="345.0" r="10" fill="#dc3c3d"/><text x="902" y="350.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✕</text>
+<text x="922" y="350.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="350.0" font-size="12.5" fill="#5f5f5f">upper limit beyond 1.25</text>
+<text x="24" y="390" font-size="14" font-weight="700" fill="#1f1f1f">Point estimate favours the second intervention (OR > 1): judged on the lower limit</text>
+<line x1="24" x2="1306" y1="398" y2="398" stroke="#e7e7e7"/>
+<text x="40" y="424.0" font-size="14" fill="#1f1f1f">1.40 (1.05 to 1.90)</text>
+<line x1="667.0" x2="769.7" y1="419.0" y2="419.0" stroke="#0aac23" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="667.0" x2="667.0" y1="413.0" y2="425.0" stroke="#0aac23" stroke-width="2"/>
+<line x1="769.7" x2="769.7" y1="413.0" y2="425.0" stroke="#0aac23" stroke-width="2"/>
+<rect x="710.8" y="413.0" width="12" height="12" fill="#0aac23" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="419.0" r="10" fill="#0aac23"/><text x="902" y="424.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✓</text>
+<text x="922" y="424.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="424.0" font-size="12.5" fill="#5f5f5f">CI excludes 1</text>
+<text x="40" y="458.0" font-size="14" fill="#1f1f1f">1.08 (0.90 to 1.22)</text>
+<line x1="640.3" x2="693.0" y1="453.0" y2="453.0" stroke="#0aac23" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="640.3" x2="640.3" y1="447.0" y2="459.0" stroke="#0aac23" stroke-width="2"/>
+<line x1="693.0" x2="693.0" y1="447.0" y2="459.0" stroke="#0aac23" stroke-width="2"/>
+<rect x="665.9" y="447.0" width="12" height="12" fill="#0aac23" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="453.0" r="10" fill="#0aac23"/><text x="902" y="458.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✓</text>
+<text x="922" y="458.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="458.0" font-size="12.5" fill="#5f5f5f">CI entirely inside 0.80 to 1.25</text>
+<text x="40" y="492.0" font-size="14" fill="#1f1f1f">1.30 (0.90 to 1.90)</text>
+<line x1="640.3" x2="769.7" y1="487.0" y2="487.0" stroke="#e09b00" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="640.3" x2="640.3" y1="481.0" y2="493.0" stroke="#e09b00" stroke-width="2"/>
+<line x1="769.7" x2="769.7" y1="481.0" y2="493.0" stroke="#e09b00" stroke-width="2"/>
+<rect x="698.0" y="481.0" width="12" height="12" fill="#e09b00" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="487.0" r="10" fill="#e09b00"/><text x="902" y="492.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">!</text>
+<text x="922" y="492.0" font-size="14" font-weight="700" fill="#1f1f1f">Some concerns</text>
+<text x="1046" y="492.0" font-size="12.5" fill="#5f5f5f">CI includes 1, lower limit above 0.80</text>
+<text x="40" y="526.0" font-size="14" fill="#1f1f1f">1.30 (0.70 to 2.40)</text>
+<line x1="596.8" x2="810.2" y1="521.0" y2="521.0" stroke="#dc3c3d" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="596.8" x2="596.8" y1="515.0" y2="527.0" stroke="#dc3c3d" stroke-width="2"/>
+<line x1="810.2" x2="810.2" y1="515.0" y2="527.0" stroke="#dc3c3d" stroke-width="2"/>
+<rect x="698.0" y="515.0" width="12" height="12" fill="#dc3c3d" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="521.0" r="10" fill="#dc3c3d"/><text x="902" y="526.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✕</text>
+<text x="922" y="526.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="526.0" font-size="12.5" fill="#5f5f5f">lower limit beyond 0.80</text>
+<text x="24" y="566" font-size="14" font-weight="700" fill="#1f1f1f">Point estimate exactly 1</text>
+<line x1="24" x2="1306" y1="574" y2="574" stroke="#e7e7e7"/>
+<text x="40" y="600.0" font-size="14" fill="#1f1f1f">1.00 (0.85 to 1.15)</text>
+<line x1="630.4" x2="682.8" y1="595.0" y2="595.0" stroke="#0aac23" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="630.4" x2="630.4" y1="589.0" y2="601.0" stroke="#0aac23" stroke-width="2"/>
+<line x1="682.8" x2="682.8" y1="589.0" y2="601.0" stroke="#0aac23" stroke-width="2"/>
+<rect x="652.6" y="589.0" width="12" height="12" fill="#0aac23" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="595.0" r="10" fill="#0aac23"/><text x="902" y="600.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✓</text>
+<text x="922" y="600.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="600.0" font-size="12.5" fill="#5f5f5f">CI entirely inside 0.80 to 1.25</text>
+<text x="40" y="634.0" font-size="14" fill="#1f1f1f">1.00 (0.70 to 1.40)</text>
+<line x1="596.8" x2="716.8" y1="629.0" y2="629.0" stroke="#dc3c3d" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="596.8" x2="596.8" y1="623.0" y2="635.0" stroke="#dc3c3d" stroke-width="2"/>
+<line x1="716.8" x2="716.8" y1="623.0" y2="635.0" stroke="#dc3c3d" stroke-width="2"/>
+<rect x="652.6" y="623.0" width="12" height="12" fill="#dc3c3d" stroke="#ffffff" stroke-width="2"/>
+<circle cx="902" cy="629.0" r="10" fill="#dc3c3d"/><text x="902" y="634.0" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">✕</text>
+<text x="922" y="634.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="634.0" font-size="12.5" fill="#5f5f5f">CI outside the range on both sides</text>
+<text x="24" y="748" font-size="12.5" fill="#5f5f5f">Rule: CI entirely inside the range → no concerns; otherwise count the boundaries crossed of the part of the range on the other side of 1 from the estimate: 0 → no, 1 → some, 2 → major concerns.</text>
+</svg>

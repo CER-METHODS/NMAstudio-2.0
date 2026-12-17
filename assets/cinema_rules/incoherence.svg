@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1002" viewBox="0 0 1400 1002" font-family="Inter, Helvetica, Arial, sans-serif">
+<rect width="1400" height="1002" fill="#fff"/>
+<text x="24" y="40" font-size="22" font-weight="700" fill="#1f1f1f">Incoherence in NMAstudio (CINeMA): every situation, smallest worthwhile difference 0.2</text>
+<text x="24" y="66" font-size="14.5" fill="#5f5f5f">Odds ratio (log scale). Range of equivalence 0.80 to 1.25 (shaded). Do direct and indirect evidence disagree enough to change the conclusion?</text>
+<line x1="24" x2="60" y1="94" y2="94" stroke="#1f1f1f" stroke-width="2.5"/><rect x="36" y="88" width="12" height="12" fill="#1f1f1f"/><text x="68" y="99" font-size="13.5" fill="#1f1f1f">direct estimate (95% CI)</text>
+<line x1="270" x2="306" y1="94" y2="94" stroke="#1f1f1f" stroke-width="2.5"/><circle cx="288" cy="94" r="6" fill="#fff" stroke="#1f1f1f" stroke-width="2.5"/><text x="314" y="99" font-size="13.5" fill="#1f1f1f">indirect estimate (95% CI)</text>
+<line x1="520" x2="556" y1="94" y2="94" stroke="#1f1f1f" stroke-width="2.5" stroke-dasharray="4,3"/><text x="564" y="99" font-size="13.5" fill="#1f1f1f">network estimate (95% CI), when only one kind of evidence</text>
+<rect x="619.9" y="126" width="77.3" height="718" fill="#dbe8f5"/>
+<text x="658.6" y="120" font-size="13" font-weight="600" fill="#2c5d8f" text-anchor="middle">range of equivalence</text>
+<line x1="619.9" x2="619.9" y1="126" y2="844" stroke="#2c5d8f" stroke-width="1.2" stroke-dasharray="5,4"/>
+<line x1="697.2" x2="697.2" y1="126" y2="844" stroke="#2c5d8f" stroke-width="1.2" stroke-dasharray="5,4"/>
+<line x1="658.6" x2="658.6" y1="126" y2="844" stroke="#1f1f1f" stroke-width="1.6"/>
+<line x1="330" x2="860" y1="844" y2="844" stroke="#9a9a9a"/>
+<line x1="379.8" x2="379.8" y1="844" y2="849" stroke="#9a9a9a"/><text x="379.8" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">0.2</text>
+<line x1="450.0" x2="450.0" y1="844" y2="849" stroke="#9a9a9a"/><text x="450.0" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">0.3</text>
+<line x1="538.5" x2="538.5" y1="844" y2="849" stroke="#9a9a9a"/><text x="538.5" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">0.5</text>
+<line x1="619.9" x2="619.9" y1="844" y2="849" stroke="#9a9a9a"/><text x="619.9" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">0.8</text>
+<line x1="658.6" x2="658.6" y1="844" y2="849" stroke="#9a9a9a"/><text x="658.6" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">1</text>
+<line x1="697.2" x2="697.2" y1="844" y2="849" stroke="#9a9a9a"/><text x="697.2" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">1.25</text>
+<line x1="778.6" x2="778.6" y1="844" y2="849" stroke="#9a9a9a"/><text x="778.6" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">2</text>
+<line x1="848.8" x2="848.8" y1="844" y2="849" stroke="#9a9a9a"/><text x="848.8" y="865" font-size="13" fill="#5f5f5f" text-anchor="middle">3</text>
+<text x="508.3" y="888" font-size="13" fill="#5f5f5f" text-anchor="middle">← favours first intervention</text>
+<text x="778.6" y="888" font-size="13" fill="#5f5f5f" text-anchor="middle">favours second intervention →</text>
+<text x="890" y="146" font-size="13" font-weight="700" fill="#5f5f5f">Judgement</text>
+<text x="24" y="934" font-size="12.5" fill="#5f5f5f">Areas: below 0.80, inside 0.80 to 1.25, above 1.25 (a CI can reach several). Agreement on 3 areas → no, 2 → some, 0 or 1 → major concerns.</text>
+<text x="24" y="956" font-size="12.5" fill="#5f5f5f">* Your choice in the incoherence box: major concerns (the default, as the CINeMA software) or no concerns.</text>
+<text x="24" y="978" font-size="12.5" fill="#5f5f5f">** As the CINeMA documentation (the CINeMA software instead applies the global test to these comparisons too).</text>
+<text x="24" y="146" font-size="13" font-weight="700" fill="#5f5f5f">Evidence (95% CI) and test</text>
+<rect x="0" y="156" width="1400" height="30" fill="#fff"/><text x="24" y="178" font-size="14" font-weight="700" fill="#1f1f1f">Direct and indirect evidence: SIDE test p-value ≥ 0.10</text><line x1="24" x2="1376" y1="186" y2="186" stroke="#e7e7e7"/>
+<text x="34" y="209.0" font-size="13" fill="#1f1f1f">direct 0.60 (0.45 to 0.80)</text>
+<text x="34" y="226.0" font-size="13" fill="#1f1f1f">indirect 1.30 (0.80 to 2.10) · p = 0.35</text>
+<line x1="520.3" x2="619.9" y1="205.0" y2="205.0" stroke="#0aac23" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="520.3" x2="520.3" y1="200.0" y2="210.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<line x1="619.9" x2="619.9" y1="200.0" y2="210.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<rect x="564.1" y="199.0" width="12" height="12" fill="#0aac23" stroke="#fff" stroke-width="2"/>
+<line x1="619.9" x2="787.1" y1="222.0" y2="222.0" stroke="#0aac23" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="619.9" x2="619.9" y1="217.0" y2="227.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<line x1="787.1" x2="787.1" y1="217.0" y2="227.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<circle cx="704.0" cy="222.0" r="6" fill="#fff" stroke="#0aac23" stroke-width="2.5"/>
+<circle cx="902" cy="213.0" r="10" fill="#0aac23"/><text x="902" y="218.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
+<text x="922" y="218.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="218.0" font-size="12.5" fill="#5f5f5f">p ≥ 0.10: no concerns, whatever the CIs</text>
+<rect x="0" y="242" width="1400" height="30" fill="#fff"/><text x="24" y="264" font-size="14" font-weight="700" fill="#1f1f1f">Direct and indirect evidence, SIDE p &lt; 0.10: do the two CIs reach the same areas (below / inside / above the range)?</text><line x1="24" x2="1376" y1="272" y2="272" stroke="#e7e7e7"/>
+<text x="34" y="295.0" font-size="13" fill="#1f1f1f">direct 0.62 (0.50 to 0.75)</text>
+<text x="34" y="312.0" font-size="13" fill="#1f1f1f">indirect 0.53 (0.40 to 0.70) · p = 0.04</text>
+<line x1="538.5" x2="608.7" y1="291.0" y2="291.0" stroke="#0aac23" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="538.5" x2="538.5" y1="286.0" y2="296.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<line x1="608.7" x2="608.7" y1="286.0" y2="296.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<rect x="569.8" y="285.0" width="12" height="12" fill="#0aac23" stroke="#fff" stroke-width="2"/>
+<line x1="499.9" x2="596.8" y1="308.0" y2="308.0" stroke="#0aac23" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="499.9" x2="499.9" y1="303.0" y2="313.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<line x1="596.8" x2="596.8" y1="303.0" y2="313.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<circle cx="548.6" cy="308.0" r="6" fill="#fff" stroke="#0aac23" stroke-width="2.5"/>
+<circle cx="902" cy="299.0" r="10" fill="#0aac23"/><text x="902" y="304.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
+<text x="922" y="304.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="304.0" font-size="12.5" fill="#5f5f5f">same areas (below only): 3 of 3 agree</text>
+<text x="34" y="341.0" font-size="13" fill="#1f1f1f">direct 0.95 (0.85 to 1.15)</text>
+<text x="34" y="358.0" font-size="13" fill="#1f1f1f">indirect 1.05 (0.90 to 1.20) · p = 0.04</text>
+<line x1="630.4" x2="682.8" y1="337.0" y2="337.0" stroke="#0aac23" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="630.4" x2="630.4" y1="332.0" y2="342.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<line x1="682.8" x2="682.8" y1="332.0" y2="342.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<rect x="643.7" y="331.0" width="12" height="12" fill="#0aac23" stroke="#fff" stroke-width="2"/>
+<line x1="640.3" x2="690.1" y1="354.0" y2="354.0" stroke="#0aac23" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="640.3" x2="640.3" y1="349.0" y2="359.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<line x1="690.1" x2="690.1" y1="349.0" y2="359.0" stroke="#0aac23" stroke-width="2" stroke-opacity="1"/>
+<circle cx="667.0" cy="354.0" r="6" fill="#fff" stroke="#0aac23" stroke-width="2.5"/>
+<circle cx="902" cy="345.0" r="10" fill="#0aac23"/><text x="902" y="350.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
+<text x="922" y="350.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="350.0" font-size="12.5" fill="#5f5f5f">same areas (inside only): 3 of 3 agree</text>
+<text x="34" y="387.0" font-size="13" fill="#1f1f1f">direct 0.67 (0.50 to 0.90)</text>
+<text x="34" y="404.0" font-size="13" fill="#1f1f1f">indirect 0.70 (0.60 to 0.78) · p = 0.04</text>
+<line x1="538.5" x2="640.3" y1="383.0" y2="383.0" stroke="#e09b00" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="538.5" x2="538.5" y1="378.0" y2="388.0" stroke="#e09b00" stroke-width="2" stroke-opacity="1"/>
+<line x1="640.3" x2="640.3" y1="378.0" y2="388.0" stroke="#e09b00" stroke-width="2" stroke-opacity="1"/>
+<rect x="583.2" y="377.0" width="12" height="12" fill="#e09b00" stroke="#fff" stroke-width="2"/>
+<line x1="570.1" x2="615.5" y1="400.0" y2="400.0" stroke="#e09b00" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="570.1" x2="570.1" y1="395.0" y2="405.0" stroke="#e09b00" stroke-width="2" stroke-opacity="1"/>
+<line x1="615.5" x2="615.5" y1="395.0" y2="405.0" stroke="#e09b00" stroke-width="2" stroke-opacity="1"/>
+<circle cx="596.8" cy="400.0" r="6" fill="#fff" stroke="#e09b00" stroke-width="2.5"/>
+<circle cx="902" cy="391.0" r="10" fill="#e09b00"/><text x="902" y="396.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">!</text>
+<text x="922" y="396.0" font-size="14" font-weight="700" fill="#1f1f1f">Some concerns</text>
+<text x="1046" y="396.0" font-size="12.5" fill="#5f5f5f">2 of 3 areas agree</text>
+<text x="34" y="433.0" font-size="13" fill="#1f1f1f">direct 0.67 (0.50 to 0.90)</text>
+<text x="34" y="450.0" font-size="13" fill="#1f1f1f">indirect 1.15 (0.85 to 1.50) · p = 0.04</text>
+<line x1="538.5" x2="640.3" y1="429.0" y2="429.0" stroke="#dc3c3d" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="538.5" x2="538.5" y1="424.0" y2="434.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<line x1="640.3" x2="640.3" y1="424.0" y2="434.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<rect x="583.2" y="423.0" width="12" height="12" fill="#dc3c3d" stroke="#fff" stroke-width="2"/>
+<line x1="630.4" x2="728.8" y1="446.0" y2="446.0" stroke="#dc3c3d" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="630.4" x2="630.4" y1="441.0" y2="451.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<line x1="728.8" x2="728.8" y1="441.0" y2="451.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<circle cx="682.8" cy="446.0" r="6" fill="#fff" stroke="#dc3c3d" stroke-width="2.5"/>
+<circle cx="902" cy="437.0" r="10" fill="#dc3c3d"/><text x="902" y="442.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✕</text>
+<text x="922" y="442.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="442.0" font-size="12.5" fill="#5f5f5f">1 of 3 areas agrees</text>
+<text x="34" y="479.0" font-size="13" fill="#1f1f1f">direct 0.62 (0.50 to 0.78)</text>
+<text x="34" y="496.0" font-size="13" fill="#1f1f1f">indirect 1.20 (0.90 to 1.60) · p = 0.04</text>
+<line x1="538.5" x2="615.5" y1="475.0" y2="475.0" stroke="#dc3c3d" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="538.5" x2="538.5" y1="470.0" y2="480.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<line x1="615.5" x2="615.5" y1="470.0" y2="480.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<rect x="569.8" y="469.0" width="12" height="12" fill="#dc3c3d" stroke="#fff" stroke-width="2"/>
+<line x1="640.3" x2="740.0" y1="492.0" y2="492.0" stroke="#dc3c3d" stroke-width="2.5" stroke-opacity="1" stroke-linecap="round"/>
+<line x1="640.3" x2="640.3" y1="487.0" y2="497.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<line x1="740.0" x2="740.0" y1="487.0" y2="497.0" stroke="#dc3c3d" stroke-width="2" stroke-opacity="1"/>
+<circle cx="690.1" cy="492.0" r="6" fill="#fff" stroke="#dc3c3d" stroke-width="2.5"/>
+<circle cx="902" cy="483.0" r="10" fill="#dc3c3d"/><text x="902" y="488.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✕</text>
+<text x="922" y="488.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="488.0" font-size="12.5" fill="#5f5f5f">no area agrees</text>
+<rect x="0" y="512" width="1400" height="30" fill="#fff"/><text x="24" y="534" font-size="14" font-weight="700" fill="#1f1f1f">Only indirect evidence: the global (design-by-treatment) inconsistency test</text><line x1="24" x2="1376" y1="542" y2="542" stroke="#e7e7e7"/>
+<text x="34" y="574.0" font-size="13" fill="#1f1f1f">indirect only 0.70 (0.50 to 0.95) · global p = 0.30</text>
+<line x1="538.5" x2="649.7" y1="569.0" y2="569.0" stroke="#0aac23" stroke-width="2.5" stroke-dasharray="4,3"/>
+<rect x="590.8" y="563.0" width="12" height="12" fill="#0aac23" stroke="#fff" stroke-width="2"/>
+<circle cx="902" cy="569.0" r="10" fill="#0aac23"/><text x="902" y="574.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
+<text x="922" y="574.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="574.0" font-size="12.5" fill="#5f5f5f">global p &gt; 0.10</text>
+<text x="34" y="620.0" font-size="13" fill="#1f1f1f">indirect only 0.70 (0.50 to 0.95) · global p = 0.07</text>
+<line x1="538.5" x2="649.7" y1="615.0" y2="615.0" stroke="#e09b00" stroke-width="2.5" stroke-dasharray="4,3"/>
+<rect x="590.8" y="609.0" width="12" height="12" fill="#e09b00" stroke="#fff" stroke-width="2"/>
+<circle cx="902" cy="615.0" r="10" fill="#e09b00"/><text x="902" y="620.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">!</text>
+<text x="922" y="620.0" font-size="14" font-weight="700" fill="#1f1f1f">Some concerns</text>
+<text x="1046" y="620.0" font-size="12.5" fill="#5f5f5f">0.05 &lt; global p ≤ 0.10</text>
+<text x="34" y="666.0" font-size="13" fill="#1f1f1f">indirect only 0.70 (0.50 to 0.95) · global p = 0.02</text>
+<line x1="538.5" x2="649.7" y1="661.0" y2="661.0" stroke="#dc3c3d" stroke-width="2.5" stroke-dasharray="4,3"/>
+<rect x="590.8" y="655.0" width="12" height="12" fill="#dc3c3d" stroke="#fff" stroke-width="2"/>
+<circle cx="902" cy="661.0" r="10" fill="#dc3c3d"/><text x="902" y="666.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✕</text>
+<text x="922" y="666.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="666.0" font-size="12.5" fill="#5f5f5f">global p ≤ 0.05</text>
+<text x="34" y="712.0" font-size="13" fill="#1f1f1f">indirect only 0.70 (0.50 to 0.95) · no global test</text>
+<line x1="538.5" x2="649.7" y1="707.0" y2="707.0" stroke="#dc3c3d" stroke-width="2.5" stroke-dasharray="4,3"/>
+<rect x="590.8" y="701.0" width="12" height="12" fill="#dc3c3d" stroke="#fff" stroke-width="2"/>
+<circle cx="902" cy="707.0" r="10" fill="#dc3c3d"/><text x="902" y="712.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✕</text>
+<text x="922" y="712.0" font-size="14" font-weight="700" fill="#1f1f1f">Major concerns</text>
+<text x="1046" y="712.0" font-size="12.5" fill="#5f5f5f">no global test (no closed loop)*</text>
+<rect x="0" y="736" width="1400" height="30" fill="#fff"/><text x="24" y="758" font-size="14" font-weight="700" fill="#1f1f1f">Only direct evidence</text><line x1="24" x2="1376" y1="766" y2="766" stroke="#e7e7e7"/>
+<text x="34" y="798.0" font-size="13" fill="#1f1f1f">direct only 0.70 (0.50 to 0.95)</text>
+<line x1="538.5" x2="649.7" y1="793.0" y2="793.0" stroke="#0aac23" stroke-width="2.5" stroke-dasharray="4,3"/>
+<rect x="590.8" y="787.0" width="12" height="12" fill="#0aac23" stroke="#fff" stroke-width="2"/>
+<circle cx="902" cy="793.0" r="10" fill="#0aac23"/><text x="902" y="798.0" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">✓</text>
+<text x="922" y="798.0" font-size="14" font-weight="700" fill="#1f1f1f">No concerns</text>
+<text x="1046" y="798.0" font-size="12.5" fill="#5f5f5f">the network estimate is the direct estimate**</text>
+</svg>

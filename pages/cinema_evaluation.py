@@ -15,7 +15,7 @@ from assets.Tabs.saveload_modal_button import saveload_modal
 from assets.dropdowns_values import CIN_Dropdown_graphlayout
 from assets.cytoscape_styleesheeet import get_stylesheet
 from tools.layouts_KT import kt_network_tools
-from tools.ui_components import graph_download_button, graph_config, zoom_buttons
+from tools.ui_components import graph_download_button, graph_config, zoom_buttons, panel_action
 from tools.functions_cinema_eval import RULES, LEVELS, DEFAULT_THRESHOLDS, DOMAINS, NOLOOP_CHOICES
 from pages.CINeMA import CINEMA_DOMAINS
 from tools.cinema_rb_ui import rb_box, rb_info, rb_setup_box, register as register_rb
@@ -339,7 +339,9 @@ def _est_box(box):
             html.Div([*_expand_buttons("domain", box),
                       graph_download_button(f"#cinema-{box}-fig", "imprecision" if box == "imp"
                                             else "heterogeneity_incoherence"),
-                      zoom_buttons(f"#cinema-{box}-fig")],
+                      zoom_buttons(f"#cinema-{box}-fig"),
+                      # the rules in a figure, every situation (assets/cinema_rules)
+                      panel_action("/assets/icons/rules.svg", "Rules explained", f"cinema_{box}_rules_open")],
                      className="cinema-box-actions"),
             *([toggle] if toggle is not None else []),
             html.Div(head, className="cinema-box-head"),
@@ -399,12 +401,35 @@ info_modal = dbc.Modal(
     id="cinema-info-modal", is_open=False, scrollable=True, centered=True,
     modal_class_name="nma-modal nma-help-modal",
 )
+# "Rules explained": the rules of imprecision, heterogeneity or incoherence in a figure with every situation
+RULES_FIGS = {
+    "imp": ("Imprecision", "imprecision.svg"),
+    "het": ("Heterogeneity", "heterogeneity.svg"),
+    "inc": ("Incoherence", "incoherence.svg"),
+}
+rules_modal = dbc.Modal(
+    [
+        dbc.ModalHeader(html.Div([html.Span("Rules explained", className="ui-eyebrow"),
+                                  html.H2("", id="cinema-rules-title", className="nma-modal-title")])),
+        dbc.ModalBody([
+            html.P("Every possible situation and its judgement, as NMAstudio applies the rules. The figure is "
+                   "illustrated with an odds ratio and a smallest worthwhile difference of 0.2 (range of "
+                   "equivalence 0.80 to 1.25); your evaluation uses the effect measure and the smallest worthwhile "
+                   "difference set above.", className="cinema-rules-note"),
+            html.Img(id="cinema-rules-img", src="", alt="", className="cinema-rules-img"),
+        ]),
+        dbc.ModalFooter(html.Button("Close", id="cinema-rules-close", n_clicks=0, className="ui-button")),
+    ],
+    id="cinema-rules-modal", is_open=False, size="xl", scrollable=True, centered=True,
+    modal_class_name="nma-modal cinema-rules-modal",
+)
 dash.register_page(__name__, path=EVAL_PATH, name="CINeMA evaluation", title="CINeMA evaluation")
 
 
 layout = html.Div(id="cinema-eval-page", className="nma-modern cinema-page cinema-eval-page", children=[
                     dcc.Location(id="cinema_eval_location"),
                     info_modal,
+                    rules_modal,
                     html.Div(
                         [
                             html.Div(
@@ -944,6 +969,28 @@ def cinema_info(_buttons, _close):
         raise PreventUpdate
     title, body = _info_content(trig["index"])
     return True, title, body
+
+
+# "Rules explained": the figure of the box (the bottom box: heterogeneity or incoherence, as its toggle)
+@callback(
+    Output("cinema-rules-modal", "is_open"),
+    Output("cinema-rules-title", "children"),
+    Output("cinema-rules-img", "src"),
+    Output("cinema-rules-img", "alt"),
+    Input("cinema_imp_rules_open", "n_clicks"),
+    Input("cinema_hi_rules_open", "n_clicks"),
+    Input("cinema-rules-close", "n_clicks"),
+    State("cinema_hi_mode", "value"),
+    prevent_initial_call=True,
+)
+def cinema_rules(_imp, _hi, _close, hi_mode):
+    trig = ctx.triggered_id
+    if trig == "cinema-rules-close":
+        return False, no_update, no_update, no_update
+    if not ctx.triggered or not ctx.triggered[0]["value"]:
+        raise PreventUpdate
+    title, fig = RULES_FIGS["imp" if trig == "cinema_imp_rules_open" else (hi_mode or "het")]
+    return True, title, f"/assets/cinema_rules/{fig}", f"{title}: the rules of the judgements, every situation"
 
 
 # "Expand window" / "Reduce window": the network box or the domain boxes across the full width (the other below),

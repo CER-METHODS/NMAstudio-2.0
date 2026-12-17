@@ -1226,7 +1226,7 @@ input[type=button].btn-block, input[type=reset].btn-block, input[type=submit].bt
 /* modal */
 
 .modal-open{overflow:hidden}.modal-open .modal{overflow-x:hidden;overflow-y:auto}
-.modal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1050;display:none;overflow:hidden;outline:0}
+.modal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1500;display:none;overflow:hidden;outline:0}
 .modal-dialog{position:relative;width:auto;margin:.5rem;pointer-events:none}
 .modal.fade .modal-dialog{transition:-webkit-transform .3s ease-out;transition:transform .3s ease-out;transition:transform .3s ease-out,-webkit-transform .3s ease-out;-webkit-transform:translate(0,-25%);transform:translate(0,-25%)}
 @media screen and (prefers-reduced-motion:reduce){.modal.fade .modal-dialog{transition:none}}
@@ -1238,7 +1238,7 @@ input[type=button].btn-block, input[type=reset].btn-block, input[type=submit].bt
     background-clip:padding-box;
     /* border:1px solid rgba(0,0,0,.2); */
     border-radius:.3rem;outline:0}
-.modal-backdrop{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1040;background-color: #1a1818
+.modal-backdrop{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1490;background-color: #1a1818
 }
 .modal-backdrop.fade{opacity:0}.modal-backdrop.show{opacity:.5}
 .modal-header{display:-ms-flexbox;

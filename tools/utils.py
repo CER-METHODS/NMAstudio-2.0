@@ -61,35 +61,110 @@ import threading
 
 
 class _RLockQueue:
-    """R_LOCK: a reentrant lock (used as "with R_LOCK:"). When a user's request has to wait for the R computation of
-    another user, it says so (tools/r_queue.py: the analysis window shows that the analysis is in the queue)."""
+    """R_LOCK: a reentrant lock (used as "with R_LOCK:") that serves the users first come, first served.
+
+    An analysis ("Run analysis") is a chain of requests (the steps of the analysis window), each with several R calls.
+    With a plain lock every waiting request had the same chance after each R call, so the analyses of many users at
+    once advanced together and all finished at the end. Here:
+    - every user (cookie nma_cid, tools/r_queue.py) has a place in the queue: the time of their first request. Their
+      next requests keep it while they are active (a request within KEEP seconds of the last, and at most MAX_KEEP
+      seconds after they first got R), so the steps of their analysis go before the users who came later;
+    - after a user's request, R is kept for them for RESERVE seconds (only when others are waiting): the time for the
+      browser to send the next step;
+    - requests without a user (none at start-up) take their place when they come.
+    When a request has to wait for another user, it says so, with the number of users ahead (tools/r_queue.py: the
+    analysis window shows it)."""
+
+    KEEP = 30
+    MAX_KEEP = 600
+    RESERVE = 1.0
 
     def __init__(self):
-        self._lock = threading.RLock()
-        self._local = threading.local()
-        self._holder = None   # (the user whose computation has R)
+        import itertools
+        self._cond = threading.Condition(threading.Lock())
+        self._owner = None      # the thread with R
+        self._depth = 0         # (reentrant: its nested "with R_LOCK:")
+        self._holder = None     # the user of that thread
+        self._waiting = []      # [place, order of arrival, thread, user] of the waiting requests
+        self._order = itertools.count()
+        self._places = {}       # user: {"place": time, "last": time, "started": time they first got R, or None}
+        self._reserved = None   # (user, until): R kept for the next step of that user
+
+    def _place(self, cid, now):
+        if cid is None:
+            return now
+        p = self._places.get(cid)
+        active = cid == self._holder or any(w[3] == cid for w in self._waiting)
+        if p and (active or now - p["last"] <= self.KEEP) and (
+                p["started"] is None or now - p["started"] <= self.MAX_KEEP):
+            p["last"] = now
+            return p["place"]
+        self._places[cid] = {"place": now, "last": now, "started": None}
+        return now
+
+    def _ahead(self, entry):
+        """The number of other users before this request (the one with R included)."""
+        cid = entry[3]
+        users = {w[3] if w[3] is not None else ("-", w[1]) for w in self._waiting if w < entry and w[3] != cid}
+        if self._owner is not None and self._holder != cid:
+            users.add(self._holder if self._holder is not None else "-")
+        if self._reserved is not None and self._reserved[0] != cid:   # (between two steps of that user)
+            users.add(self._reserved[0])
+        return len(users)
 
     def __enter__(self):
         from tools import r_queue
-        if not self._lock.acquire(blocking=False):
-            cid = r_queue.client_id()
-            path = r_queue.mark(cid) if cid and cid != self._holder else None
+        import time
+        me = threading.get_ident()
+        cid = r_queue.client_id()
+        with self._cond:
+            if self._owner == me:
+                self._depth += 1
+                return self
+            entry = [self._place(cid, time.time()), next(self._order), me, cid]
+            self._waiting.append(entry)
+            path, got = None, False
             try:
-                self._lock.acquire()
+                while True:
+                    now = time.time()
+                    res = self._reserved
+                    held = res is not None and res[0] != cid and now < res[1]
+                    if self._owner is None and not held and min(self._waiting) is entry:
+                        break
+                    if cid and self._holder != cid or held:
+                        if path is None and cid:
+                            path = r_queue.mark(cid)
+                        if path:
+                            r_queue.update(path, self._ahead(entry))
+                    self._cond.wait(timeout=(res[1] - now) if held else None)
+                got = True
             finally:
+                self._waiting.remove(entry)
                 if path:
                     r_queue.unmark(path)
-        depth = getattr(self._local, "depth", 0)
-        if depth == 0:
-            self._holder = r_queue.client_id()
-        self._local.depth = depth + 1
+                if not got:
+                    self._cond.notify_all()
+            self._owner, self._depth, self._holder, self._reserved = me, 1, cid, None
+            if cid in self._places and self._places[cid]["started"] is None:
+                self._places[cid]["started"] = time.time()
         return self
 
     def __exit__(self, *exc):
-        self._local.depth -= 1
-        if self._local.depth == 0:
-            self._holder = None
-        self._lock.release()
+        import time
+        with self._cond:
+            self._depth -= 1
+            if self._depth == 0:
+                now, cid = time.time(), self._holder
+                if cid in self._places:
+                    self._places[cid]["last"] = now
+                # R kept for this user's next step, when others are waiting for it
+                if cid is not None and any(w[3] != cid for w in self._waiting):
+                    self._reserved = (cid, now + self.RESERVE)
+                self._owner = self._holder = None
+                for k in [k for k, p in self._places.items() if now - p["last"] > self.KEEP and k != cid and
+                          not any(w[3] == k for w in self._waiting)]:
+                    del self._places[k]
+                self._cond.notify_all()
         return False
 
 

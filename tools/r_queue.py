@@ -35,7 +35,8 @@ def client_id():
 
 
 def mark(cid):
-    """The request of user cid waits for R: its file (removed by unmark)."""
+    """The request of user cid waits for R: its file (removed by unmark), with the time it started to wait and the
+    number of users ahead of it (update)."""
     try:
         os.makedirs(BASE, exist_ok=True)
         path = os.path.join(BASE, f"{cid}.{os.getpid()}.{threading.get_ident()}")
@@ -44,6 +45,17 @@ def mark(cid):
         return path
     except OSError:
         return None
+
+
+def update(path, ahead):
+    """The number of users ahead of the waiting request (written by R_LOCK each time the queue moves)."""
+    try:
+        with open(path) as f:
+            since = f.read().split()[0]
+        with open(path, "w") as f:
+            f.write(f"{since} {int(ahead)}")
+    except (OSError, IndexError, ValueError):
+        pass
 
 
 def unmark(path):
@@ -63,15 +75,16 @@ def _alive(pid):
         return True
 
 
-def waiting_since(cid):
-    """When the oldest waiting request of user cid started to wait (time.time()), or None."""
+def waiting_info(cid):
+    """The oldest waiting request of user cid: (when it started to wait (time.time()), the number of users ahead of it
+    or None), or (None, None) when the user is not waiting."""
     if not cid:
-        return None
-    since = None
+        return None, None
+    best = (None, None)
     try:
         names = os.listdir(BASE)
     except OSError:
-        return None
+        return best
     for name in names:
         parts = name.split(".")
         if len(parts) != 3 or parts[0] != cid:
@@ -81,11 +94,20 @@ def waiting_since(cid):
             unmark(path)
             continue
         try:
-            t = os.path.getmtime(path)
-        except OSError:
+            with open(path) as f:
+                vals = f.read().split()
+            t = float(vals[0]) if vals else os.path.getmtime(path)
+            ahead = int(vals[1]) if len(vals) > 1 else None
+        except (OSError, ValueError):
             continue
-        since = t if since is None else min(since, t)
-    return since
+        if best[0] is None or t < best[0]:
+            best = (t, ahead)
+    return best
+
+
+def waiting_since(cid):
+    """When the oldest waiting request of user cid started to wait (time.time()), or None."""
+    return waiting_info(cid)[0]
 
 
 # ---------- the analysis window ----------
@@ -105,13 +127,17 @@ def queue_poll_on(is_open):
     State("analysis_queue_note", "children"),
 )
 def queue_note(_n, is_open, shown):
-    since = waiting_since(client_id()) if is_open else None
+    since, ahead = waiting_info(client_id()) if is_open else (None, None)
     if since is None:
         return None if shown else no_update
     minutes = int((time.time() - since) // 60)
     so_far = f" (waiting for {minutes} min)" if minutes >= 1 else ""
-    return html.Div([html.Span("i", className="ui-note-icon"),
-                     html.Div(f"Another analysis is running on the server{so_far}. Your analysis is in the queue and "
-                              "will continue automatically as soon as that has finished; please keep this window open.",
-                              className="sidde-text")],
+    if ahead and ahead > 1:
+        text = (f"Other analyses are running on the server: {ahead} are ahead of yours{so_far}. Your analysis is in "
+                "the queue (first come, first served) and will continue automatically when its turn comes; please "
+                "keep this window open.")
+    else:
+        text = (f"Another analysis is running on the server{so_far}. Your analysis is next in the queue and will "
+                "continue automatically as soon as that has finished; please keep this window open.")
+    return html.Div([html.Span("i", className="ui-note-icon"), html.Div(text, className="sidde-text")],
                     className="ui-note sidde-status nma-queue-note")
