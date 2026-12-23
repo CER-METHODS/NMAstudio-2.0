@@ -11,8 +11,9 @@ install_if_missing <- function(p) {
   if (!requireNamespace(p, quietly = TRUE)) install.packages(p, repos = repos)
 }
 
-# CRAN packages (digest: keys of the model cache in all_R_functions.R)
-invisible(sapply(c("meta", "metafor", "dplyr", "tidyverse", "digest"), install_if_missing))
+# CRAN packages (digest: keys of the model cache in all_R_functions.R; brglm2: penalised likelihood,
+# netmetabin(method = "LRP"), which stops without it)
+invisible(sapply(c("meta", "metafor", "dplyr", "tidyverse", "digest", "brglm2"), install_if_missing))
 
 # netmeta at the version above, from the CRAN archive (install.packages() would install the latest)
 if (!requireNamespace("netmeta", quietly = TRUE) ||
