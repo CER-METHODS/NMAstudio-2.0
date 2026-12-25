@@ -207,8 +207,10 @@ def _versions():
         from tools.utils import R_LOCK
         with R_LOCK:  # one R call at a time
             r_version = str(ro.r("R.version.string")[0])
-            netmeta_v = str(ro.r('as.character(utils::packageVersion("netmeta"))')[0])
-            meta_v = str(ro.r('as.character(utils::packageVersion("meta"))')[0])
+            # (the versions loaded in this R session, which are the ones used: packageVersion() would give the
+            # installed ones, newer after an update until the app is restarted)
+            netmeta_v = str(ro.r('as.character(getNamespaceVersion("netmeta"))')[0])
+            meta_v = str(ro.r('as.character(getNamespaceVersion("meta"))')[0])
         return r_version, netmeta_v, meta_v
     except Exception:
         return None, None, None
@@ -262,10 +264,11 @@ def _uploaded_steps(source, n):
 
 
 def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None, cinema=None,
-                   analysis_opts=None, split_methods=None):
+                   analysis_opts=None, split_methods=None, versions=None):
     """The R script. analysis_opts: {outcome index: the options of the analysis run for it} (Set up analysis);
     split_methods: {outcome index: the method of the split of direct and indirect evidence used in the end, e.g.
-    back-calculation when SIDDE took too long}."""
+    back-calculation when SIDDE took too long}; versions: the R and package versions and the date of "Run analysis"
+    (net_data["analysis_versions"], pages/setup_analysis.py; absent for projects run before they were kept)."""
     src = _r_source()
     r_version, netmeta_v, meta_v = _versions()
     n = max(1, int(num_outcomes or 1))
@@ -280,9 +283,22 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title, sourc
     ]
     if title:
         lines.append(f"# Project: {title}")
-    lines.append(f"# Created: {today}")
-    if r_version:
-        lines.append(f"# {r_version}; netmeta {netmeta_v}; meta {meta_v}")
+    lines.append(f"# Code created: {today}")
+    now = f"{r_version}; netmeta {netmeta_v}; meta {meta_v}" if r_version else None
+    if uploaded:
+        if now:
+            lines.append(f"# {now}")
+    elif isinstance(versions, dict) and versions.get("r"):
+        run = f"{versions['r']}; netmeta {versions.get('netmeta')}; meta {versions.get('meta')}"
+        lines.append(f"# Analysis run: {versions.get('date') or 'date not recorded'}, with {run}")
+        if now and now != run:
+            lines += [f"# R and packages now: {now}",
+                      "# (running this code with these versions may give slightly different results)"]
+    else:
+        lines.append("# R and package versions of the analysis: not recorded (analysis run before NMAstudio kept them;")
+        lines.append("# run the analysis again to record them)")
+        if now:
+            lines.append(f"# R and packages now: {now}")
     if uploaded:
         lines += [
             "#",
@@ -521,7 +537,8 @@ def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_n
     try:
         df = _analysis_data(net_data)
         opts, how = _run_options(net_data, df, num_outcomes, settings, netsplit_all)
-        code = build_r_script(df, num_outcomes, outcome_names, league, title, source, cinema, opts, how)
+        code = build_r_script(df, num_outcomes, outcome_names, league, title, source, cinema, opts, how,
+                              net_data.get("analysis_versions") if isinstance(net_data, dict) else None)
     except Exception as e:  # never leave the window empty
         return True, "", f"The R code could not be put together: {e}"
     if isinstance(source, dict) and source.get("results") == "uploaded":

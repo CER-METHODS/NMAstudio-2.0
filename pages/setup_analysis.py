@@ -1565,6 +1565,17 @@ def run_default_analysis(n, net_data, framework, settings, names, cinema_eval=No
         new_net["analysis_opts"] = {str(j): options_for(settings, new_df, j) for j in range(len(keep))}
     except Exception as e:
         print(f"[Run analysis] analysis_opts: {type(e).__name__}: {e}")
+    # the R and package versions of this run, for the header of "See R code" (tools/r_code.py)
+    try:
+        import datetime
+        from tools.r_code import _versions
+        r_v, netmeta_v, meta_v = _versions()
+        new_net.pop("analysis_versions", None)
+        if r_v:
+            new_net["analysis_versions"] = {"date": datetime.date.today().isoformat(), "r": r_v,
+                                            "netmeta": netmeta_v, "meta": meta_v}
+    except Exception as e:
+        print(f"[Run analysis] analysis_versions: {type(e).__name__}: {e}")
     note = _methods_note(settings, names_all, keep, split)
     change = {k: settings[k] for k in ("seen_outcomes", "used") if k in settings}
     return ([True] + [None] * len(_STEPS) + [None] * len(_STEPS)   # results of NMAstudio

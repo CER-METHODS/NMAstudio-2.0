@@ -1,8 +1,16 @@
 # Updating netmeta to 3.9 on the NREC server
 
-> **Status: postponed.** NMAstudio stays on netmeta 3.7-0 for now (pinned in `init.R`). These steps are kept for when
-> the update is decided. Before following them, change `init.R` back to install the latest netmeta together with
-> Rhdf5lib (Bioconductor) and BigDataStatMeth.
+> **Status (24 December 2026): decided.** The whole app was tested with netmeta 3.9-0 (analysis, binary methods,
+> Results, CINeMA, NMA-KIT, imported results). `init.R` now installs netmeta 3.9-0 or later, with Rhdf5lib
+> (Bioconductor) and BigDataStatMeth.
+>
+> **The NREC server differs from the generic steps below:** the app runs as the systemd service `nmaapp`
+> (gunicorn), and R comes from the conda environment `nma`, whose packages are installed from R. There:
+>
+> 1. Rhdf5lib: done (BiocManager).
+> 2. `MAKEFLAGS=-j4 /home/cloud-user/miniconda3/envs/nma/bin/Rscript -e 'install.packages(c("BigDataStatMeth", "netmeta"), repos = "https://cloud.r-project.org")'`
+>    (with meta first if it is older than 9.0).
+> 3. `sudo systemctl restart nmaapp`, when no one is using the app.
 
 netmeta 3.9 fixes results that NMAstudio reports:
 
