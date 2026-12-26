@@ -131,11 +131,17 @@ class _RLockQueue:
                     held = res is not None and res[0] != cid and now < res[1]
                     if self._owner is None and not held and min(self._waiting) is entry:
                         break
-                    if cid and self._holder != cid or held:
-                        if path is None and cid:
+                    # (waiting for other users only: not while only this user's own requests are before this one,
+                    # e.g. the next step of the same analysis just after the previous one ended)
+                    ahead = self._ahead(entry) if cid else 0
+                    if ahead > 0:
+                        if path is None:
                             path = r_queue.mark(cid)
                         if path:
-                            r_queue.update(path, self._ahead(entry))
+                            r_queue.update(path, ahead)
+                    elif path:
+                        r_queue.unmark(path)
+                        path = None
                     self._cond.wait(timeout=(res[1] - now) if held else None)
                 got = True
             finally:

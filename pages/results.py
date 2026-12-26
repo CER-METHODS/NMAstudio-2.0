@@ -187,10 +187,10 @@ layout = html.Div(
                             # not start the analysis steps when the analysis window opened
                             # back to the import with the dataset and choices filled in (pages/setup.py restore_import)
                             tutorial_button("results", "results"),   # the tutorial video (tools/tutorial_videos.py)
-                            html.A("Import additional data", href="/setup?edit=1",
+                            html.A("Update data import", href="/setup?edit=1",
                                    className="ui-button-secondary results-analysis-link",
-                                   title="Add outcomes, optional variables or effect modifiers to the imported "
-                                         "data, without starting from the beginning"),
+                                   title="Add outcomes, variables, effect modifiers or datasets, replace a file or "
+                                         "correct the data, with every choice of the import filled in"),
                             saveload_modal,
                         ], className="ui-hero-actions"),
                     ],
@@ -1578,10 +1578,20 @@ def update_boxplot(scatter, value, edges, net_data, outcome_idx=0):
 ### ----------------------------------  DATA TABLE, LEAGUE TABLE CALLBACKS ---------------------------------- ###
 
 
+def _grid(rows, cols):
+    """Records and DataTable columns ([{"name", "id"}]) as AG Grid rows and column definitions."""
+    if not isinstance(cols, list) or not cols:
+        return [], []
+    ids = [c.get("id") for c in cols]
+    defs = [{"field": f"c{i}", "headerName": str(c.get("name", c.get("id")))} for i, c in enumerate(cols)]
+    return [{f"c{i}": r.get(k) for i, k in enumerate(ids)} for r in (rows or [])], defs
+
+
+
 @callback(
     [
-        Output("datatable-upload-container", "data"),
-        Output("datatable-upload-container", "columns"),
+        Output("datatable-upload-container", "rowData"),
+        Output("datatable-upload-container", "columnDefs"),
         Output("datatable-upload-container-expanded", "data"),
         Output("datatable-upload-container-expanded", "columns"),
         # Output('league_table', 'children'),
@@ -1597,8 +1607,8 @@ def update_boxplot(scatter, value, edges, net_data, outcome_idx=0):
         Output("slider-year", "disabled"),
         Output("slider-container", "style"),
         # Output('data_and_league_table_DATA', 'data'),
-        Output("datatable-raw-container", "data"),
-        Output("datatable-raw-container", "columns"),
+        Output("datatable-raw-container", "rowData"),
+        Output("datatable-raw-container", "columnDefs"),
     ],
     [
         Input("slider-year", "value"),
@@ -1620,7 +1630,15 @@ def update_boxplot(scatter, value, edges, net_data, outcome_idx=0):
     State("raw_data_STORAGE", "data"),
     prevent_initial_call=False,  # Run on page load to populate tables with stored data
 )
-def updateput(
+def updateput(*args):
+    """The data tables (Converted Data, Imported Data: AG Grid) and the year slider."""
+    out = list(_updateput(*args))
+    out[0], out[1] = _grid(out[0], out[1])
+    out[-2], out[-1] = _grid(out[-2], out[-1])
+    return out
+
+
+def _updateput(
     slider_value,
     store_node,
     store_edge,
@@ -2719,6 +2737,14 @@ clientside_callback(
         if (exports.some(function(b) { return b.id === 'btn-netsplit-all'; })) {
             exports = exports.filter(function(b) { return !b.closest('#consistency-table'); });
         }
+        // data grids (AG Grid, Converted / Imported Data): their CSV export
+        var grids = ['datatable-upload-container', 'datatable-raw-container'].filter(function(id) {
+            var g = document.getElementById(id); return g && box.contains(g) && g.offsetParent !== null;
+        });
+        if (grids.length) {
+            grids.forEach(function(id) { window.dash_clientside.set_props(id, {exportDataAsCsv: true}); });
+            return window.dash_clientside.no_update;
+        }
         if (exports.length) {
             // data tables (dash_table): switch their built-in export to the chosen table format first
             // (only tables that already have a built-in export: data tables and the consistency table)
@@ -3165,11 +3191,12 @@ def close_network_summary(n_clicks):
 
 @callback(
     Output("download_datatable", "data"),
-    [Input("data-export", "n_clicks"), State("datatable-upload-container", "data")],
+    [Input("data-export", "n_clicks"), State("datatable-upload-container", "rowData"),
+     State("datatable-upload-container", "columnDefs")],
     prevent_initial_call=True,
 )
-def generate_csv(n_nlicks, data):
-    df = pd.DataFrame(data)
+def generate_csv(n_nlicks, data, coldefs=None):
+    df = pd.DataFrame(data or []).rename(columns={c["field"]: c["headerName"] for c in (coldefs or [])})
     return dash.dcc.send_data_frame(df.to_csv, filename="data_wide.csv")
 
 

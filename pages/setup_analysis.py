@@ -204,6 +204,10 @@ layout = html.Div(
                         html.Span("Analysis", className="ui-eyebrow"),
                         html.H2("Setup your analysis", className="ui-heading"),
                         html.P("Each step offers the choices your data allow.", className="ui-intro"),
+                        # (the choices are kept in the project as they are made: analysis_settings_STORAGE)
+                        html.P("Your choices are saved as you make them: you can leave this page and come back. "
+                               "The analysis runs when you click \u201cRun analysis\u201d.",
+                               className="ui-intro analysis-saved-note"),
                     ],
                     className="ui-hero-text",
                 ),
@@ -271,7 +275,7 @@ layout = html.Div(
                         html.Div(className="analysis-r-gutter", **{"aria-hidden": "true"}),
                         html.Pre(className="analysis-r-hl", **{"aria-hidden": "true"}),
                         dcc.Textarea(id="analysis_r_code", value="", spellCheck=False, className="analysis-r-code"),
-                    ], className="analysis-r-editor"),
+                    ], className="analysis-r-editor import-r-editor"),
                     html.Div([
                         html.Button("Apply", id="analysis_r_apply", n_clicks=0, className="ui-button ui-button-accent"),
                         html.Button("Reset to the default analysis", id="analysis_r_reset", n_clicks=0,

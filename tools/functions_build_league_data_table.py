@@ -431,6 +431,11 @@ def __update_output_new(
     # Use helper functions to extract JSON from storage dict
     net_data_json = get_net_data_json(net_data)
     raw_data_json = get_raw_data_json(raw_data)
+    # more than one dataset: the dataset of the outcome shown (tools/multi_data.py)
+    if isinstance(raw_data, dict) and raw_data.get("extra"):
+        from tools.multi_data import raw_json_for_outcome
+        raw_data_json = raw_json_for_outcome(raw_data, net_data if isinstance(net_data, dict) else net_storage,
+                                             outcome_idx) or raw_data_json
     net_data = pd.read_json(net_data_json, orient="split").round(3)
     raw_data = pd.read_json(raw_data_json, orient="split").round(3)
 

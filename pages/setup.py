@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from dash import Input, Output, State, callback, html, dcc, ALL
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
+import dash_ag_grid as dag
 
 from assets.alerts import (  # type: ignore
     R_errors_data,
@@ -34,6 +35,7 @@ from assets.modal_values import options_format  # type: ignore
 
 # modal_checks moved to app.py global layout (dbc.Modal doesn't render in page layouts)
 from tools.tutorial_videos import tutorial_button, tutorial_modal, register_tutorial
+import tools.multi_import_ui as multi_ui  # (more than one dataset: its callbacks)
 from tools.functions_project_setup import (
     __selectbox1_options,
     __update_options,
@@ -166,14 +168,14 @@ layout = html.Div(
                                     src="/assets/icons/reset.png",
                                     className="setup-reset-icon",
                                 ),
-                                "Reset data",
+                                "Start a new project",
                             ],
                             id="reset_project",
                             href="#",
                             className="ui-button-secondary",
                         ),
                         dbc.Tooltip(
-                            "Reset project - uploaded data will be lost",
+                            "Delete the data and results of this project and start again (you can save it first)",
                             placement="top",
                             target="reset_project",
                         ),
@@ -207,10 +209,10 @@ layout = html.Div(
         ),
         # Message shown when uploader is hidden (project loaded): at the top, under the title card
         html.Div(
-            __note("Import additional data: the dataset and the choices of your last import are filled in below. Add "
-                   "outcomes, optional variables or effect modifiers, change any step, or upload an updated file "
+            __note("Update data import: your data and the choices of your last import are filled in below. Add "
+                   "outcomes, optional variables, effect modifiers or datasets, change any step, or replace a file "
                    "(the choices are kept where its columns are the same), then click \u201cSubmit and setup "
-                   "analysis\u201d."),
+                   "analysis\u201d. Nothing changes in your project until you submit."),
             id="import_edit_note",
             className="setup-hidden-message",
             style={"display": "none"},
@@ -225,7 +227,7 @@ layout = html.Div(
         html.Div(
             __note("To upload a new dataset, first reset the project with the Reset data button above. To add outcomes, "
                    "variables or effect modifiers to the dataset already imported, or upload an updated file, use ",
-                   html.A("Import additional data", href="/setup?edit=1"), ". To run a new analysis of the dataset "
+                   html.A("Update data import", href="/setup?edit=1"), ". To run a new analysis of the dataset "
                    "already imported, use ", html.A("Setup new analysis", href="/setup-analysis?new=1"), "."),
             id="uploader-hidden-message",
             className="setup-hidden-message",
@@ -344,6 +346,21 @@ layout = html.Div(
                         __card(
                             "Upload your dataset",
                             [
+                                # (above the upload box, apart from the datasets uploaded) the demonstration dataset and the explanation of its variables
+                                html.P(
+                                    [
+                                        html.Button("Download a demonstration dataset", id="setup_demodata",
+                                                    n_clicks=0, className="setup-upload-link"),
+                                        html.Br(),
+                                        "along with ",
+                                        # (opens in a new tab, as the guide to the formats)
+                                        html.A("an explanation of the included variables",
+                                               href="/assets/variables_explain.pdf", target="_blank",
+                                               id="setup_data_explain", className="setup-upload-link"),
+                                        dcc.Download(id="setup_download_demodata"),
+                                    ],
+                                    className="setup-upload-help",
+                                ),
                                 dcc.Upload(
                                     html.Div(
                                         [
@@ -360,27 +377,35 @@ layout = html.Div(
                                     ),
                                     id="datatable-upload2",
                                     multiple=False,
+                                    accept=".csv,text/csv",   # (the file chooser shows CSV files only)
                                     className="ui-dropzone",
                                 ),
-                                html.P("", id="uploaded_datafile2", className="ui-filename"),
-                                # no dataset yet: the demonstration dataset and the explanation of its variables
-                                html.P(
-                                    [
-                                        html.Button("Download a demonstration dataset", id="setup_demodata",
-                                                    n_clicks=0, className="setup-upload-link"),
-                                        html.Br(),
-                                        "along with ",
-                                        html.Button("an explanation of the included variables",
-                                                    id="setup_data_explain", n_clicks=0,
-                                                    className="setup-upload-link"),
-                                        dcc.Download(id="setup_download_demodata"),
-                                        dcc.Download(id="setup_download_data_explain"),
-                                    ],
-                                    className="setup-upload-help",
-                                ),
+                                html.Div(id="upload_error", className="setup-upload-error"),
+                                html.Div([html.Span(id="ds1_label", className="setup-file-label"),
+                                          html.Span("", id="uploaded_datafile2",
+                                                    className="ui-filename setup-file-name"),
+                                          # (as for the datasets added: another file, or none)
+                                          html.Span([html.Button("Replace", id="ds1_replace", n_clicks=0,
+                                                                 className="setup-upload-link setup-extra-action"),
+                                                     html.Button("Remove", id="ds1_remove", n_clicks=0,
+                                                                 className="setup-upload-link setup-extra-action")],
+                                                    id="ds1_actions", className="setup-file-actions",
+                                                    style={"display": "none"})],
+                                         className="setup-file-row"),
+                                # more datasets (tools/multi_import_ui.py)
+                                multi_ui.upload_block(),
+                                html.P("The files are imported into your project when you click \u201cSubmit and "
+                                       "setup analysis\u201d at the end. Until then they are kept only while this page "
+                                       "is open.", id="upload_keep_note", className="setup-upload-keep",
+                                       style={"display": "none"}),
                             ],
                         ),
-                        __note("The dataset should be uploaded in CSV format."),
+                        __note("The dataset should be uploaded in CSV format. The data can also be in more than "
+                               "one dataset, each with its own format (e.g. the outcomes in one, the effect "
+                               "modifiers in another): add them with \u201cAdd another dataset\u201d. All the "
+                               "datasets must belong to the same network meta-analysis (the same review, studies "
+                               "and interventions): they are put together, matched by study ID and intervention "
+                               "name."),
                     ],
                     className="setup-step",
                     id="upload_original_data",
@@ -392,11 +417,13 @@ layout = html.Div(
                         __card(
                             "Select the format of your dataset",
                             [
+                                html.P(id="ds1_fmt_label", className="setup-extra-title"),
                                 dcc.RadioItems(
                                     id="radio-format",
                                     options=options_format,
                                     className="ui-choices",
                                 ),
+                                html.Div(id="extra_ds_formats"),
                             ],
                         ),
                         __note(
@@ -422,18 +449,26 @@ layout = html.Div(
                             [
                                 html.Div(
                                     [
+                                        # (the next steps start by themselves shortly after the number is typed:
+                                        # a short wait, so that typing "12" does not first make the steps for 1)
                                         dcc.Input(
                                             id="number-outcomes",
                                             className="ui-input setup-input-number",
                                             type="number",
                                             min=1,
+                                            step=1,
+                                            debounce=0.6,
+                                            placeholder="e.g. 3",
                                         ),
+                                        # (no longer shown: "clicked" when a number is entered, so that the steps
+                                        # that start with it work as before)
                                         html.Button(
                                             "OK",
                                             n_clicks=0,
                                             id="num_outcomes_button",
                                             disabled=True,
                                             className="ui-button",
+                                            style={"display": "none"},
                                         ),
                                     ],
                                     className="ui-input-row",
@@ -474,7 +509,7 @@ layout = html.Div(
                                 html.Pre(className="analysis-r-hl", **{"aria-hidden": "true"}),
                                 dcc.Textarea(id="import_r_code", value="", spellCheck=False,
                                              className="analysis-r-code"),
-                            ], className="analysis-r-editor"),
+                            ], className="analysis-r-editor import-r-editor"),
                             html.Div([
                                 html.Button("Submit", id="import_r_submit", n_clicks=0,
                                             className="ui-button ui-button-accent"),
@@ -514,7 +549,9 @@ layout = html.Div(
                     [
                         __card(
                             "Select overall variables",
-                            [html.Div(id="select-box-1"), html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
+                            [html.P(id="ds1_ovr_label", className="setup-extra-title"), html.Div(id="select-box-1"),
+                             html.Div(id="extra_ds_overall"), html.Div(id="extra_ds_optional"),
+                             html.P([html.Span("*", className="ui-required"), " required"], className="setup-required-legend")],
                         ),
                         __note(
                             *__overall_variables_note(None),
@@ -567,7 +604,10 @@ layout = html.Div(
                     [
                         __card(
                             "Select potential effect modifiers",
-                            [html.Div(id="select_effect_modifier")],
+                            [html.P(id="ds1_mod_label", className="setup-extra-title"),
+                             html.Div(id="select_effect_modifier"), html.Div(id="extra_ds_modifiers"),
+                             html.Div(id="effect_modifier_skip_wrap"),   # ("Skip": after the lists of all datasets)
+                             html.Div(id="extra_ds_missing", className="setup-dup-message")],
                         ),
                         __note(
                             'Select the potential effect modifiers you want to check, or tick "Skip".\n'
@@ -584,6 +624,28 @@ layout = html.Div(
                 html.Div(
                     [
                         html.Div(id="setup_treatment_preview", className="setup-treatments"),
+                        # the dataset changed in NMAstudio (tools/import_checks.py): the data editor, another file
+                        html.Div(
+                            [
+                                html.Div(id="imp_edited_note", className="setup-data-edited"),
+                                html.Div(
+                                    [
+                                        html.Button("Edit the data", id="imp_edit_open", n_clicks=0,
+                                                    className="ui-button ui-button-secondary setup-data-button"),
+                                        html.Button("Replace the dataset", id="imp_replace", n_clicks=0,
+                                                    className="ui-button ui-button-secondary setup-data-button"),
+                                        html.Span(id="extra_replace_end", className="setup-data-buttons"),
+                                        html.Button("Download the changed data", id="imp_download_btn",
+                                                    n_clicks=0, style={"display": "none"},
+                                                    className="ui-button ui-button-secondary setup-data-button"),
+                                    ],
+                                    className="setup-data-buttons",
+                                ),
+                                dcc.Download(id="imp_download"),
+                            ],
+                            id="setup_data_actions",
+                            className="setup-data-actions",
+                        ),
                         html.Div(
                             [
                                 html.Button(
@@ -624,6 +686,111 @@ layout = html.Div(
         # Set when the project is reset; a clientside callback then reloads the page so
         # every setup box (uploaded file, format, columns, outcomes...) starts empty again.
         dcc.Store(id="reset_done_RUN", storage_type="memory"),
+        # corrections of the dataset in NMAstudio (tools/import_checks.py): names marked as different by the user,
+        # and the number of cells changed in the file as uploaded (with the fingerprint of the file corrected)
+        dcc.Store(id="imp_ignore_RUN", storage_type="session"),
+        *multi_ui.stores(),
+        dcc.Store(id="imp_edits_RUN", storage_type="session"),
+        dbc.Modal(
+            [
+                dbc.ModalHeader(dbc.ModalTitle("Start a new project?")),
+                dbc.ModalBody(
+                    [
+                        html.P("This deletes everything of the current project from NMAstudio:"),
+                        html.Ul([html.Li("the imported data and the choices of the import;"),
+                                 html.Li("the analysis and its results;"),
+                                 html.Li("the CINeMA evaluation and the NMA-KIT.")], className="setup-confirm-list"),
+                        html.P("To be able to come back to it, save the project first (a file on your computer, "
+                               "which you can load again later)."),
+                    ]
+                ),
+                dbc.ModalFooter(
+                    [
+                        html.Button("Save the project first", id="new_project_save", n_clicks=0,
+                                    className="ui-button ui-button-secondary setup-editor-download"),
+                        html.Button("Cancel", id="new_project_cancel", n_clicks=0,
+                                    className="ui-button ui-button-secondary"),
+                        html.Button("Delete and start a new project", id="new_project_confirm", n_clicks=0,
+                                    className="ui-button setup-danger-button"),
+                    ]
+                ),
+            ],
+            id="new_project_modal",
+            is_open=False,
+            modal_class_name="nma-modal setup-confirm-modal",
+        ),
+        dbc.Modal(
+            [
+                dbc.ModalHeader(dbc.ModalTitle("Edit the data")),
+                dbc.ModalBody(
+                    [
+                        dcc.RadioItems(id="imp_editor_mode", value="table", inline=True,
+                                       options=[{"label": "Table", "value": "table"},
+                                                {"label": html.Span([
+                                                    "R code ",
+                                                    html.Span("(not recommended for non experienced R users)",
+                                                              className="setup-editor-mode-hint")]),
+                                                 "value": "r"}],
+                                       className="ui-choices setup-editor-mode"),
+                        html.P("The changes are made to the copy of the dataset in NMAstudio, not to your file: "
+                               "download the changed data to keep them.", className="setup-editor-note"),
+                        html.Div(
+                            [
+                                dcc.Dropdown(id="imp_editor_ds", clearable=False, value=1,
+                                             className="ui-dropdown setup-editor-ds"),
+                                html.Span("Changes not saved are lost when another dataset is chosen.",
+                                          className="setup-editor-note"),
+                            ],
+                            id="imp_editor_ds_wrap",
+                            className="setup-editor-ds-row",
+                            style={"display": "none"},
+                        ),
+                        # the data in R code (tools/data_r_editor.py): read, not run
+                        html.Div([
+                            html.Div([
+                                html.Div(className="analysis-r-gutter", **{"aria-hidden": "true"}),
+                                html.Pre(className="analysis-r-hl", **{"aria-hidden": "true"}),
+                                dcc.Textarea(id="imp_r_data_code", value="", spellCheck=False,
+                                             className="analysis-r-code"),
+                            ], className="analysis-r-editor setup-data-r-editor"),
+                            html.Div([html.Button("Apply the code", id="imp_r_data_apply", n_clicks=0,
+                                                  className="ui-button ui-button-accent")],
+                                     className="analysis-r-buttons"),
+                            html.Div(id="imp_r_data_msg", className="analysis-r-msg"),
+                        ], id="imp_editor_r_wrap", style={"display": "none"}),
+                        dcc.Store(id="imp_edit_log_RUN", storage_type="memory"),   # (the changes, as R)
+                        dcc.Input(id="imp_editor_search", type="text", placeholder="Search the rows...",
+                                  debounce=False, className="setup-editor-search"),
+                        dag.AgGrid(
+                            id="imp_editor_grid",
+                            rowData=[],
+                            columnDefs=[],
+                            defaultColDef={"minWidth": 90, "editable": True, "filter": True, "sortable": True,
+                                           "resizable": True},
+                            dashGridOptions={"singleClickEdit": True, "stopEditingWhenCellsLoseFocus": True,
+                                             "undoRedoCellEditing": True, "animateRows": False},
+                            style={"height": "62vh", "width": "100%"},
+                            className="ag-theme-alpine",
+                        ),
+                    ]
+                ),
+                dbc.ModalFooter(
+                    [
+                        html.Button("Download this dataset", id="imp_editor_download", n_clicks=0,
+                                    className="ui-button ui-button-secondary setup-editor-download"),
+                        html.Button("Cancel", id="imp_edit_cancel", n_clicks=0,
+                                    className="ui-button ui-button-secondary"),
+                        html.Button("Save the changes", id="imp_edit_save", n_clicks=0,
+                                    className="ui-button ui-button-accent"),
+                    ]
+                ),
+            ],
+            id="imp_editor",
+            size="xl",
+            is_open=False,
+            scrollable=True,
+            modal_class_name="nma-modal setup-editor-modal",
+        ),
     ],
 )
 
@@ -660,12 +827,34 @@ layout = html.Div(
 
 # #Project reset
 @callback(
-    Output("confirm-reset", "displayed"),
+    Output("new_project_modal", "is_open"),
     Input("reset_project", "n_clicks"),
+    Input({"type": "new_project_open", "index": ALL}, "n_clicks"),
+    Input("new_project_cancel", "n_clicks"),
+    Input("new_project_confirm", "n_clicks"),
+    Input("new_project_save", "n_clicks"),
     prevent_initial_call=True,
 )
-def display_confirm(value):
-    return True
+def display_confirm(*_):
+    """"Start a new project": a confirmation (what is deleted, and saving the project first)."""
+    trig = dash.ctx.triggered_id
+    if isinstance(trig, dict) and not dash.ctx.triggered[0].get("value"):
+        raise PreventUpdate
+    return trig == "reset_project" or isinstance(trig, dict)
+
+
+# "Save the project first": the Save / Load window (assets/Tabs/saveload_modal_button.py)
+dash.clientside_callback(
+    """function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        const b = document.getElementById('open_saveload');
+        if (b) { setTimeout(function () { b.click(); }, 300); }
+        return window.dash_clientside.no_update;
+    }""",
+    Output("new_project_save", "title"),
+    Input("new_project_save", "n_clicks"),
+    prevent_initial_call=True,
+)
 
 
 @callback(
@@ -677,13 +866,13 @@ def display_confirm(value):
         Output("graph_settings_STORAGE", "data", allow_duplicate=True),  # network graph options (app.py)
         Output("reset_done_RUN", "data"),
     ],
-    [Input("confirm-reset", "submit_n_clicks")],
+    [Input("confirm-reset", "submit_n_clicks"), Input("new_project_confirm", "n_clicks")],
     [STORAGESTATE],
     prevent_initial_call=True,
 )
-def empty_stt(_nclicks, storagium):
+def empty_stt(_nclicks, confirmed, storagium):
     # Guard: only proceed if user actually clicked (not on initial page load)
-    if not _nclicks or _nclicks == 0:
+    if not _nclicks and not confirmed:
         return [dash.no_update] * (len(STORAGEOUTPUT) + len(SKT_STORAGE_KEYS) + 2)
     # CINeMA evaluation: the contributions and estimates of this project are computed again next time
     try:
@@ -740,6 +929,9 @@ dash.clientside_callback(
     Output("num_outcomes_button", "n_clicks", allow_duplicate=True),
     Output("import_edit_note", "style"),
     Output("import_inferred_note", "style"),
+    Output("extra_ds_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_struct_RUN", "data", allow_duplicate=True),
+    Output("imp_edit_log_RUN", "data", allow_duplicate=True),
     Input("setup_page_location", "search"),
     State("raw_data_STORAGE", "data"),
     State("import_settings_STORAGE", "data"),
@@ -752,13 +944,13 @@ dash.clientside_callback(
 def restore_import(search, raw_data, settings, net_data, n_out, names, modifiers):
     hidden = {"display": "none"}
     if "edit=1" not in str(search or "") or not isinstance(raw_data, dict) or not raw_data.get("data"):
-        return [dash.no_update] * 6 + [hidden, hidden]
+        return [dash.no_update] * 6 + [hidden, hidden, dash.no_update, dash.no_update, dash.no_update]
     import base64
     import io
     try:
         df = pd.read_json(io.StringIO(raw_data["data"]), orient="split")
     except ValueError:
-        return [dash.no_update] * 6 + [hidden, hidden]
+        return [dash.no_update] * 6 + [hidden, hidden, dash.no_update, dash.no_update, dash.no_update]
     contents = "data:text/csv;base64," + base64.b64encode(df.to_csv(index=False).encode("utf-8")).decode()
     settings = settings if isinstance(settings, dict) else {}
     if not settings.get("format") and net_data:
@@ -772,9 +964,23 @@ def restore_import(search, raw_data, settings, net_data, n_out, names, modifiers
             print(f"[import additional data] choices could not be reconstructed: {e}")
     stem = str(settings.get("filename") or "dataset").rsplit(".", 1)[0]
     n = settings.get("n")
+    # the datasets added (more than one dataset), with their choices
+    extra = []
+    chosen = {e.get("id"): e for e in (settings.get("extra") or []) if isinstance(e, dict)}
+    for e in raw_data.get("extra") or []:
+        try:
+            edf = pd.read_json(io.StringIO(e["data"]), orient="split")
+        except (ValueError, KeyError):
+            continue
+        c = chosen.get(e.get("id"), e)
+        extra.append({"id": e["id"], "filename": e.get("filename"), "format": c.get("format"),
+                      "overall": c.get("overall") or [], "mods": c.get("mods") or [],
+                      "contents": "data:text/csv;base64," + base64.b64encode(
+                          edf.to_csv(index=False).encode("utf-8")).decode()})
     return (contents, f"{stem}.csv", settings or None, settings.get("format") or dash.no_update,
             str(n) if n else dash.no_update, 1 if n else dash.no_update, {"display": "block"},
-            {"display": "block"} if settings.get("inferred") else hidden)
+            {"display": "block"} if settings.get("inferred") else hidden,
+            extra, [[d["id"], d["filename"], len(d["contents"])] for d in extra], list(settings.get("edits") or []))
 
 
 # (after a project is loaded, Results opens: clientside callback in assets/Tabs/saveload_modal_button.py,
@@ -836,12 +1042,16 @@ def update_options(
     ],
     State("import_edit_RUN", "data"),
     State("radio-format", "value"),
+    State("extra_ds_RUN", "data"),
 )
-def update_outcomes_type(number_outcomes, click, preset=None, data_format=None):
+def update_outcomes_type(number_outcomes, click, preset=None, data_format=None, extra=None):
+    # (time-to-event: effect estimates, in this dataset or in one added)
+    if any(d.get("format") == "iv" for d in multi_ui.extras(extra)):
+        data_format = "iv"
     return __outcomes_type(number_outcomes, click, preset, data_format)
 
 
-# Step 7: outcomes for the league table - opens once every outcome has a type (only for 3+ outcomes)
+# Step 7 (never shown): the outcomes of the league table for two outcomes, always the first two
 @callback(
     [
         Output("outcomes_primary", "children"),
@@ -863,28 +1073,18 @@ def update_outcomes_type(number_outcomes, click, preset=None, data_format=None):
 )
 def update_primary_outcomes(number_outcomes, outcometype, dataselectors, names, primary, skip, preset=None,
                             data_format=None):
+    """The two outcomes of the league table for two outcomes: always the first two (the step is never shown; on the
+    Results page the table can be made for any other two outcomes). The step's hidden checklists carry that choice,
+    so the following steps and the analysis work as before."""
     hidden = {"display": "none", "justifyContent": "center"}
-    overall = _overall_ok(data_format, dataselectors)
     trig = dash.callback_context.triggered_id
     if isinstance(trig, dict) and trig.get("type") == "dataselectors_1":
-        # the overall variables changed: the step shown or hidden, its choices kept
-        n = int(number_outcomes) if number_outcomes else 0
-        show = overall and n > 2 and bool(outcometype) and all(outcometype)
-        return dash.no_update, _shown(show), _shown(show)
+        raise PreventUpdate   # (the overall variables changed: nothing to show)
     n = int(number_outcomes) if number_outcomes else 0
-    # "Import additional data": the two outcomes chosen in the last import, until the user chooses
-    if preset and not any(primary or []) and preset.get("league"):
-        primary = preset.get("league")
-    if n in (1, 2):
-        # Nothing to choose: with 2 outcomes both go in the combined league table,
-        # with 1 there is no combined table. The step stays hidden but its checklists
-        # carry that choice, so the following steps and the analysis work as before.
-        primary, skip = ([[0, 1]], [[]]) if n == 2 else ([[]], [["no"]])
-        children, _, _ = __primaryout_selection(n, outcometype, names, primary, skip)
-        return children, hidden, hidden
-    children, conn, step = __primaryout_selection(number_outcomes, outcometype, names, primary, skip)
-    # (shown after the overall variables, step 6)
-    return (children, conn, step) if overall else (children, hidden, hidden)
+    # 2 or more outcomes: the first two; 1: no table for two outcomes
+    primary, skip = ([[0, 1]], [[]]) if n >= 2 else ([[]], [["no"]])
+    children, _, _ = __primaryout_selection(n, outcometype, names, primary, skip)
+    return children, hidden, hidden
 
 
 def _name_typed_or_stop(n_names):
@@ -964,14 +1164,64 @@ def update_outcome_panel_labels(names):
         State("datatable-upload2", "filename"),
         State({"type": "nameoutcomes", "index": ALL}, "value"),
         State("import_edit_RUN", "data"),
+        Input("extra_ds_struct_RUN", "data"),   # (a dataset added or removed: the "Dataset" choice of each outcome)
+        State("extra_ds_RUN", "data"),
+        State({"type": "outcome_dataset", "index": ALL}, "value"),
     ],
 )
 def update_variable_selection(
-    number_outcomes, outcometype, data_format, contents, filename, names, preset=None
+    number_outcomes, outcometype, data_format, contents, filename, names, preset=None, _struct=None, extra=None,
+    ds_values=None
 ):
     return __variable_selection(
-        number_outcomes, outcometype, data_format, contents, filename, names, preset
+        number_outcomes, outcometype, data_format, contents, filename, names, preset, extra, ds_values
     )
+
+
+# another dataset chosen for an outcome: its fields are those of that dataset (format, columns guessed)
+@callback(
+    Output({"type": "outcomevars", "index": dash.MATCH}, "children"),
+    Input({"type": "outcome_dataset", "index": dash.MATCH}, "value"),
+    State({"type": "outcometype", "index": ALL}, "value"),
+    State({"type": "nameoutcomes", "index": ALL}, "value"),
+    State("radio-format", "value"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("extra_ds_RUN", "data"),
+    prevent_initial_call=True,
+)
+def outcome_dataset_fields(k, types, names, fmt1, contents, filename, extra):
+    from tools.functions_project_setup import outcome_field_names, outcome_grid, guess_outcome_variables
+    from tools.utils import parse_contents
+    i = int(dash.ctx.triggered_id["index"])
+    if i >= len(types or []):
+        raise PreventUpdate
+    if k in (None, 1):
+        cols, fmt = list(parse_contents(contents, filename).columns), fmt1
+    else:
+        d = next((d for d in multi_ui.extras(extra) if d["id"] == k), None)
+        if d is None:
+            raise PreventUpdate
+        cols, fmt = multi_ui.columns_of(d), d.get("format")
+    name = names[i] if i < len(names or []) else None
+    guess = guess_outcome_variables(cols, fmt, types[i], name, len(types) == 1)
+    return outcome_grid(i, outcome_field_names(fmt, types[i]), [{"label": c, "value": c} for c in cols],
+                        lambda j: guess[j] if j < len(guess) else None)
+
+
+# the labels "Dataset 1 (file)" in the steps of each dataset, with more than one dataset
+@callback(
+    Output("ds1_fmt_label", "children"),
+    Output("ds1_ovr_label", "children"),
+    Output("ds1_mod_label", "children"),
+    Input("extra_ds_struct_RUN", "data"),
+    Input("datatable-upload2", "filename"),
+)
+def ds1_labels(struct, filename):
+    if not struct:
+        return None, None, None
+    lab = html.B(multi_ui.dataset_label(1, filename))
+    return lab, lab, lab
 
 
 @callback(
@@ -983,9 +1233,12 @@ def update_variable_selection(
     State("datatable-upload2", "contents"),
     State("datatable-upload2", "filename"),
     State("import_edit_RUN", "data"),
+    State({"type": "outcome_dataset", "index": ALL}, "value"),
+    State("extra_ds_RUN", "data"),
     prevent_initial_call=True,
 )
-def guess_variables_from_names(names, values, outcometype, data_format, contents, filename, editing):
+def guess_variables_from_names(names, values, outcometype, data_format, contents, filename, editing, ds_values=None,
+                               extra=None):
     """An outcome name typed after its variables appeared: its empty variable fields are filled with the
     columns named after it (e.g. rPASI90, nPASI90). Fields already chosen are never changed."""
     from tools.functions_project_setup import guess_outcome_variables
@@ -1003,7 +1256,10 @@ def guess_variables_from_names(names, values, outcometype, data_format, contents
         if i not in cache:
             name = names[i] if i < len(names) else None
             otype = outcometype[i] if i < len(outcometype or []) else None
-            cache[i] = guess_outcome_variables(columns, data_format, otype, name, len(names) == 1) if name else []
+            ds_k = (list(ds_values or []) + [1] * (i + 1))[i] or 1
+            d = next((d for d in multi_ui.extras(extra) if d["id"] == ds_k), None)
+            cols, fmt = (multi_ui.columns_of(d), d.get("format")) if d else (columns, data_format)
+            cache[i] = guess_outcome_variables(cols, fmt, otype, name, len(names) == 1) if name else []
         g = cache[i][k] if k < len(cache[i]) else None
         out.append(g if g is not None else dash.no_update)
     return out
@@ -1039,12 +1295,14 @@ def show_variable_selection(outcometype, primary, skip, dataselectors=None, data
 
 # check with main
 def _outcome_variable_groups(variables, outcometype, data_format):
-    """The chosen columns of each outcome (variables: all outcome dropdowns in order)."""
+    """The chosen columns of each outcome (variables: all outcome dropdowns in order); data_format: the format, or
+    the format of the dataset of each outcome (more than one dataset)."""
     groups, k = [], 0
-    for t in outcometype or []:
-        if data_format == "long":
+    for i, t in enumerate(outcometype or []):
+        fmt = data_format[i] if isinstance(data_format, list) and i < len(data_format) else data_format
+        if fmt == "long":
             n = 3 if t == "continuous" else 2
-        elif data_format == "contrast":
+        elif fmt == "contrast":
             n = 6 if t == "continuous" else 4
         else:
             n = 4
@@ -1077,6 +1335,19 @@ def _overall_clash(columns, overall):
     return out
 
 
+def _per_outcome(data_format, overall, ds_values, extra, n):
+    """(format, overall columns) of the dataset of each outcome: lists with more than one dataset, else the format
+    and [the overall columns] * n."""
+    n = int(n or 0)
+    fmts = multi_ui.outcome_formats(data_format, ds_values, extra, n)
+    if not isinstance(fmts, list):
+        return data_format, [overall] * n
+    by_id = {d["id"]: d.get("overall") or [] for d in multi_ui.extras(extra)}
+    vals = list(ds_values or [])
+    return fmts, [overall if (vals[i] if i < len(vals) else 1) in (None, 1) else by_id.get(vals[i], [])
+                  for i in range(n)]
+
+
 def _duplicates(columns):
     seen, dup = set(), []
     for c in columns:
@@ -1099,19 +1370,22 @@ def _duplicates(columns):
     State("number-outcomes", "value"),
     State({"type": "robselectors", "index": ALL}, "id"),
     State({"type": "indirselectors", "index": ALL}, "id"),
+    State({"type": "outcome_dataset", "index": ALL}, "value"),
+    State("extra_ds_RUN", "data"),
 )
 def outcome_duplicate_message(variables, overall, rob, indir, outcometype, data_format, number_outcomes,
-                              rob_ids=None, indir_ids=None):
+                              rob_ids=None, indir_ids=None, ds_values=None, extra=None):
     """The same column for two variables of one outcome (e.g. events and participants), or a column already
     chosen in the overall variables (e.g. the study ID): a message; the outcome cannot be completed until it is
     fixed. The same column for different outcomes is fine. (With the risk of bias and indirectness columns of the
     outcome.)"""
+    data_format, ovr = _per_outcome(data_format, overall, ds_values, extra, len(outcometype or []))
     groups = _with_optional(_outcome_variable_groups(variables, outcometype, data_format),
                             _optional_by_outcome(rob, rob_ids), _optional_by_outcome(indir, indir_ids))
     out = []
     for i in range(len(dash.callback_context.outputs_list)):
         dup = _duplicates(groups[i]) if i < len(groups) else []
-        clash = _overall_clash(groups[i], overall) if i < len(groups) else []
+        clash = _overall_clash(groups[i], ovr[i]) if i < len(groups) else []
         msgs = []
         if dup:
             msgs.append(f"The column \"{', '.join(dup)}\" is selected for two different variables of this "
@@ -1136,17 +1410,21 @@ def outcome_duplicate_message(variables, overall, rob, indir, outcometype, data_
     State("radio-format", "value"),
     State({"type": "robselectors", "index": ALL}, "id"),
     State({"type": "indirselectors", "index": ALL}, "id"),
+    Input({"type": "outcome_dataset", "index": ALL}, "value"),
+    State("extra_ds_RUN", "data"),
 )
 def next_outcome(
     number_outcomes, effect, direction, variables, overall, rob, indir, outcometype, data_format, rob_ids=None,
-    indir_ids=None
+    indir_ids=None, ds_values=None, extra=None
 ):
     # a column twice in one outcome (with its risk of bias and indirectness), or already an overall variable: the
     # outcome is not complete
-    groups_dup = [_duplicates(g) + _overall_clash(g, overall)
-                  for g in _with_optional(_outcome_variable_groups(variables, outcometype, data_format),
-                                          _optional_by_outcome(rob, rob_ids),
-                                          _optional_by_outcome(indir, indir_ids))]
+    data_format, ovr = _per_outcome(data_format, overall, ds_values, extra, len(outcometype or []))
+    groups_dup = [_duplicates(g) + _overall_clash(g, ovr[i] if i < len(ovr) else overall)
+                  for i, g in enumerate(_with_optional(_outcome_variable_groups(variables, outcometype, data_format),
+                                                       _optional_by_outcome(rob, rob_ids),
+                                                       _optional_by_outcome(indir, indir_ids)))]
+    fmt_list = data_format if isinstance(data_format, list) else None
     # one value per "Next" button on the page: right after the number of outcomes changes, the page
     # still has the buttons of the previous number
     n_out = len(dash.callback_context.outputs_list)
@@ -1160,8 +1438,10 @@ def next_outcome(
         disables = [True] * (number_outcomes)  # Initialize with True for all outcomes
 
         # Calculate how many variables each outcome needs based on type and format
-        var_counts = []
+        var_counts, fmts = [], []
         for i in range(number_outcomes):
+            data_format = fmt_list[i] if fmt_list and i < len(fmt_list) else (data_format if not fmt_list else None)
+            fmts.append(data_format)
             if not outcometype or i >= len(outcometype):
                 var_counts.append(2)  # default
                 continue
@@ -1192,7 +1472,7 @@ def next_outcome(
                 else []
             )
             # Check if all are filled (inverse variance: the numbers of participants are optional)
-            required = outcome_vars[:2] if data_format == "iv" else outcome_vars
+            required = outcome_vars[:2] if fmts[i] == "iv" else outcome_vars
             all_filled = len(outcome_vars) == num_vars and all(
                 v is not None and v != "" for v in required
             )
@@ -1330,6 +1610,22 @@ def modal_ENABLE_UPLOAD_button(format):
     return _shown(format is not None), _shown(format is not None)
 
 
+# a whole number of outcomes entered: the next steps (as the "OK" button did)
+dash.clientside_callback(
+    """function(value, n) {
+        const v = Number(value);
+        if (value === null || value === undefined || value === "" || !Number.isInteger(v) || v < 1) {
+            return window.dash_clientside.no_update;
+        }
+        return (n || 0) + 1;
+    }""",
+    Output("num_outcomes_button", "n_clicks", allow_duplicate=True),
+    Input("number-outcomes", "value"),
+    State("num_outcomes_button", "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
 @callback(Output("num_outcomes_button", "disabled"), Input("number-outcomes", "value"))
 def enable_num_outcomes_button(value):
     if value:
@@ -1384,6 +1680,7 @@ def exclusive_skip_effect_modifiers(modifiers, skip):
 # Effect modifier choices: only columns not already used in earlier steps
 @callback(
     Output("select_effect_modifier", "children"),
+    Output("effect_modifier_skip_wrap", "children"),
     Input("radio-format", "value"),
     Input({"type": "dataselectors_1", "index": ALL}, "value"),
     Input({"type": "variableselectors", "index": ALL}, "value"),
@@ -1405,9 +1702,14 @@ def update_effect_modifier_options(
         current_skip = ["no"] if preset.get("skip") else []
     used_columns = (list(overall_columns or []) + list(outcome_columns or []) + list(rob_columns or [])
                     + list(indir_columns or []))
-    return __effect_modifier_options(
+    block = __effect_modifier_options(
         search_value_format, contents, filename, used_columns, current, current_skip
     )
+    if block is None:
+        return None, None
+    # (the columns of the first dataset here; "Skip" after the effect modifiers of every dataset)
+    columns, skip = block.children
+    return columns, skip
 
 
 # Step 9 (effect modifiers) opens only when every outcome in step 8 is complete:
@@ -1426,18 +1728,23 @@ def update_effect_modifier_options(
     State("radio-format", "value"),
     State({"type": "robselectors", "index": ALL}, "id"),
     State({"type": "indirselectors", "index": ALL}, "id"),
+    Input({"type": "outcome_dataset", "index": ALL}, "value"),
+    State("extra_ds_RUN", "data"),
 )
 def show_effect_modifier_section(variableselectors, effectselectors, directionselectors, overall, rob, indir,
-                                 outcometype, data_format, rob_ids=None, indir_ids=None):
+                                 outcometype, data_format, rob_ids=None, indir_ids=None, ds_values=None, extra=None):
     def complete(values):
         return len(values) > 0 and all(v not in (None, "") for v in values)
 
+    data_format, ovr = _per_outcome(data_format, overall, ds_values, extra, len(outcometype or []))
     groups = _outcome_variable_groups(variableselectors, outcometype, data_format)
-    no_dup = not any(_duplicates(g) or _overall_clash(g, overall)
-                     for g in _with_optional(groups, _optional_by_outcome(rob, rob_ids),
-                                             _optional_by_outcome(indir, indir_ids)))
+    no_dup = not any(_duplicates(g) or _overall_clash(g, ovr[i] if i < len(ovr) else overall)
+                     for i, g in enumerate(_with_optional(groups, _optional_by_outcome(rob, rob_ids),
+                                                          _optional_by_outcome(indir, indir_ids))))
+    fmt_i = lambda i: data_format[i] if isinstance(data_format, list) else data_format
     # inverse variance: the numbers of participants (3rd and 4th columns) are optional
-    required = [v for g in groups for v in (g[:2] if data_format == "iv" else g)] if groups else variableselectors
+    required = ([v for i, g in enumerate(groups) for v in (g[:2] if fmt_i(i) == "iv" else g)] if groups
+                else variableselectors)
     if complete(required) and complete(effectselectors) and complete(directionselectors) and no_dup:
         show = {"display": "grid", "justifyContent": "center"}
         return show, show, show
@@ -1448,24 +1755,62 @@ def show_effect_modifier_section(variableselectors, effectselectors, directionse
     )
 
 
+# the effect modifiers of the datasets added: their columns not used in the earlier steps
+@callback(
+    Output("extra_ds_modifiers", "children"),
+    Input("extra_ds_struct_RUN", "data"),
+    Input({"type": "xovr", "index": ALL}, "value"),
+    Input({"type": "variableselectors", "index": ALL}, "value"),
+    Input({"type": "robselectors", "index": ALL}, "value"),
+    Input({"type": "indirselectors", "index": ALL}, "value"),
+    Input({"type": "outcome_dataset", "index": ALL}, "value"),
+    State({"type": "variableselectors", "index": ALL}, "id"),
+    State({"type": "robselectors", "index": ALL}, "id"),
+    State({"type": "indirselectors", "index": ALL}, "id"),
+    State("extra_ds_RUN", "data"),
+)
+def extra_modifier_options(_struct, _ovr, variables, robs, indirs, ds_values, var_ids, rob_ids, indir_ids, extra):
+    if not multi_ui.extras(extra):
+        return None
+    ds = list(ds_values or [])
+    used = {}
+    for vals, ids in ((variables, var_ids), (robs, rob_ids), (indirs, indir_ids)):
+        for v, id_ in zip(vals or [], ids or []):
+            i = int(str(id_["index"]).split("-")[0])
+            k = (ds[i] if i < len(ds) else 1) or 1
+            if v:
+                used.setdefault(k, set()).add(v)
+    return multi_ui.modifier_groups(extra, used)
+
+
 @callback(
     Output("upload_modal_data2", "disabled"),
     Output("import_results_button", "disabled"),
     Output("run_button", "style"),
     Output("arrow_step4", "style"),
+    Output("extra_ds_missing", "children"),
     Input("effect_modifier_checkbox", "value"),
     Input("no_effect_modifier", "value"),
     Input("effect_modifier_select", "style"),
+    Input({"type": "xmod", "index": ALL}, "value"),
+    Input("extra_ds_RUN", "data"),
 )
-def enable_run_analysis_button(effect_mod, no_effect_mod, modifiers_style=None):
+def enable_run_analysis_button(effect_mod, no_effect_mod, modifiers_style=None, extra_mods=None, extra=None):
     # (only with the effect modifier step shown: every step before it complete, e.g. no column chosen twice)
     shown = (modifiers_style or {}).get("display") != "none"
-    if (effect_mod or no_effect_mod) and shown:
+    # the datasets added need their format, study ID and intervention columns
+    missing = [d for d in multi_ui.extras(extra) if not multi_ui.complete(d)]
+    note = (__note("Choose the format, the study ID and the intervention columns of "
+                   + ", ".join(multi_ui.dataset_label(d["id"], d.get("filename")) for d in missing)
+                   + " (steps \u201cSelect the format\u201d and \u201cSelect overall variables\u201d).")
+            if missing else None)
+    if (effect_mod or no_effect_mod or any(extra_mods or [])) and shown and not missing:
         return (
             False,
             False,
             {"display": "grid", "justifyContent": "center"},
             {"display": "grid", "justifyContent": "center"},
+            None,
         )
     else:
         return (
@@ -1473,6 +1818,7 @@ def enable_run_analysis_button(effect_mod, no_effect_mod, modifiers_style=None):
             True,
             {"display": "none", "justifyContent": "center"},
             {"display": "none", "justifyContent": "center"},
+            note if shown else None,
         )
 
 
@@ -1560,36 +1906,675 @@ def is_data_file_uploaded(filename):
         return donot_show_DIV_style, "", arrow1_notshow
 
 
+def _check_datasets(data_format, overall, contents, filename, extra):
+    """The datasets to check: [(dataset, format, overall columns as in the card of the first dataset, text table)]:
+    the first one, and those added with their format and columns chosen."""
+    from tools.import_checks import read_text
+    out = []
+    if contents and overall:
+        df = read_text(contents, filename)
+        if df is None:   # (not a CSV read as text)
+            from tools.utils import parse_contents
+            try:
+                df = parse_contents(contents, filename).astype(str)
+            except Exception:
+                df = None
+        if df is not None:
+            out.append((1, data_format, list(overall), df))
+    for d in multi_ui.extras(extra):
+        if multi_ui.complete(d):
+            o = list(d["overall"])
+            df = read_text(d["contents"], d["filename"])
+            if df is not None:
+                out.append((d["id"], d["format"], [o[0], None, o[1]] if d["format"] == "long"
+                            else [o[0], None, o[1], o[2]], df))
+    return out
+
+
 @callback(
     Output("setup_treatment_preview", "children"),
     Input("radio-format", "value"),
     Input({"type": "dataselectors_1", "index": ALL}, "value"),
-    State("datatable-upload2", "contents"),
+    Input("datatable-upload2", "contents"),   # (also a correction made in NMAstudio)
+    Input("imp_ignore_RUN", "data"),
+    Input("extra_ds_RUN", "data"),
     State("datatable-upload2", "filename"),
 )
-def setup_treatment_preview(data_format, overall, contents, filename):
-    """The intervention names of the dataset, to check before "Submit and setup analysis" (box 4 order:
-    long: study ID, study name, intervention...; contrast / iv: study ID, study name, intervention 1, 2...)."""
-    if not contents or not overall:
+def setup_treatment_preview(data_format, overall, contents, ignored, extra, filename):
+    """The intervention names of the dataset(s), to check before "Submit and setup analysis", and the checks of
+    tools/import_checks.py: names of interventions or study IDs possibly the same (a button to use one of them for
+    all, or to mark them as different), studies with one arm (long format); with more than one dataset, the
+    interventions and studies that are not in every dataset."""
+    from tools.import_checks import check, columns_of, near_groups
+    sets = _check_datasets(data_format, overall, contents, filename, extra)
+    if not sets:
         return None
-    cols = [overall[2]] if data_format == "long" else list(overall[2:4])
-    cols = [c for c in cols if c]
-    if not cols:
-        return None
-    from tools.utils import parse_contents
-    try:
-        df = parse_contents(contents, filename)
-        names = sorted({str(v).strip() for c in cols if c in df.columns for v in df[c].dropna() if str(v).strip()})
-    except Exception:
-        return None
+    several = len(sets) > 1
+    treats, studies, values = {}, {}, {"treat": [], "study": []}
+    for k, fmt, ovr, df in sets:
+        study, cols = columns_of(fmt, ovr)
+        tv = [v for c in cols if c in df.columns for v in df[c] if str(v).strip() and str(v) != "nan"]
+        sv = [v for v in (df[study] if study in df.columns else []) if str(v).strip() and str(v) != "nan"]
+        treats[k] = {str(v).strip() for v in tv}
+        studies[k] = {str(v).strip() for v in sv}
+        values["treat"] += tv
+        values["study"] += sv
+    names = sorted(set().union(*treats.values()))
     if not names:
         return None
-    return [
-        html.P(["Please check the intervention names in your dataset ",
+    ks = [k for k, *_ in sets]
+
+    def only(name, by):
+        inn = [k for k in ks if name in by[k]]
+        return None if len(inn) == len(ks) else inn
+
+    def chip(n):
+        inn = only(n, treats) if several else None
+        tag = (" · only in dataset " + ", ".join(str(k) for k in inn)) if inn else ""
+        return html.Span(n + tag, className="setup-treatment-chip" + (" setup-chip-only" if inn else ""))
+
+    out = [
+        html.P(["Please check the intervention names in your dataset" + ("s " if several else " "),
                 html.Span(f"({len(names)})", className="setup-treatments-count"), ":"],
                className="setup-treatments-label"),
-        html.Div([html.Span(n, className="setup-treatment-chip") for n in names], className="setup-treatment-chips"),
+        html.Div([chip(n) for n in names], className="setup-treatment-chips"),
     ]
+    warnings = []
+    if several:   # the studies of the datasets
+        def natural(x):
+            return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(x))]
+        all_s = set().union(*studies.values())
+        both = [s_ for s_ in all_s if all(s_ in studies[k] for k in ks)]
+        word = "both" if len(ks) == 2 else "all the"
+        parts, details = [f"{len(both)} in {word} datasets"], []
+        for k in ks:
+            own = sorted((s_ for s_ in studies[k] if any(s_ not in studies[j] for j in ks if j != k)), key=natural)
+            if own:
+                parts.append(f"{len(own)} only in dataset {k}" if len(ks) == 2
+                             else f"{len(own)} in dataset {k} but not in all the others")
+                details.append(html.P([html.B(f"Dataset {k}: "), ", ".join(own)]))
+        out.append(html.Div([html.Span("Studies: " + " \u00b7 ".join(parts) + ". "),
+                             html.Details([html.Summary("Show them"), html.Div(details, className="setup-studies-list")])
+                             if details else None],
+                            className="setup-studies-line"))
+        if not both:   # (nothing to put together: most likely another study ID column in one of the datasets)
+            examples = "; ".join(f"dataset {k} has e.g. " + ", ".join(sorted(studies[k], key=natural)[:3])
+                                 for k in ks if studies[k])
+            warnings.append(html.Div(html.Div([
+                html.B("No study is in all the datasets"), ", so they cannot be put together. The study IDs probably "
+                "do not match (" + examples + "). Check the study ID column chosen for each dataset in "
+                "\u201cSelect overall variables\u201d.",
+                html.Div(html.Button("Re-define overall variables", n_clicks=0, className="setup-check-button",
+                                     id={"type": "goto_card", "index": "select-overall-warning"}),
+                         className="setup-check-buttons")], className="setup-check-text"), className="setup-check"))
+    for kind, what in (("treat", "intervention"), ("study", "study")):
+        for group in near_groups(values[kind], ignored or []):
+            names_g = [g[0] for g in group]
+            payload = lambda new: json.dumps({"kind": kind, "old": [x for x in names_g if x != new], "new": new})
+            warnings.append(html.Div([
+                html.Div([html.Span("Possibly the same " + what + ": "),
+                          *[html.Span([html.Code(f"“{n}”"), f" ({k} row{'s' if k != 1 else ''})"],
+                                      className="setup-check-name") for n, k in group]],
+                         className="setup-check-text"),
+                html.Div([*[html.Button(f"Use “{n}” for all", n_clicks=0, className="setup-check-button",
+                                        id={"type": "imp_fix", "index": payload(n)}) for n in names_g],
+                          html.Button("They are different", n_clicks=0, className="setup-check-button setup-check-no",
+                                      id={"type": "imp_diff", "index": json.dumps(names_g)})],
+                         className="setup-check-buttons"),
+            ], className="setup-check"))
+    for k, fmt, ovr, df in sets:
+        single = check(df, fmt, ovr, ignored or [])["single"]
+        if single:
+            shown = ", ".join(single[:8]) + (f" and {len(single) - 8} more" if len(single) > 8 else "")
+            warnings.append(html.Div(html.Div([
+                html.Span((f"Dataset {k}: " if several else "")
+                          + f"{len(single)} stud{'ies have' if len(single) > 1 else 'y has'} only one arm, so "
+                          f"{'they are' if len(single) > 1 else 'it is'} left out of the analysis: "),
+                html.B(shown),
+                html.Span(". If this is not expected, the study ID may be typed differently in its other rows: "
+                          "use “Edit the data” below."),
+            ], className="setup-check-text"), className="setup-check"))
+    if warnings:
+        out.append(html.Div(warnings, className="setup-checks"))
+    return out
+
+
+def _edited(edits, contents):
+    """The number of cells changed in NMAstudio in the dataset now uploaded (0 for another file)."""
+    import hashlib
+    if not isinstance(edits, dict) or not contents:
+        return 0
+    return int(edits.get("n") or 0) if edits.get("sig") == hashlib.md5(contents.encode("utf-8")).hexdigest() else 0
+
+
+def _with_edits(edits, contents, new_contents, n):
+    import hashlib
+    return {"n": _edited(edits, contents) + int(n), "sig": hashlib.md5(new_contents.encode("utf-8")).hexdigest()}
+
+
+# from an error of the analysis (assets/alerts.py): /setup?edit=1&editor=1&find=<study>: the data editor opened once
+# the data are filled in, searching for the study concerned
+dash.clientside_callback(
+    """function(search) {
+        const q = new URLSearchParams(search || "");
+        if (q.get("editor") !== "1") { return window.dash_clientside.no_update; }
+        const find = q.get("find") || "";
+        let tries = 0;
+        const timer = setInterval(function () {
+            tries += 1;
+            const file = document.getElementById('uploaded_datafile2');
+            const open = document.getElementById('imp_edit_open');
+            if (file && file.innerText.trim() && open) {
+                clearInterval(timer);
+                setTimeout(function () {
+                    open.click();
+                    if (find) {
+                        setTimeout(function () {
+                            const box = document.getElementById('imp_editor_search');
+                            if (box) {
+                                const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                                set.call(box, find);
+                                box.dispatchEvent(new Event('input', {bubbles: true}));
+                            }
+                        }, 1500);
+                    }
+                }, 1200);
+            } else if (tries > 40) {
+                clearInterval(timer);
+            }
+        }, 500);
+        return window.dash_clientside.no_update;
+    }""",
+    Output("imp_edit_open", "title"),
+    Input("setup_page_location", "search"),
+)
+
+
+# from an error of the analysis: /setup?edit=1&replace=<k>: the row of dataset k in the upload card shown, its "Replace"
+# highlighted (a page cannot open the file chooser by itself: one click on Replace)
+dash.clientside_callback(
+    """function(search) {
+        const k = new URLSearchParams(search || "").get("replace");
+        if (!k) { return window.dash_clientside.no_update; }
+        let tries = 0;
+        const timer = setInterval(function () {
+            tries += 1;
+            let row = null;
+            if (k === "1") {
+                const f = document.getElementById('uploaded_datafile2');
+                row = f && f.innerText.trim() ? f.closest('.setup-file-row') : null;
+            } else {
+                const up = [...document.querySelectorAll('[id]')].find(function (e) {
+                    return e.id.indexOf('"type":"xds_replace"') >= 0 && e.id.indexOf('"index":' + k) >= 0;
+                });
+                row = up ? up.closest('.setup-file-row') : null;
+            }
+            if (row) {
+                clearInterval(timer);
+                setTimeout(function () {
+                    row.scrollIntoView({behavior: 'smooth', block: 'center'});
+                    row.classList.add('setup-row-flash');
+                    setTimeout(function () { row.classList.remove('setup-row-flash'); }, 4000);
+                }, 600);
+            } else if (tries > 40) {
+                clearInterval(timer);
+            }
+        }, 500);
+        return window.dash_clientside.no_update;
+    }""",
+    Output("upload_error", "title"),
+    Input("setup_page_location", "search"),
+)
+
+
+# (the same, with more than one dataset: the editor opens at the dataset that has the study)
+@callback(
+    Output("imp_editor_ds", "value", allow_duplicate=True),
+    Input("setup_page_location", "search"),
+    Input("extra_ds_struct_RUN", "data"),
+    State("extra_ds_RUN", "data"),
+    prevent_initial_call=True,
+)
+def editor_dataset_of_study(search, _struct, extra):
+    from urllib.parse import parse_qs
+    from tools.import_checks import read_text
+    q = parse_qs((search or "").lstrip("?"))
+    find = (q.get("find") or [None])[0]
+    if (q.get("editor") or [None])[0] != "1" or not find or not multi_ui.extras(extra):
+        raise PreventUpdate
+    for d in multi_ui.extras(extra):
+        df = read_text(d["contents"], d["filename"])
+        if df is not None and (df == find).any().any():
+            return d["id"]
+    return 1
+
+
+# "Re-define overall variables": back to the card "Select overall variables" (scrolled to, highlighted)
+dash.clientside_callback(
+    """function(clicks) {
+        if (!clicks || !clicks.some(function (c) { return c; })) { return window.dash_clientside.no_update; }
+        const card = document.getElementById('select-overall');
+        if (card) {
+            card.scrollIntoView({behavior: 'smooth', block: 'start'});
+            card.classList.add('setup-card-flash');
+            setTimeout(function () { card.classList.remove('setup-card-flash'); }, 1800);
+        }
+        return window.dash_clientside.no_update;
+    }""",
+    Output("ds1_actions", "title"),
+    Input({"type": "goto_card", "index": ALL}, "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
+# files uploaded but not imported yet: leaving the page asks first (assets/setup_leave_guard.js); not while the import
+# is changed ("Update data import": the project keeps its data) or once the files are submitted
+dash.clientside_callback(
+    """function(filename, search) {
+        window.__nmaUploadPending = !!filename && String(search || "").indexOf("edit=1") < 0;
+        return window.dash_clientside.no_update;
+    }""",
+    Output("upload_keep_note", "title"),
+    Input("datatable-upload2", "filename"),
+    Input("setup_page_location", "search"),
+)
+
+
+# the first dataset: Replace (the file chooser of the upload box) and Remove
+@callback(Output("ds1_actions", "style"), Output("upload_keep_note", "style"), Input("datatable-upload2", "filename"))
+def ds1_actions_shown(filename):
+    return ({}, {}) if filename else ({"display": "none"}, {"display": "none"})
+
+
+dash.clientside_callback(
+    """function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        const input = document.querySelector('#datatable-upload2 input[type=file]');
+        if (input) { input.click(); }
+        return window.dash_clientside.no_update;
+    }""",
+    Output("ds1_replace", "title"),
+    Input("ds1_replace", "n_clicks"),
+    prevent_initial_call=True,
+)
+
+
+@callback(
+    Output("datatable-upload2", "contents", allow_duplicate=True),
+    Output("datatable-upload2", "filename", allow_duplicate=True),
+    Output("radio-format", "value", allow_duplicate=True),
+    Output("extra_ds_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_struct_RUN", "data", allow_duplicate=True),
+    Input("ds1_remove", "n_clicks"),
+    State("extra_ds_RUN", "data"),
+    prevent_initial_call=True,
+)
+def ds1_remove(n, extra):
+    """The first dataset removed: the next one (if any) becomes dataset 1, the others are numbered again."""
+    if not n:
+        raise PreventUpdate
+    rest = multi_ui.extras(extra)
+    if not rest:
+        return None, None, None, [], []
+    first, rest = rest[0], rest[1:]
+    for j, d in enumerate(rest):
+        d["id"] = j + 2
+    return (first["contents"], first["filename"], first.get("format"), rest,
+            [[d["id"], d.get("filename"), len(d.get("contents") or "")] for d in rest])
+
+
+# only CSV files: another file (e.g. a PDF dropped on the box) is refused with a message
+@callback(
+    Output("datatable-upload2", "contents", allow_duplicate=True),
+    Output("datatable-upload2", "filename", allow_duplicate=True),
+    Output("upload_error", "children"),
+    Input("datatable-upload2", "filename"),
+    State("datatable-upload2", "contents"),
+    State("extra_ds_RUN", "data"),
+    prevent_initial_call=True,
+)
+def upload_csv_only(filename, contents=None, extra=None):
+    if filename and str(filename).lower().endswith(".csv"):
+        dup = next((d["id"] for d in multi_ui.extras(extra) if multi_ui.same_file(contents, d.get("contents"))), None)
+        if dup:   # (the same dataset uploaded twice)
+            return None, None, html.P(f"\u201c{filename}\u201d is already uploaded (dataset {dup}).",
+                                      className="setup-upload-error")
+    if not filename or str(filename).lower().endswith(".csv"):
+        return dash.no_update, dash.no_update, None
+    return None, None, html.P(f"\u201c{filename}\u201d is not a CSV file. Please upload the dataset as a CSV file "
+                              "(in Excel: File \u2192 Save As \u2192 CSV).", className="setup-upload-error")
+
+
+# a near-match corrected in one click: every cell with one of the names gets the name chosen (in every dataset)
+@callback(
+    Output("datatable-upload2", "contents", allow_duplicate=True),
+    Output("imp_edits_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_struct_RUN", "data", allow_duplicate=True),
+    Output("imp_edit_log_RUN", "data", allow_duplicate=True),
+    Input({"type": "imp_fix", "index": ALL}, "n_clicks"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("radio-format", "value"),
+    State({"type": "dataselectors_1", "index": ALL}, "value"),
+    State("imp_edits_RUN", "data"),
+    State("extra_ds_RUN", "data"),
+    State("imp_edit_log_RUN", "data"),
+    prevent_initial_call=True,
+)
+def import_fix_name(clicks, contents, filename, data_format, overall, edits, extra, log=None):
+    from tools.import_checks import to_contents, rename, columns_of
+    trig = dash.ctx.triggered_id
+    if not isinstance(trig, dict) or not any(clicks or []) or not dash.ctx.triggered[0].get("value"):
+        raise PreventUpdate
+    fix = json.loads(trig["index"])
+    out = [dash.no_update, dash.no_update, dash.no_update, dash.no_update]
+    from tools.data_r_editor import rename_as_r
+    log = list(log or [])
+    extra = multi_ui.extras(extra)
+    changed = False
+    for k, fmt, ovr, df in _check_datasets(data_format, overall, contents, filename, extra):
+        study, treats = columns_of(fmt, ovr)
+        cols_fixed = treats if fix["kind"] == "treat" else [study]
+        df, n = rename(df, cols_fixed, fix["old"], fix["new"])
+        if not n:
+            continue
+        for c in cols_fixed:
+            log += rename_as_r(_log_name(k, extra), c, fix["old"], fix["new"])
+        new = to_contents(df)
+        if k == 1:
+            out[0], out[1] = new, _with_edits(edits, contents, new, n)
+        else:
+            for d in extra:
+                if d["id"] == k:
+                    d.update(contents=new, edits=int(d.get("edits") or 0) + n)
+            changed = True
+    if changed:
+        out[2], out[3] = extra, [[d["id"], d.get("filename"), len(d.get("contents") or "")] for d in extra]
+    if out == [dash.no_update] * 4:
+        raise PreventUpdate
+    return out + [log]
+
+
+# "They are different": the names are no longer flagged
+@callback(
+    Output("imp_ignore_RUN", "data"),
+    Input({"type": "imp_diff", "index": ALL}, "n_clicks"),
+    State("imp_ignore_RUN", "data"),
+    prevent_initial_call=True,
+)
+def import_names_different(clicks, ignored):
+    from tools.import_checks import _key
+    trig = dash.ctx.triggered_id
+    if not isinstance(trig, dict) or not dash.ctx.triggered[0].get("value"):
+        raise PreventUpdate
+    key = _key(json.loads(trig["index"])[0])
+    return sorted(set(ignored or []) | {key})
+
+
+# the changes made in NMAstudio: a note and the download of the corrected data
+@callback(
+    Output("imp_edited_note", "children"),
+    Output("imp_download_btn", "style"),
+    Output("imp_replace", "children"),
+    Input("imp_edits_RUN", "data"),
+    Input("datatable-upload2", "contents"),
+    Input("extra_ds_RUN", "data"),
+)
+def import_edited_note(edits, contents, extra):
+    n = _edited(edits, contents)
+    added = multi_ui.extras(extra)
+    cells = lambda m: f"{m} cell{'s' if m != 1 else ''} changed"
+    parts = ([f"dataset 1: {cells(n)}"] if n and added else [cells(n)] if n else [])
+    parts += [f"dataset {d['id']}: {cells(int(d['edits']))}" for d in added if d.get("edits")]
+    replace = "Replace dataset 1" if added else "Replace the dataset"
+    if not parts:
+        return None, {"display": "none"}, replace
+    files = "your files are" if added else "your file is"
+    return (f"Changed in NMAstudio: {'; '.join(parts)} ({files} unchanged).",
+            {} if n else {"display": "none"}, replace)
+
+
+@callback(
+    Output("imp_download", "data"),
+    Input("imp_download_btn", "n_clicks"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    prevent_initial_call=True,
+)
+def import_download(n, contents, filename):
+    from tools.import_checks import read_text
+    df = read_text(contents, filename)
+    if not n or df is None:
+        raise PreventUpdate
+    stem = os.path.splitext(os.path.basename(str(filename or "data")))[0]
+    return dict(content=df.to_csv(index=False), filename=f"{stem}_changed.csv", type="text/csv")
+
+
+# the data editor: the dataset in a table whose cells can be changed (columns as c0, c1...: any column name works)
+def _editor_dataset(k, contents, filename, extra):
+    """(contents, filename) of dataset k (1: the first one)."""
+    if k in (None, 1):
+        return contents, filename
+    d = next((d for d in multi_ui.extras(extra) if d["id"] == k), None)
+    return (d["contents"], d["filename"]) if d else (None, None)
+
+
+@callback(
+    Output("imp_editor", "is_open"),
+    Output("imp_editor_grid", "rowData"),
+    Output("imp_editor_grid", "columnDefs"),
+    Output("datatable-upload2", "contents", allow_duplicate=True),
+    Output("imp_edits_RUN", "data", allow_duplicate=True),
+    Output("imp_editor_search", "value"),
+    Output("extra_ds_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_struct_RUN", "data", allow_duplicate=True),
+    Output("imp_editor_ds", "options"),
+    Output("imp_editor_ds_wrap", "style"),
+    Output("imp_edit_log_RUN", "data", allow_duplicate=True),   # (the changes of the table, as R)
+    Input("imp_edit_open", "n_clicks"),
+    Input("imp_edit_cancel", "n_clicks"),
+    Input("imp_edit_save", "n_clicks"),
+    Input("imp_editor_ds", "value"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("imp_editor_grid", "rowData"),
+    State("imp_edits_RUN", "data"),
+    State("extra_ds_RUN", "data"),
+    State("imp_editor", "is_open"),
+    State("imp_edit_log_RUN", "data"),
+    prevent_initial_call=True,
+)
+def import_editor(_open, _cancel, _save, k, contents, filename, rows, edits, extra, is_open, log=None):
+    from tools.import_checks import read_text, to_contents, changed_cells
+    trig = dash.ctx.triggered_id
+    nu = dash.no_update
+    closed = (False, [], [], nu, nu, "", nu, nu, nu, nu, nu)
+    if trig == "imp_edit_cancel":
+        return closed
+    if trig == "imp_editor_ds" and not is_open:
+        raise PreventUpdate
+    added = multi_ui.extras(extra)
+    k = k if trig != "imp_edit_open" or added else 1
+    cont, fname = _editor_dataset(k, contents, filename, extra)
+    df = read_text(cont, fname)
+    if trig in ("imp_edit_open", "imp_editor_ds"):
+        if df is None:
+            raise PreventUpdate
+        options = multi_ui.dataset_choices(filename, extra) if added else []
+        return (True, [{f"c{i}": v for i, v in enumerate(r)} for r in df.itertuples(index=False, name=None)],
+                [{"field": f"c{i}", "headerName": str(c)} for i, c in enumerate(df.columns)],
+                nu, nu, "", nu, nu, options, {} if added else {"display": "none"}, nu)
+    # "Save the changes"
+    if df is None or not rows or len(rows) != len(df):
+        return closed
+    new_df = pd.DataFrame([[("" if r.get(f"c{i}") is None else str(r.get(f"c{i}"))) for i in range(len(df.columns))]
+                           for r in rows], columns=list(df.columns))
+    n = changed_cells(df, new_df)
+    if not n:
+        return closed
+    new = to_contents(new_df)
+    # (the changes of the table, as R: the R code of the editor)
+    from tools.data_r_editor import table_edits_as_r
+    log = list(log or []) + table_edits_as_r(_log_name(k or 1, extra), df, new_df)
+    if k in (None, 1):
+        return False, [], [], new, _with_edits(edits, contents, new, n), "", nu, nu, nu, nu, log
+    for d in added:
+        if d["id"] == k:
+            d.update(contents=new, edits=int(d.get("edits") or 0) + n)
+    return (False, [], [], nu, nu, "", added,
+            [[d["id"], d.get("filename"), len(d.get("contents") or "")] for d in added], nu, nu, log)
+
+
+def _data_names(contents, filename, extra):
+    """{R name: (dataset, contents, filename)}: dat (one dataset) or dat1, dat2, ... (more than one)."""
+    added = multi_ui.extras(extra)
+    if not added:
+        return {"dat": (1, contents, filename)}
+    return {"dat1": (1, contents, filename), **{f"dat{d['id']}": (d["id"], d["contents"], d["filename"]) for d in added}}
+
+
+def _log_name(k, extra):
+    return "dat" if not multi_ui.extras(extra) else f"dat{k}"
+
+
+# the data editor: Table or R code
+@callback(
+    Output("imp_editor_r_wrap", "style"),
+    Output("imp_editor_search", "style"),
+    Output("imp_editor_grid", "style"),
+    Output("imp_r_data_code", "value"),
+    Output("imp_r_data_msg", "children"),
+    Input("imp_editor_mode", "value"),
+    Input("imp_editor", "is_open"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("extra_ds_RUN", "data"),
+    State("imp_edit_log_RUN", "data"),
+)
+def import_editor_mode(mode, _open, contents, filename, extra, log):
+    from tools.data_r_editor import template
+    grid = {"height": "62vh", "width": "100%"}
+    if mode == "r":
+        return {}, {"display": "none"}, dict(grid, display="none"), \
+            template(list(_data_names(contents, filename, extra)), log or []), None
+    return {"display": "none"}, {}, grid, dash.no_update, None
+
+
+# "Apply the code": the changes written in R applied to the copies of the datasets (tools/data_r_editor.py)
+@callback(
+    Output("datatable-upload2", "contents", allow_duplicate=True),
+    Output("imp_edits_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_RUN", "data", allow_duplicate=True),
+    Output("extra_ds_struct_RUN", "data", allow_duplicate=True),
+    Output("imp_edit_log_RUN", "data", allow_duplicate=True),
+    Output("imp_r_data_msg", "children", allow_duplicate=True),
+    Output("imp_editor_grid", "rowData", allow_duplicate=True),
+    Output("imp_editor_grid", "columnDefs", allow_duplicate=True),
+    Output("imp_r_data_code", "value", allow_duplicate=True),
+    Input("imp_r_data_apply", "n_clicks"),
+    State("imp_r_data_code", "value"),
+    State("imp_editor_ds", "value"),
+    State("datatable-upload2", "contents"),
+    State("datatable-upload2", "filename"),
+    State("extra_ds_RUN", "data"),
+    State("imp_edits_RUN", "data"),
+    State("imp_edit_log_RUN", "data"),
+    prevent_initial_call=True,
+)
+def import_r_data_apply(n, code, k, contents, filename, extra, edits, log):
+    from tools.import_checks import read_text, to_contents
+    from tools.data_r_editor import apply_code, template
+    if not n:
+        raise PreventUpdate
+    names = _data_names(contents, filename, extra)
+    tables = {nm: read_text(c, f) for nm, (_, c, f) in names.items()}
+    if any(t is None for t in tables.values()):
+        raise PreventUpdate
+    new, done, errors = apply_code(code or "", tables)
+    nu = dash.no_update
+    if errors:
+        msg = html.Div([html.Span("!", className="ui-note-icon nma-warning-icon"),
+                        html.Div([html.B("Not applied, please correct:"), html.Ul([html.Li(e) for e in errors])],
+                                 className="sidde-text")], className="ui-note nma-warning-note")
+        return nu, nu, nu, nu, nu, msg, nu, nu, nu
+    lines = [ln for ln in (code or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    if not done:
+        return nu, nu, nu, nu, nu, html.Div("Nothing to apply: write the changes below the comments.",
+                                            className="ui-note"), nu, nu, nu
+    out_contents, out_edits = nu, nu
+    added = multi_ui.extras(extra)
+    changed_extra = False
+    for nm, (dk, c, f) in names.items():
+        if new[nm].equals(tables[nm]):
+            continue
+        cells = max(1, abs(new[nm].size - tables[nm].size)) if new[nm].shape != tables[nm].shape else \
+            int((new[nm].values != tables[nm].values).sum()) or 1
+        new_c = to_contents(new[nm])
+        if dk == 1:
+            out_contents, out_edits = new_c, _with_edits(edits, contents, new_c, cells)
+        else:
+            for d in added:
+                if d["id"] == dk:
+                    d.update(contents=new_c, edits=int(d.get("edits") or 0) + cells)
+            changed_extra = True
+    log = list(log or []) + lines
+    shown_name = _log_name(k or 1, extra)
+    df = new.get(shown_name) if shown_name in new else new[list(new)[0]]
+    msg = html.Div([html.Span("i", className="ui-note-icon"),
+                    html.Div([html.B("Applied: "), html.Ul([html.Li(x) for x in done])], className="sidde-text")],
+                   className="ui-note")
+    return (out_contents, out_edits, added if changed_extra else nu,
+            [[d["id"], d.get("filename"), len(d.get("contents") or "")] for d in added] if changed_extra else nu,
+            log, msg,
+            [{f"c{i}": v for i, v in enumerate(r)} for r in df.itertuples(index=False, name=None)],
+            [{"field": f"c{i}", "headerName": str(c)} for i, c in enumerate(df.columns)],
+            template(list(names), log))
+
+
+@callback(
+    Output("imp_download", "data", allow_duplicate=True),
+    Input("imp_editor_download", "n_clicks"),
+    State("imp_editor_grid", "rowData"),
+    State("imp_editor_grid", "columnDefs"),
+    State("imp_editor_ds", "value"),
+    State("datatable-upload2", "filename"),
+    State("extra_ds_RUN", "data"),
+    prevent_initial_call=True,
+)
+def import_editor_download(n, rows, coldefs, k, filename, extra):
+    """The dataset shown in the editor, as it is now (with the changes not saved yet)."""
+    if not n or not rows or not coldefs:
+        raise PreventUpdate
+    _, fname = _editor_dataset(k if multi_ui.extras(extra) else 1, None, filename, extra)
+    df = pd.DataFrame([[r.get(c["field"], "") for c in coldefs] for r in rows],
+                      columns=[c["headerName"] for c in coldefs])
+    stem = os.path.splitext(os.path.basename(str(fname or filename or "data")))[0]
+    return dict(content=df.to_csv(index=False), filename=f"{stem}_changed.csv", type="text/csv")
+
+
+@callback(
+    Output("imp_editor_grid", "dashGridOptions"),
+    Input("imp_editor_search", "value"),
+    State("imp_editor_grid", "dashGridOptions"),
+    prevent_initial_call=True,
+)
+def import_editor_search(text, options):
+    return dict(options or {}, quickFilterText=text or "")
+
+
+# "Replace the dataset": the file chooser of the upload box (the choices are kept where the columns are the same)
+dash.clientside_callback(
+    """function(n) {
+        if (!n) { return window.dash_clientside.no_update; }
+        const input = document.querySelector('#datatable-upload2 input[type=file]');
+        if (input) { input.click(); }
+        return window.dash_clientside.no_update;
+    }""",
+    Output("imp_replace", "title"),
+    Input("imp_replace", "n_clicks"),
+    prevent_initial_call=True,
+)
 
 
 def __treatment_names_display(treatment_options):
@@ -1647,6 +2632,14 @@ def __treatment_names_display(treatment_options):
         State({"type": "robselectors", "index": ALL}, "value"),
         State({"type": "outcomeprimary", "index": ALL}, "value"),
         State({"type": "indirselectors", "index": ALL}, "value"),
+        State({"type": "outcome_dataset", "index": ALL}, "value"),
+        State({"type": "variableselectors", "index": ALL}, "id"),
+        State("extra_ds_RUN", "data"),
+        State({"type": "xopt_ds", "index": ALL}, "value"),
+        State({"type": "xopt_ds", "index": ALL}, "id"),
+        State({"type": "xopt_col", "index": ALL}, "value"),
+        State({"type": "xopt_col", "index": ALL}, "id"),
+        State("imp_edit_log_RUN", "data"),   # (the changes of the data made in NMAstudio, as R)
     ],
     prevent_initial_call=True,
 )
@@ -1672,6 +2665,14 @@ def data_trans(
     robselectors=None,
     league_outcomes=None,
     indirselectors=None,
+    ds_values=None,
+    var_ids=None,
+    extra=None,
+    opt_ds=None,
+    opt_ds_ids=None,
+    opt_cols=None,
+    opt_col_ids=None,
+    edit_log=None,
 ):
     # "Submit and setup analysis" -> /setup-analysis; "Import existing results" -> /import-results (the same import)
     to_results = dash.ctx.triggered_id == "import_results_button"
@@ -1696,6 +2697,17 @@ def data_trans(
         robselectors = list(st["rob"])
         indirselectors = list(st["indirect"])
         league_outcomes = list(st.get("league") or [])
+        if st.get("extra"):   # more than one dataset: the choices of the code for each dataset
+            ds_values = list(st.get("datasets") or [])
+            var_ids = [{"index": f"{i}-{k}"} for i, g in enumerate(st["variables"]) for k in range(len(g))]
+            chosen = {e["id"]: e for e in st["extra"]}
+            extra = [dict(d, format=chosen[d["id"]]["format"], overall=chosen[d["id"]]["overall"],
+                          mods=chosen[d["id"]]["mods"]) for d in multi_ui.extras(extra) if d["id"] in chosen]
+            opt = st.get("optional") or {}
+            opt_ds = [o["dataset"] for o in opt.values()]
+            opt_ds_ids = [{"index": kind} for kind in opt]
+            opt_cols = [c for o in opt.values() for c in o["columns"]]
+            opt_col_ids = [{"index": f"{kind}|{j}"} for kind, o in opt.items() for j in range(len(o["columns"]))]
     # Guard: Check if this is a genuine button click (not from persisted session state)
     if not upload or upload == 0:
         return [dash.no_update] * 13
@@ -1735,6 +2747,19 @@ def data_trans(
             effect_modifiers_data = None
             print(f"  Effect modifiers not yet selected")
 
+        # more than one dataset (tools/multi_data.py): the outcomes of each dataset prepared with its format, then
+        # put together; the effect modifiers from the dataset they were chosen in
+        multi = (_multi_import(search_value_format, overall_variables, int(number_outcomes), outcome_type,
+                               effectselectors, directionselectors, variableselectors, var_ids, robselectors,
+                               indirselectors, contents, filename, effect_modifier_checkbox, ds_values, extra,
+                               (opt_ds, opt_ds_ids, opt_cols, opt_col_ids))
+                 if _uses_added(ds_values, extra) else None)
+        if multi is not None and multi.get("error"):
+            return (False, raw_data_STORAGE or {}, net_data_STORAGE or {}, multi["error"], True, dash.no_update,
+                    dash.no_update, None, [], 0, [], SKT_EMPTY_STORAGE["treatment_fullnames_SKT"], dash.no_update)
+        if multi is not None:
+            effect_modifiers_data = multi["modifiers"] if (effect_modifier_checkbox or multi["modifiers"]) \
+                else effect_modifiers_data
         # __data_trans returns 8 values: (modal_open, raw_data, net_data, filename_exists, error, alert_open, dropdown_options, results_ready)
         # We need: (modal_open, raw_data, net_data, error, alert_open, dropdown_options) = 6 values
         # So we remove the last 2 values: filename_exists and results_ready
@@ -1758,7 +2783,7 @@ def data_trans(
             robselectors=robselectors,
             button_id="upload_modal_data2",
             indirselectors=indirselectors,
-        )
+        ) if multi is None else (False, multi["raw"], multi["net"], True, "", False, [], False)
         # Prepare outcome names storage
         # outcome_names_input is a list of outcome names from the input fields
         outcome_names_list = []
@@ -1821,7 +2846,11 @@ def data_trans(
             # [],  # cinema_net_data_STORAGE
             [],  # cinema_net_data_STORAGE2
             SKT_EMPTY_STORAGE["treatment_fullnames_SKT"],  # treatment_fullnames_SKT
-            {  # the choices of this import ("Import additional data" reopens Setup with them)
+            {  # the choices of this import ("Update data import" reopens Setup with them)
+                "date": time.strftime("%d %b %Y"),
+                # the changes of the data made in NMAstudio (data editor, one-click corrections), as R: shown in
+                # "See R code" (tools/r_code.py); "Update data import" continues the list
+                "edits": list(edit_log or []),
                 "filename": filename,
                 "format": search_value_format,
                 "overall": list(overall_variables or []),
@@ -1836,6 +2865,9 @@ def data_trans(
                 "league": league_outcomes or [],
                 "modifiers": list(effect_modifier_checkbox or []),
                 "skip": bool(no_effect_modifier),
+                # more than one dataset: the dataset and format of each outcome, the datasets added
+                **({"datasets": multi["datasets"], "formats": multi["formats"], "extra": multi["extra_settings"],
+                    "variables": multi["variables"], "optional": multi["optional"]} if multi else {}),
             } if converted else dash.no_update,
         )
     except Exception as e:
@@ -1861,6 +2893,107 @@ def data_trans(
             SKT_EMPTY_STORAGE["treatment_fullnames_SKT"],  # treatment_fullnames_SKT
             dash.no_update,  # import choices unchanged
         )
+
+
+def _uses_added(ds_values, extra):
+    """A dataset added is used: an outcome is in it, or effect modifiers are chosen in it."""
+    added = multi_ui.extras(extra)
+    ids = {d["id"] for d in added}
+    return bool(added) and (any(v in ids for v in (ds_values or [])) or any(d.get("mods") for d in added))
+
+
+def _multi_import(fmt1, overall1, n, types, effects, directions, variables, var_ids, robs, indirs, contents,
+                  filename, mods1, ds_values, extra, optional=None):
+    """The import from more than one dataset: {"net": net_data, "raw": raw data, "modifiers": [names], ...}, or
+    {"error": message}. Each dataset with outcomes is prepared as the import of one dataset (its outcomes numbered
+    1, 2, ... in it), then the data of the analysis are put together (tools/multi_data.py)."""
+    from tools.multi_data import stamp
+    from tools.analysis_data import reconvert
+    from tools.functions_modal_SUBMIT_data import __data_trans as prepare
+    from tools.utils import parse_contents
+    added = {d["id"]: d for d in multi_ui.extras(extra)}
+    ds_of = [(list(ds_values or []) + [1] * n)[i] or 1 for i in range(n)]
+    ds_of = [k if k == 1 or k in added else 1 for k in ds_of]
+    # the columns of each outcome, by the ids of the fields ("outcome-field")
+    by_outcome = {}
+    for v, id_ in zip(variables or [], var_ids or []):
+        i, k = (int(x) for x in str(id_["index"]).split("-"))
+        by_outcome.setdefault(i, {})[k] = v
+    groups = [[by_outcome.get(i, {}).get(k) for k in sorted(by_outcome.get(i, {}))] for i in range(n)]
+
+    # the optional study-level variables (study name, intervention class, year): from the dataset chosen for each,
+    # put in the data of the analysis after the datasets are put together (not those of the fields of dataset 1)
+    info, opt_settings = multi_ui.optional_info(*(optional or (None, None, None, None)), contents, filename, fmt1,
+                                                overall1, extra)
+    o1 = list(overall1 or [])
+    overall1 = ([o1[0], None, o1[2], None, None] if fmt1 == "long"
+                else [o1[0], None, o1[2], o1[3], None, None, None]) if len(o1) >= 3 else o1
+
+    def dataset(k):
+        """(format, overall columns as the import of one dataset has them, contents, filename)."""
+        if k == 1:
+            return fmt1, list(overall1 or []), contents, filename
+        d = added[k]
+        o = list(d.get("overall") or [])
+        overall = ([o[0], None, o[1], None, None] if d["format"] == "long"
+                   else [o[0], None, o[1], o[2], None, None, None])
+        return d["format"], overall, d["contents"], d["filename"]
+
+    parts, raws, formats = [], {}, [None] * n
+    for k in [1] + sorted(added):
+        outs = [i for i in range(n) if ds_of[i] == k]
+        fmt, overall, cont, fname = dataset(k)
+        for i in outs:
+            formats[i] = fmt
+        if not outs:
+            continue
+        pick = lambda xs: [list(xs or [])[i] if i < len(xs or []) else None for i in outs]
+        res = prepare(1, None, None, fmt, overall, len(outs), pick(types), pick(effects), pick(directions),
+                      [c for i in outs for c in groups[i]], False, cont, fname, {}, {}, False,
+                      robselectors=pick(robs), button_id="upload_modal_data2", indirselectors=pick(indirs))
+        if res[4]:
+            return {"error": f"{multi_ui.dataset_label(k, fname)}: {res[4]}"}
+        nd = res[2] or {}
+        parts.append({"dataset": k, "format": fmt, "prepared": nd.get("prepared") or nd.get("data"),
+                      "outcomes": outs})
+        raws[k] = (res[1] or {}).get("data")
+    if not parts:
+        return {"error": "No outcome is in any of the datasets."}
+    # the effect modifiers, from the dataset they were chosen in (a name used in two datasets: "name (dataset k)")
+    chosen = [(1, c) for c in (mods1 or [])] + [(d["id"], c) for d in added.values() for c in (d.get("mods") or [])]
+    count = {}
+    for _, c in chosen:
+        count[c] = count.get(c, 0) + 1
+    mods, names = [], []
+    for k in [1] + sorted(added):
+        cols = [c for kk, c in chosen if kk == k]
+        if not cols:
+            continue
+        fmt, overall, cont, fname = dataset(k)
+        study = overall[0]
+        treats = [overall[2]] if fmt == "long" else [overall[2], overall[3]]
+        df = parse_contents(cont, fname)
+        keep = [c for c in [study] + treats + cols if c in df.columns]
+        colnames = {c: (c if count[c] == 1 else f"{c} (dataset {k})") for c in cols}
+        names += list(colnames.values())
+        mods.append({"dataset": k, "format": fmt, "study": study, "treats": treats, "columns": colnames,
+                     "data": df[list(dict.fromkeys(keep))].to_json(orient="split")})
+    net = {"format": "multi", "parts": parts, "mods": mods, "info": info, "prepared": stamp(parts, mods, info),
+           "n_outcomes": n}
+    try:   # (the data of the analysis with the measures of the import; Set up analysis converts them again)
+        net = reconvert(net, [(list(effects or []) + [None] * n)[i] for i in range(n)])
+    except Exception as e:
+        return {"error": f"The datasets could not be put together: {e}"}
+    raw = {"data": raws.get(1) or parse_contents(contents, filename).to_json(orient="split"),
+           "extra": [{"id": k, "filename": d["filename"], "format": d["format"], "overall": d.get("overall"),
+                      "data": raws.get(k) or parse_contents(d["contents"], d["filename"]).to_json(orient="split")}
+                     for k, d in sorted(added.items())],
+           "outcome_datasets": ds_of}
+    return {"net": net, "raw": raw, "modifiers": names, "datasets": ds_of, "formats": formats,
+            "variables": groups, "optional": opt_settings,
+            "extra_settings": [{"id": k, "filename": d["filename"], "format": d["format"],
+                                "overall": d.get("overall"), "mods": d.get("mods") or []}
+                               for k, d in sorted(added.items())]}
 
 
 # Analysis callbacks that chain together sequentially using modified_timestamp
@@ -2236,29 +3369,46 @@ def finalize_analysis(n_clicks):
 )
 def hide_uploader_when_results_ready(results_ready_STORAGE, pathname, search=None, raw_data=None, settings=None,
                                      names=None):
-    """Hide the uploader section when results are ready and show informational message; a dataset imported but not
-    analysed yet: kept, with the way to the analysis or to change the import"""
-    # Base style for the uploader element
+    """Data imported (Submit), analysed or not: the upload steps are hidden and "Your project data" is shown, with its
+    files, outcomes and state, and what can be done next (continue, update data import, start a new project). The
+    other messages and the inactive upload card are no longer used (always hidden)."""
     base_style = {"display": "block"}
     hide = {"display": "none"}
-    # the inactive upload card (a dataset imported or analysed): the name of its file
-    file = (settings.get("filename") if isinstance(settings, dict) else None) or "your dataset"
-    done = ({"display": "block"}, file)
     if "edit=1" in str(search or ""):
-        return base_style, hide, hide, None, hide, ""  # "Import additional data": the uploader stays available
-    if results_ready_STORAGE:
-        return (hide, {"display": "block"}, hide, None) + done  # Hide uploader, show message
-    if isinstance(raw_data, dict) and raw_data.get("data") and isinstance(settings, dict) and settings.get("format"):
-        # imported ("Submit"), not analysed yet
-        outs = [str(x) for x in (names or [])][:int(settings.get("n") or len(names or []))]
-        msg = __note(f"Your dataset \u201c{file}\u201d is imported ({len(outs)} outcome{'s' if len(outs) != 1 else ''}: "
-                     f"{', '.join(outs)}) and kept until you reset the project. ",
-                     html.A("Continue to Set up analysis", href="/setup-analysis"), " to run the analysis, or ",
-                     html.A("change the import", href="/setup?edit=1"),
-                     " (every choice filled in). To upload a new dataset, first reset the project with the Reset "
-                     "data button above.")
-        return (hide, hide, {"display": "block"}, msg) + done
-    return base_style, hide, hide, None, hide, ""  # Show uploader, hide message
+        return base_style, hide, hide, None, hide, ""  # "Update data import": the upload steps are available
+    imported = isinstance(raw_data, dict) and raw_data.get("data")
+    if not results_ready_STORAGE and not (imported and isinstance(settings, dict) and settings.get("format")):
+        return base_style, hide, hide, None, hide, ""  # nothing imported yet: the upload steps
+    settings = settings if isinstance(settings, dict) else {}
+    files = [settings.get("filename") or "your dataset"] + [str(e.get("filename")) for e in settings.get("extra") or []
+                                                           if isinstance(e, dict) and e.get("filename")]
+    n = int(settings.get("n") or len(names or []))
+    outs = [str(x) for x in (names or [])][:n]
+    state = "analysed" if results_ready_STORAGE else "not analysed yet"
+    when = f"imported {settings['date']} \u00b7 " if settings.get("date") else ""
+    nxt = (html.A("Go to the results", href="/results", className="ui-button ui-button-accent setup-panel-button")
+           if results_ready_STORAGE else
+           html.A("Continue to the analysis", href="/setup-analysis",
+                  className="ui-button ui-button-accent setup-panel-button"))
+    panel = html.Div([
+        html.Div([html.Span("Your project data", className="setup-panel-title"),
+                  html.Span(state, className="setup-panel-state" + (" setup-panel-done" if results_ready_STORAGE
+                                                                     else ""))],
+                 className="setup-panel-head"),
+        html.Div([html.Span(f, className="ui-filename setup-panel-file") for f in files],
+                 className="setup-panel-files"),
+        html.P(f"{when}{len(outs)} outcome{'s' if len(outs) != 1 else ''}: {', '.join(outs)}",
+               className="setup-panel-meta") if outs else None,
+        html.Div([
+            nxt,
+            html.A("Update data import", href="/setup?edit=1", className="ui-button ui-button-secondary "
+                   "setup-panel-button", title="Add outcomes, variables, effect modifiers or datasets, replace a "
+                   "file or correct the data, with every choice of the import filled in"),
+            html.Button("Start a new project", id={"type": "new_project_open", "index": "panel"}, n_clicks=0,
+                        className="ui-button ui-button-secondary setup-panel-button"),
+        ], className="setup-panel-buttons"),
+    ], className="setup-project-panel")
+    return hide, hide, {"display": "block"}, panel, hide, ""
 
 
 # Populate project title input and label from STORAGE on page load
@@ -2471,10 +3621,21 @@ def import_mode_view(contents, mode, fmt, n_click, n):
     State("import_edit_RUN", "data"),
     State("effect_modifier_checkbox", "value"),
     State("no_effect_modifier", "value"),
+    Input("extra_ds_struct_RUN", "data"),   # (a dataset added or removed: the code written again)
+    Input({"type": "xfmt", "index": ALL}, "value"),
+    State("extra_ds_RUN", "data"),
+    State({"type": "variableselectors", "index": ALL}, "id"),
+    State({"type": "outcome_dataset", "index": ALL}, "value"),
+    State({"type": "xopt_ds", "index": ALL}, "value"),
+    State({"type": "xopt_ds", "index": ALL}, "id"),
+    State({"type": "xopt_col", "index": ALL}, "value"),
+    State({"type": "xopt_col", "index": ALL}, "id"),
     prevent_initial_call="initial_duplicate",
 )
 def import_r_fill(mode, contents, fmt, _n_click, filename, code, overall, n, types, names, directions,
-                  variables, robs, indirs, league, preset, modifiers=None, no_modifier=None):
+                  variables, robs, indirs, league, preset, modifiers=None, no_modifier=None, _struct=None,
+                  _xfmts=None, extra=None, var_ids=None, ds_values=None, opt_ds=None, opt_ds_ids=None,
+                  opt_cols=None, opt_col_ids=None):
     """The editor (after the format and the number of outcomes): the choices made in the cards written as R (or those
     of the last import, "Import additional data", or a template with the columns guessed from their names); another
     file, format or number of outcomes: written again; the code written is kept otherwise."""
@@ -2497,7 +3658,29 @@ def import_r_fill(mode, contents, fmt, _n_click, filename, code, overall, n, typ
         st = preset
     else:
         st = template_settings(columns, fmt, n)
-    return generate(st, columns), None
+    added = multi_ui.extras(extra)
+    if not added:
+        return generate(st, columns), None
+    # more than one dataset: a block for each dataset, data = dat1, dat2, ... (tools/r_import_editor.generate_multi)
+    from tools.r_import_editor import generate_multi
+    o1 = list(st.get("overall") or overall or [])
+    datasets = [{"id": 1, "filename": filename, "columns": columns, "format": fmt,
+                 "studlab": o1[0] if o1 else None,
+                 "treats": ([o1[2]] if fmt == "long" else o1[2:4]) if len(o1) > 2 else []}]
+    datasets += [{"id": d["id"], "filename": d["filename"], "columns": multi_ui.columns_of(d), "format": d.get("format"),
+                  "studlab": (d.get("overall") or [None])[0], "treats": list(d.get("overall") or [])[1:]}
+                 for d in added]
+    by_outcome = {}
+    for v, id_ in zip(variables or [], var_ids or []):
+        i, k = (int(x) for x in str(id_["index"]).split("-"))
+        by_outcome.setdefault(i, {})[k] = v
+    if by_outcome and trig != "radio-format":
+        st["variables"] = [[by_outcome.get(i, {}).get(k) for k in sorted(by_outcome.get(i, {}))] for i in range(n)]
+    st["datasets"] = list(ds_values or []) if trig != "radio-format" else st.get("datasets")
+    _, st["optional"] = multi_ui.optional_info(opt_ds, opt_ds_ids, opt_cols, opt_col_ids, contents, filename, fmt,
+                                               overall, extra)
+    st["mods_by"] = {1: list(modifiers or []), **{d["id"]: list(d.get("mods") or []) for d in added}}
+    return generate_multi(st, datasets), None
 
 
 @callback(
@@ -2509,9 +3692,10 @@ def import_r_fill(mode, contents, fmt, _n_click, filename, code, overall, n, typ
     State("datatable-upload2", "filename"),
     State("radio-format", "value"),
     State("number-outcomes", "value"),
+    State("extra_ds_RUN", "data"),
     prevent_initial_call=True,
 )
-def import_r_submit(n, code, contents, filename, fmt=None, n_out=None):
+def import_r_submit(n, code, contents, filename, fmt=None, n_out=None, extra=None):
     """"Submit": the R code read (R parse, not run) into the choices of the import; without an error, the choice of
     the next page appears (Setup analysis or Import existing results)."""
     from tools.r_import_editor import read
@@ -2520,7 +3704,15 @@ def import_r_submit(n, code, contents, filename, fmt=None, n_out=None):
         raise PreventUpdate
     try:
         columns = list(parse_contents(contents, filename).columns)
-        settings, errors, notes = read(code or "", columns, filename, fmt, n_out)
+        added = multi_ui.extras(extra)
+        if added:   # (more than one dataset: tools/r_import_editor.read_multi)
+            from tools.r_import_editor import read_multi
+            datasets = [{"id": 1, "filename": filename, "columns": columns, "format": fmt}]
+            datasets += [{"id": d["id"], "filename": d["filename"], "columns": multi_ui.columns_of(d),
+                          "format": d.get("format")} for d in added]
+            settings, errors, notes = read_multi(code or "", datasets, n_out)
+        else:
+            settings, errors, notes = read(code or "", columns, filename, fmt, n_out)
     except Exception as e:
         settings, errors, notes = None, [f"The code could not be read: {e}"], []
     if errors:
@@ -2576,16 +3768,6 @@ def import_r_go(_a, _r, checked, code):
 def download_demodata(n_clicks):
     """The demonstration dataset (upload card)"""
     return dcc.send_file("db/psoriasis_long_complete.csv")
-
-
-@callback(
-    Output("setup_download_data_explain", "data"),
-    Input("setup_data_explain", "n_clicks"),
-    prevent_initial_call=True,
-)
-def download_data_explain(n_clicks):
-    """The explanation of the variables of the demonstration dataset (upload card)"""
-    return dcc.send_file("Documentation/variables_explain.pdf")
 
 
 register_tutorial("setup", "import")   # the "Watch how" button of the header (tools/tutorial_videos.py)

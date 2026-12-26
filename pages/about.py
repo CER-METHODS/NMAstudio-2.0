@@ -150,7 +150,7 @@ layout = html.Div(
         # data: where the demonstration data come from
         _card("Data", "Datasets", [
             ("Datasets", html.Div([
-                html.P("Embedded and demonstration datasets taken from:", className="about-text"),
+                html.P("The demonstration dataset is taken from:", className="about-text"),
                 html.P([
                     "Sbidian E, Chaimani A, Garcia-Doval I, Doney L, Dressler C, Hua C, et al. ",
                     html.Span("Systemic pharmacological treatments for chronic plaque psoriasis: a network "

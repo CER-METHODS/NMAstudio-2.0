@@ -121,7 +121,7 @@ def _empty(kind):
         margin=dict(l=100, r=100, t=12, b=80),
         xaxis=dict(visible=False), yaxis=dict(visible=False),
         annotations=[{
-            "text": prompt_text(f"Choose an effect modifier above to see its {plot}<br><br>"
+            "text": prompt_text(f"Choose an effect modifier above to see its {plot}<br>"
                                 "Transitivity is plausible when effect modifiers are<br>"
                                 "similarly distributed across comparisons"),
             **PROMPT_STYLE, "xref": "paper", "yref": "paper", "x": 0.5, "y": 0.5,

@@ -461,3 +461,289 @@ def card_settings(fmt, overall, n, types, names, directions, variables, robs, in
             "names": list(names or []), "direction": list(directions or []), "variables": from_flat,
             "rob": list(robs or []), "indirect": list(indirs or []), "league": list(league or []),
             "modifiers": list(modifiers or []), "skip": bool(skip)}
+
+
+# ---------- more than one dataset (tools/multi_import_ui.py, tools/multi_data.py) ----------
+# With datasets added, each dataset k is dat<k> (data = dat1, dat2, ... in pairwise()) and has its own block:
+#     dataset_2 <- list(studlab = study, treat = list(treat1, treat2))      its study ID and intervention column(s)
+#     study_info_2 <- list(name = NA, year = NA, class = NA)                 the optional columns taken from it
+#     effect_modifiers_2 <- c(mean_bmi)                                      its effect modifiers
+# The format of each dataset is the one chosen in "Select the format of your dataset".
+OPT_KINDS = ("name", "year", "class")
+
+
+def _treat_code(fmt, treats):
+    treats = [t for t in (treats or []) if t]
+    if fmt == "long":
+        return _col(treats[0]) if treats else "treat"
+    return _pair(treats[0], treats[1]) if len(treats) >= 2 else "list(treat1, treat2)"
+
+
+def generate_multi(settings, datasets):
+    """The R code of an import from more than one dataset. datasets: [{"id", "filename", "columns", "format",
+    "studlab", "treats"}] (the first one: id 1); settings: the import settings with "datasets" (the dataset of each
+    outcome), "optional" ({kind: {"dataset", "columns"}}) and the effect modifiers of each dataset ("mods_by")."""
+    s = settings or {}
+    n = int(s.get("n") or 0)
+    lst = lambda key, i: (list(s.get(key) or []) + [None] * (i + 1))[i]
+    ds_of = [(list(s.get("datasets") or []) + [1] * max(n, 1))[i] or 1 for i in range(max(n, 1))]
+    by_id = {d["id"]: d for d in datasets}
+    optional = s.get("optional") or {}
+    mods_by = s.get("mods_by") or {}
+    names_fmt = {"long": "long", "contrast": "wide", "iv": "inverse-variance"}
+    lines = [
+        "# The data import, written as R. Change it and click “Submit”.",
+        "# Your datasets: " + "; ".join(f"dat{d['id']} = {d.get('filename')} ({names_fmt.get(d.get('format'), 'format not chosen yet')})"
+                                        for d in datasets),
+        "# For each dataset k: dataset_k gives its study ID (studlab) and intervention column(s) (treat: one column in",
+        "#   long format, list(treat1, treat2) otherwise); study_info_k the optional columns taken from it (NA: none;",
+        "#   each of name, year and class from one dataset only); effect_modifiers_k its effect modifiers (NULL: none).",
+        "# One pairwise() call per outcome, with data = the dataset of the outcome (dat1, dat2, ...) and the arguments of",
+        "#   netmeta (event, n, mean, sd for arm data; TE, seTE for effect estimates); outcome_k: its name, direction",
+        "#   (\"beneficial\" or \"harmful\"), type (effect estimates), and optionally rob and indirectness.",
+        "",
+    ]
+    used_by = {d["id"]: {c for c in [d.get("studlab")] + list(d.get("treats") or []) if c} for d in datasets}
+    for i in range(max(n, 1)):
+        used_by.setdefault(ds_of[i], set()).update(c for c in (lst("variables", i) or []) if c)
+        used_by[ds_of[i]].update(c for c in (lst("rob", i), lst("indirect", i)) if c)
+    for kind, o in optional.items():
+        if isinstance(o, dict):
+            used_by.setdefault(o.get("dataset") or 1, set()).update(c for c in o.get("columns") or [] if c)
+    for d in datasets:
+        k, fmt = d["id"], d.get("format")
+        lines.append(f"# ---------- dataset {k}: {d.get('filename')} ({names_fmt.get(fmt, 'choose its format above')}) ----------")
+        lines.append(f"# its columns: {', '.join(str(c) for c in d.get('columns') or [])}")
+        lines.append(f"dataset_{k} <- list(studlab = {_col(d['studlab']) if d.get('studlab') else 'studlab'}, "
+                     f"treat = {_treat_code(fmt, d.get('treats'))})")
+        info = []
+        for kind in OPT_KINDS:
+            o = optional.get(kind) if isinstance(optional.get(kind), dict) else {}
+            cols = [c for c in (o.get("columns") or []) if c] if (o.get("dataset") or 1) == k else []
+            if not cols:
+                info.append(f"{kind} = NA")
+            elif kind == "class" and fmt != "long" and len(cols) >= 2:
+                info.append(f"class = {_pair(cols[0], cols[1])}")
+            else:
+                info.append(f"{kind} = {_col(cols[0])}")
+        lines.append(f"study_info_{k} <- list({', '.join(info)})")
+        mods = list(mods_by.get(k) or mods_by.get(str(k)) or [])
+        free = [c for c in d.get("columns") or [] if c not in used_by.get(k, set()) and c not in mods]
+        lines.append(f"# the columns not used: {', '.join(str(c) for c in free) or '(none)'}")
+        lines.append(f"effect_modifiers_{k} <- {'c(' + ', '.join(_col(m) for m in mods) + ')' if mods else 'NULL'}")
+        lines.append("")
+    for i in range(max(n, 1)):
+        k = i + 1
+        d = by_id.get(ds_of[i]) or datasets[0]
+        fmt = d.get("format") or "long"
+        t = lst("types", i) or "binary"
+        v = list(lst("variables", i) or []) + [None] * 6
+        c = lambda x: _col(x) if x else "NA"
+        if fmt == "long":
+            vars_ = (f"n = {c(v[2])}, mean = {c(v[0])}, sd = {c(v[1])}" if t == "continuous"
+                     else f"event = {c(v[0])}, n = {c(v[1])}")
+        elif fmt == "contrast":
+            vars_ = (f"n = list({c(v[4])}, {c(v[5])}), mean = list({c(v[0])}, {c(v[2])}), sd = list({c(v[1])}, {c(v[3])})"
+                     if t == "continuous" else f"event = list({c(v[0])}, {c(v[2])}), n = list({c(v[1])}, {c(v[3])})")
+        else:
+            vars_ = f"TE = {c(v[0])}, seTE = {c(v[1])}" + (f", n = list({c(v[2])}, {c(v[3])})" if v[2] and v[3] else "")
+        lines.append(f"# ---------- outcome {k} ----------")
+        lines.append(f"pw_{k} <- pairwise(treat = {_treat_code(fmt, d.get('treats'))}, {vars_}, "
+                     f"studlab = {_col(d['studlab']) if d.get('studlab') else 'studlab'}, data = dat{d['id']})")
+        parts = [f"name = {_q(lst('names', i) or '')}",
+                 f"direction = {_q(lst('direction', i)) if lst('direction', i) else 'NA'}"]
+        if fmt == "iv":
+            parts.append(f"type = {_q(t)}")
+        parts.append(f"rob = {_col(lst('rob', i)) if lst('rob', i) else 'NA'}")
+        parts.append(f"indirectness = {_col(lst('indirect', i)) if lst('indirect', i) else 'NA'}")
+        lines += [f"outcome_{k} <- list({', '.join(parts)})", ""]
+    return "\n".join(lines)
+
+
+DS_TARGET = re.compile(r"^(dataset|study_info|effect_modifiers)_(\d+)$")
+
+
+def read_multi(code, datasets, n_chosen=None):
+    """(import settings, errors, notes) of the code of an import from more than one dataset. datasets: [{"id",
+    "filename", "columns", "format"}] (the first one: id 1). The settings are those of one dataset for the first one
+    (format, overall: its study ID and interventions; outcomes...), with "datasets" (the dataset of each outcome),
+    "extra" ([{"id", "format", "overall", "mods"}]: the datasets added), "optional" and "modifiers" (dataset 1)."""
+    errors, notes = [], []
+    by_id = {d["id"]: d for d in datasets}
+    if len(code or "") > MAX_CODE:
+        return None, [f"The code is too long (more than {MAX_CODE} characters)."], []
+    parsed = parse_r(code or "")
+    if isinstance(parsed, dict) and parsed.get("error"):
+        msg = re.sub(r"^<text>:", "line ", str(parsed["error"]).strip().splitlines()[0])
+        return None, [f"R syntax error, {msg}"], []
+    pws, outs, blocks = {}, {}, {}
+    for st in parsed if isinstance(parsed, list) else []:
+        where, tgt = f"Line {st.get('line')}", st.get("target")
+        if st.get("kind") == "statement" or not tgt:
+            errors.append(f"{where}: only assignments are read (name <- ...): {st.get('text', '')[:80]}")
+            continue
+        if PW_TARGET.match(tgt):
+            k = int(PW_TARGET.match(tgt).group(1))
+            if st.get("kind") != "call" or st.get("fun") != "pairwise":
+                errors.append(f"{where}: {tgt} must be pairwise(...).")
+            else:
+                pws[k] = st
+        elif OUT_TARGET.match(tgt):
+            outs[int(OUT_TARGET.match(tgt).group(1))] = st
+        elif DS_TARGET.match(tgt):
+            m = DS_TARGET.match(tgt)
+            k = int(m.group(2))
+            if k not in by_id:
+                errors.append(f"{where}: {tgt}: there is no dataset {k} (datasets: "
+                              f"{', '.join(str(i) for i in by_id)}).")
+            else:
+                blocks[(m.group(1), k)] = st
+        elif tgt == "league_outcomes":
+            continue   # (no longer chosen: the first two outcomes)
+        else:
+            errors.append(f"{where}: unknown name {tgt} (use pw_k, outcome_k, dataset_k, study_info_k or "
+                          "effect_modifiers_k).")
+    if not pws:
+        return None, errors + ["No outcome: give one pw_1 <- pairwise(...) for each outcome."], notes
+    n = max(pws)
+    try:
+        n_chosen = int(n_chosen) if n_chosen else None
+    except (TypeError, ValueError):
+        n_chosen = None
+    if n_chosen and n != n_chosen:
+        errors.append(f"The number of outcomes chosen above is {n_chosen}: give pw_1 ... pw_{n_chosen}; the code has {n}.")
+    missing = [k for k in range(1, n + 1) if k not in pws]
+    if missing:
+        errors.append(f"pw_{missing[0]} is missing: the outcomes are numbered 1, 2, ... without gaps.")
+
+    def column(a, line, what, k):
+        if a is None or (a.get("kind") in ("lgl", "null") and a.get("value") is None):
+            return None
+        v = _value(a)
+        if a.get("kind") not in ("name", "str"):
+            errors.append(f"Line {line}: {what} must be a column of dataset {k}.")
+            return None
+        if v is not None and v not in set(map(str, by_id[k].get("columns") or [])):
+            errors.append(f"Line {line}: {v} ({what}) is not a column of dataset {k} ({by_id[k].get('filename')}).")
+            return None
+        return v
+
+    def cols(a, line, what, k):
+        """A column, or list(column 1, column 2)."""
+        if a is not None and a.get("kind") == "vec":
+            return [column(x, line, what, k) for x in a.get("items") or []]
+        return [column(a, line, what, k)]
+
+    # each dataset: its study ID and intervention columns, optional columns and effect modifiers
+    ds_cols, optional, mods_by = {}, {}, {}
+    for d in datasets:
+        k, fmt = d["id"], d.get("format")
+        if not fmt:
+            errors.append(f"Dataset {k}: choose its format above (“Select the format of your dataset”).")
+            continue
+        st = blocks.get(("dataset", k))
+        if st is None or st.get("kind") != "vec":
+            errors.append(f"Dataset {k}: give dataset_{k} <- list(studlab = ..., treat = ...).")
+            continue
+        it = {x.get("name"): x for x in st.get("items") or []}
+        studlab = column(it.get("studlab"), st["line"], "studlab", k)
+        treats = cols(it.get("treat"), st["line"], "treat", k)
+        if not studlab or not all(treats) or len(treats) != (1 if fmt == "long" else 2):
+            errors.append(f"Line {st['line']}: dataset_{k} needs studlab = the study ID column and treat = "
+                          + ("one intervention column (long format)." if fmt == "long"
+                             else "list(intervention 1, intervention 2)."))
+        ds_cols[k] = (studlab, treats)
+        info = blocks.get(("study_info", k))
+        if info is not None and info.get("kind") == "vec":
+            for x in info.get("items") or []:
+                kind = x.get("name")
+                if kind not in OPT_KINDS:
+                    errors.append(f"Line {info['line']}: study_info_{k}: {kind} is not used (name, year, class).")
+                    continue
+                c = [v for v in cols(x, info["line"], kind, k) if v]
+                if not c:
+                    continue
+                if kind in optional:
+                    errors.append(f"Line {info['line']}: {kind} is given in two datasets (dataset "
+                                  f"{optional[kind]['dataset']} and {k}): keep one.")
+                    continue
+                optional[kind] = {"dataset": k, "columns": c}
+        em = blocks.get(("effect_modifiers", k))
+        if em is not None and em.get("kind") != "null":
+            items = em.get("items") if em.get("kind") == "vec" else [em]
+            mods_by[k] = [c for c in (column(x, em["line"], "effect modifier", k) for x in items or []) if c]
+    # the outcomes
+    types, names, directions, variables, robs, indirs, ds_of = [], [], [], [], [], [], []
+    for k in range(1, n + 1):
+        st = pws.get(k)
+        if st is None:
+            continue
+        line = st["line"]
+        args = {a.get("name") or "": a for a in st.get("args") or []}
+        dv = (args.get("data") or {}).get("value")
+        m = re.fullmatch(r"dat(\d*)", str(dv or ""))
+        ds = int(m.group(1) or 1) if m else None
+        if ds not in by_id:
+            errors.append(f"Line {line}: pw_{k}: data = the dataset of the outcome (dat1, dat2, ...).")
+            continue
+        fmt = by_id[ds].get("format")
+        if ds not in ds_cols:
+            continue
+        studlab, treats = ds_cols[ds]
+        tr = cols(args.get("treat"), line, "treat", ds)
+        if tr != treats or column(args.get("studlab"), line, "studlab", ds) != studlab:
+            errors.append(f"Line {line}: pw_{k}: treat and studlab must be those of dataset_{ds}.")
+        o = outs.get(k)
+        oi = {it.get("name"): it for it in ((o or {}).get("items") or [])}
+        if fmt == "iv":
+            t = (oi.get("type") or {}).get("value")
+            if t not in TYPES:
+                errors.append(f"Outcome {k}: give its type in outcome_{k} (effect estimates).")
+                t = "binary"
+        else:
+            t = "continuous" if ("mean" in args or "sd" in args) else "binary"
+        c1 = lambda nm: column(args.get(nm), line, nm, ds)
+        p2 = lambda nm: (cols(args.get(nm), line, nm, ds) + [None, None])[:2]
+        if fmt == "long":
+            v = [c1("mean"), c1("sd"), c1("n")] if t == "continuous" else [c1("event"), c1("n")]
+        elif fmt == "contrast":
+            if t == "continuous":
+                mn, sd, nn = p2("mean"), p2("sd"), p2("n")
+                v = [mn[0], sd[0], mn[1], sd[1], nn[0], nn[1]]
+            else:
+                ev, nn = p2("event"), p2("n")
+                v = [ev[0], nn[0], ev[1], nn[1]]
+        else:
+            v = [c1("TE"), c1("seTE")] + (p2("n") if "n" in args else [None, None])
+        if any(x is None for x in (v[:2] if fmt == "iv" else v)):
+            errors.append(f"Line {line}: every variable of outcome {k} needs a column of dataset {ds}.")
+        if o is None:
+            errors.append(f"Outcome {k}: give outcome_{k} <- list(name = ..., direction = ...).")
+            continue
+        d = (oi.get("direction") or {}).get("value")
+        if d not in DIRECTIONS:
+            errors.append(f"Line {o['line']}: outcome_{k}: direction must be \"beneficial\" or \"harmful\".")
+        nm = (oi.get("name") or {}).get("value")
+        types.append(t)
+        names.append(str(nm).strip() if isinstance(nm, str) else "")
+        directions.append(d)
+        variables.append(v)
+        robs.append(column(oi.get("rob"), o["line"], "rob", ds))
+        indirs.append(column(oi.get("indirectness"), o["line"], "indirectness", ds))
+        ds_of.append(ds)
+    if errors:
+        return None, errors, notes
+    d1 = by_id[1]
+    s1, t1 = ds_cols.get(1, (None, [None, None]))
+    fmt1 = d1.get("format")
+    overall = ([s1, None, t1[0], None, None] if fmt1 == "long" else [s1, None, t1[0], t1[1], None, None, None])
+    extra = [{"id": d["id"], "format": d.get("format"), "overall": [ds_cols[d["id"]][0]] + list(ds_cols[d["id"]][1]),
+              "mods": mods_by.get(d["id"], [])} for d in datasets if d["id"] != 1]
+    all_mods = mods_by.get(1, []) + [m for e in extra for m in e["mods"]]
+    settings = {
+        "filename": d1.get("filename"), "format": fmt1, "overall": overall, "n": n, "types": types, "names": names,
+        "effect": [DEFAULT_EFFECT[t] for t in types], "direction": directions, "variables": variables, "rob": robs,
+        "indirect": indirs, "league": [[0, 1]] if n >= 2 else [], "modifiers": mods_by.get(1, []),
+        "skip": not all_mods, "datasets": ds_of, "extra": extra, "optional": optional,
+    }
+    return settings, [], notes

@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import datetime
+import dash_ag_grid as dag
 from assets.dropdowns_values import *
 from tools.utils import set_slider_marks
 
@@ -71,62 +72,20 @@ def tab_data(years=YEARS_DEFAULT):
                 style={"display": "none"},
                 id="slider-container",
             ),
-            dash_table.DataTable(
+            # the data of the analysis (converted): AG Grid (columns resized by dragging the edge of their header, sorted and filtered; only the
+            # rows in view are drawn, as before)
+            dag.AgGrid(
                 id="datatable-upload-container",
-                editable=False,
-                export_format="csv",  # used by the box "Download" button (its own button is hidden)
-                fixed_rows={"headers": True, "data": 0},
-                # only the rows in view are drawn (all of them made the Results page slow: every layout
-                # change went through ~10,000 cells); the CSV download still has every row
-                virtualization=True,
-                page_action="none",
-                style_cell={
-                    "backgroundColor": "white",
-                    "color": "black",
-                    "minWidth": "45px",
-                    "maxWidth": "60px",
-                    "textAlign": "center",
-                    "border": "1px solid #5d6d95",
-                    "overflow": "hidden",
-                    "whiteSpace": "no-wrap",
-                    "textOverflow": "ellipsis",
-                    "font-family": "sans-serif",
-                    "fontSize": "small",
-                },
-                style_data_conditional=[
-                    {"if": {"row_index": "odd"}, "backgroundColor": "rgba(0,0,0,0.1)"},
-                    {
-                        "if": {"state": "active"},
-                        "backgroundColor": "rgba(0, 116, 217, 0.3)",
-                        "border": "1px solid rgb(0, 116, 217)",
-                    },
-                ],
-                style_header={
-                    # "backgroundColor": "#738789",
-                    "backgroundColor": "#f5c198",
-                    "fontWeight": "bold",
-                    "border": "1px solid #5d6d95",
-                },
-                style_table={
-                    "overflowX": "auto",
-                    "overflowY": "auto",
-                    "height": "99%",
-                    "max-height": "420px",
-                    "minWidth": "100%",
-                    "width": "99%",
-                    "max-width": "calc(52vw)",
-                    "padding": "5px 5px 5px 5px",
-                },
-                css=[
-                    {
-                        "selector": "tr:hover",
-                        "rule": "background-color: rgba(0, 0, 0, 0);",
-                    },
-                    {
-                        "selector": "td:hover",
-                        "rule": "background-color: rgba(0, 116, 217, 0.3) !important;",
-                    },
-                ],
+                rowData=[],
+                columnDefs=[],
+                defaultColDef={"resizable": True, "sortable": True, "filter": True, "width": 100, "minWidth": 55,
+                               "tooltipValueGetter": {"function": "params.value"}},
+                dashGridOptions={"tooltipShowDelay": 400, "animateRows": False, "enableCellTextSelection": True,
+                                 "ensureDomOrder": True, "suppressColumnVirtualisation": False,
+                                 "rowHeight": 28, "headerHeight": 32},
+                csvExportParams={"fileName": "data_converted.csv"},
+                style={"height": "420px", "width": "100%"},
+                className="ag-theme-alpine results-data-grid",
             ),
         ],
         style={"overflowX": "scroll", "overflowY": "scroll"},
@@ -139,58 +98,20 @@ def raw_data():
             html.Br(),
             html.Br(),
             html.Br(),
-            dash_table.DataTable(
+            # the data imported: AG Grid (columns resized by dragging the edge of their header, sorted and filtered; only the
+            # rows in view are drawn, as before)
+            dag.AgGrid(
                 id="datatable-raw-container",
-                export_format="csv",  # used by the box "Download" button (its own button is hidden)
-                editable=False,
-                fixed_rows={"headers": True, "data": 0},
-                style_cell={
-                    "backgroundColor": "white",
-                    "color": "black",
-                    "minWidth": "45px",
-                    "maxWidth": "60px",
-                    "textAlign": "center",
-                    "border": "1px solid #5d6d95",
-                    "overflow": "hidden",
-                    "whiteSpace": "no-wrap",
-                    "textOverflow": "ellipsis",
-                    "font-family": "sans-serif",
-                    "fontSize": "small",
-                },
-                style_data_conditional=[
-                    {"if": {"row_index": "odd"}, "backgroundColor": "rgba(0,0,0,0.1)"},
-                    {
-                        "if": {"state": "active"},
-                        "backgroundColor": "rgba(0, 116, 217, 0.3)",
-                        "border": "1px solid rgb(0, 116, 217)",
-                    },
-                ],
-                style_header={
-                    # "backgroundColor": "#738789",
-                    "backgroundColor": "#f5c198",
-                    "fontWeight": "bold",
-                    "border": "1px solid #5d6d95",
-                },
-                style_table={
-                    "overflowX": "auto",
-                    "overflowY": "auto",
-                    "height": "99%",
-                    "max-height": "420px",
-                    "minWidth": "100%",
-                    "width": "99%",
-                    "max-width": "calc(52vw)",
-                    "padding": "5px 5px 5px 5px",
-                },
-                css=[
-                    {
-                        "selector": "tr:hover",
-                        "rule": "background-color: rgba(0, 0, 0, 0);",
-                    },
-                    {
-                        "selector": "td:hover",
-                        "rule": "background-color: rgba(0, 116, 217, 0.3) !important;",
-                    },
-                ],
+                rowData=[],
+                columnDefs=[],
+                defaultColDef={"resizable": True, "sortable": True, "filter": True, "width": 100, "minWidth": 55,
+                               "tooltipValueGetter": {"function": "params.value"}},
+                dashGridOptions={"tooltipShowDelay": 400, "animateRows": False, "enableCellTextSelection": True,
+                                 "ensureDomOrder": True, "suppressColumnVirtualisation": False,
+                                 "rowHeight": 28, "headerHeight": 32},
+                csvExportParams={"fileName": "data_imported.csv"},
+                style={"height": "420px", "width": "100%"},
+                className="ag-theme-alpine results-data-grid",
             ),
         ],
         style={"overflowX": "scroll", "overflowY": "scroll"},

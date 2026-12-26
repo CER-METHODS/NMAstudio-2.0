@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NMAstudio: preparing your data</title>
+<!-- Source of assets/data format.pdf (linked from Setup, "Select the format of your dataset").
+     To update the PDF: edit this file, then print it to PDF (A4, background graphics on). -->
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 10pt; line-height: 1.42; color: #1f2a33; }
+  h1 { font-size: 19pt; color: #15595a; margin: 0 0 2mm; }
+  .sub { color: #5b6b76; margin: 0 0 6mm; }
+  h2 { font-size: 13pt; color: #15595a; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 1.5px solid #cfe3e2; }
+  h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
+  p { margin: 1.5mm 0; }
+  ul { margin: 1mm 0 2mm; padding-left: 5mm; }
+  li { margin: 0.6mm 0; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 8.8pt; background: #f1f5f6; padding: 0 1mm; border-radius: 2px; }
+  table { border-collapse: collapse; margin: 2mm 0 3mm; font-size: 8.6pt; }
+  th, td { border: 1px solid #d5dfe3; padding: 1mm 2mm; text-align: left; vertical-align: top; }
+  th { background: #e8f3f2; color: #15595a; font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.empty { background: #fafbfb; }
+  .req { color: #b42318; font-weight: 700; }
+  .box { background: #f6fafa; border: 1px solid #d5e7e6; border-radius: 3px; padding: 2mm 3mm; margin: 2mm 0 3mm; }
+  .warn { background: #fff8ec; border-color: #f1d9a8; }
+  .cols { display: flex; gap: 5mm; }
+  .cols > div { flex: 1; }
+  .avoid { break-inside: avoid; }
+  .small { font-size: 8.6pt; color: #5b6b76; }
+  .new-page { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>Preparing your data for NMAstudio</h1>
+<p class="sub">Formats of the dataset, the columns NMAstudio needs, and the optional columns it can use.</p>
+
+<h2>1. In short</h2>
+<ul>
+  <li>Upload a <b>CSV file</b> (in Excel: <i>File &rarr; Save As &rarr; CSV</i>), with <b>one header row</b> of column names. Commas, semicolons or tabs between the values all work.</li>
+  <li>Choose one of three formats: <b>long</b> (one row per arm), <b>wide</b> (one row per comparison, with the data of both arms) or <b>inverse-variance</b> (one row per comparison, with an effect estimate and its standard error). Section 2 describes them.</li>
+  <li><b>Column names are free</b>: in Setup you tell NMAstudio which column is which. Usual names (e.g. <code>rPASI90</code>, <code>nPASI90</code> for the events and participants of an outcome named PASI90) are recognised automatically.</li>
+  <li><b>One file can hold several outcomes</b>: one set of columns per outcome (section 3). Leave the cells <b>empty</b> where a study does not report an outcome (<code>NA</code> is also read as missing).</li>
+  <li>Every study needs a <b>study ID</b> that is the same on all of its rows, and every row needs its <b>intervention(s)</b>, written in exactly the same way throughout (<code>PBO</code> and <code>pbo</code> would be two different interventions).</li>
+</ul>
+
+<h2>2. The three formats</h2>
+
+<div class="avoid">
+<h3>Long format: one row per arm</h3>
+<p>A study has as many rows as it has arms. A three-arm study has three rows.</p>
+<div class="cols">
+<div>
+<table>
+  <tr><th>Column</th><th>Binary outcome</th><th>Continuous outcome</th></tr>
+  <tr><td>Study ID <span class="req">*</span></td><td colspan="2">the same on all rows of a study</td></tr>
+  <tr><td>Intervention <span class="req">*</span></td><td colspan="2">the intervention of the arm</td></tr>
+  <tr><td>Outcome data <span class="req">*</span></td><td>number of events<br>number of participants</td><td>mean<br>standard deviation<br>number of participants</td></tr>
+</table>
+</div>
+<div>
+<table>
+  <tr><th>study</th><th>treat</th><th>rPASI90</th><th>nPASI90</th></tr>
+  <tr><td>ACCEPT_2010</td><td>ETA</td><td class="num">80</td><td class="num">347</td></tr>
+  <tr><td>ACCEPT_2010</td><td>USK</td><td class="num">231</td><td class="num">556</td></tr>
+  <tr><td>STUDY_B</td><td>PBO</td><td class="num">3</td><td class="num">60</td></tr>
+  <tr><td>STUDY_B</td><td>ADA</td><td class="num">41</td><td class="num">120</td></tr>
+  <tr><td>STUDY_B</td><td>USK</td><td class="num">58</td><td class="num">118</td></tr>
+</table>
+<p class="small">A two-arm and a three-arm study (binary outcome PASI90).</p>
+</div>
+</div>
+</div>
+
+<div class="avoid">
+<h3>Wide format: one row per comparison, with the data of both arms</h3>
+<p>Each row compares <b>intervention 1</b> with <b>intervention 2</b> and holds the data of both arms. A multi-arm study has <b>one row for each pair of its arms</b>: a three-arm study has three rows (A vs B, A vs C, B vs C).</p>
+<div class="cols">
+<div>
+<table>
+  <tr><th>Column</th><th>Binary outcome</th><th>Continuous outcome</th></tr>
+  <tr><td>Study ID <span class="req">*</span></td><td colspan="2">the same on all rows of a study</td></tr>
+  <tr><td>Interventions <span class="req">*</span></td><td colspan="2">intervention 1, intervention 2</td></tr>
+  <tr><td>Outcome data <span class="req">*</span></td><td>events and participants of intervention 1; events and participants of intervention 2</td><td>mean, standard deviation and participants of intervention 1; the same of intervention 2</td></tr>
+</table>
+</div>
+<div>
+<table>
+  <tr><th>study</th><th>treat1</th><th>treat2</th><th>r1</th><th>n1</th><th>r2</th><th>n2</th></tr>
+  <tr><td>ACCEPT_2010</td><td>ETA</td><td>USK</td><td class="num">80</td><td class="num">347</td><td class="num">231</td><td class="num">556</td></tr>
+  <tr><td>STUDY_B</td><td>PBO</td><td>ADA</td><td class="num">3</td><td class="num">60</td><td class="num">41</td><td class="num">120</td></tr>
+  <tr><td>STUDY_B</td><td>PBO</td><td>USK</td><td class="num">3</td><td class="num">60</td><td class="num">58</td><td class="num">118</td></tr>
+  <tr><td>STUDY_B</td><td>ADA</td><td>USK</td><td class="num">41</td><td class="num">120</td><td class="num">58</td><td class="num">118</td></tr>
+</table>
+<p class="small">The same studies: the three-arm study has three rows.</p>
+</div>
+</div>
+</div>
+
+<div class="avoid">
+<h3>Inverse-variance format: one row per comparison, with an effect estimate</h3>
+<p>Each row gives the <b>effect of intervention 1 versus intervention 2</b> and its <b>standard error</b>, e.g. results taken from the publications. As in the wide format, a multi-arm study has one row for each pair of its arms, and its estimates should come from the same analysis.</p>
+<div class="cols">
+<div>
+<table>
+  <tr><th>Column</th><th>Content</th></tr>
+  <tr><td>Study ID <span class="req">*</span></td><td>the same on all rows of a study</td></tr>
+  <tr><td>Interventions <span class="req">*</span></td><td>intervention 1, intervention 2</td></tr>
+  <tr><td>Treatment effect <span class="req">*</span></td><td>intervention 1 vs 2; <b>ratio measures on the log scale</b> (log odds ratio, log risk ratio, log hazard ratio); mean differences as they are</td></tr>
+  <tr><td>Standard error <span class="req">*</span></td><td>the standard error of the treatment effect (not a standard deviation)</td></tr>
+  <tr><td>Participants</td><td>optional: the number in each arm</td></tr>
+</table>
+</div>
+<div>
+<table>
+  <tr><th>study</th><th>treat1</th><th>treat2</th><th>logOR</th><th>se</th></tr>
+  <tr><td>ACCEPT_2010</td><td>ETA</td><td>USK</td><td class="num">&minus;0.864</td><td class="num">0.154</td></tr>
+  <tr><td>STUDY_B</td><td>PBO</td><td>ADA</td><td class="num">&minus;2.289</td><td class="num">0.623</td></tr>
+  <tr><td>STUDY_B</td><td>PBO</td><td>USK</td><td class="num">&minus;2.911</td><td class="num">0.620</td></tr>
+  <tr><td>STUDY_B</td><td>ADA</td><td>USK</td><td class="num">&minus;0.622</td><td class="num">0.266</td></tr>
+</table>
+<p class="small">Time-to-event outcomes are possible in this format only: give the log hazard ratio and its standard error.</p>
+</div>
+</div>
+</div>
+
+<div class="box">
+<b>Which format?</b> If you have the arm-level data (events, or means and standard deviations, with the participants), use the <b>long</b> or <b>wide</b> format: NMAstudio then computes the effects with the effect measure you choose when you set up the analysis, and can handle studies with zero events. Use the <b>inverse-variance</b> format when only effect estimates are available. The effect measure is chosen when the analysis is set up, not in the file.
+</div>
+
+<h2>3. Several outcomes in one file</h2>
+<p>Add one set of columns per outcome, side by side. In Setup you give the number of outcomes, their names and types, and the columns of each one.</p>
+<table>
+  <tr><th>study</th><th>treat</th><th>rPASI90</th><th>nPASI90</th><th>rSAE</th><th>nSAE</th><th>dlqi</th><th>sddlqi</th><th>ndlqi</th></tr>
+  <tr><td>ACCEPT_2010</td><td>ETA</td><td class="num">80</td><td class="num">347</td><td class="num">4</td><td class="num">347</td><td class="empty"></td><td class="empty"></td><td class="empty"></td></tr>
+  <tr><td>ACCEPT_2010</td><td>USK</td><td class="num">231</td><td class="num">556</td><td class="num">8</td><td class="num">556</td><td class="empty"></td><td class="empty"></td><td class="empty"></td></tr>
+</table>
+<p class="small">The quality of life (dlqi) is not reported by this study: its cells are left empty.</p>
+
+<h2>4. Optional columns</h2>
+<table>
+  <tr><th>Column</th><th>What it is used for</th><th>Values</th></tr>
+  <tr><td>Study name</td><td>shown instead of the study ID in the results</td><td>text (may be the same column as the study ID)</td></tr>
+  <tr><td>Publication year</td><td>the network over time (year slider)</td><td>a year, e.g. <code>2010</code></td></tr>
+  <tr><td>Intervention class</td><td>colouring the network graph by class</td><td>text; long format: one column, wide and inverse-variance formats: the class of intervention 1 and of intervention 2</td></tr>
+  <tr><td>Risk of bias (per outcome)</td><td>the network graph, CINeMA (within-study bias), NMA-KIT</td><td><code>low</code> / <code>moderate</code> / <code>high</code>, or <code>l</code> / <code>m</code> / <code>h</code>, or <code>1</code> / <code>2</code> / <code>3</code> (<code>some concerns</code> and <code>unclear</code> count as moderate)</td></tr>
+  <tr><td>Indirectness (per outcome)</td><td>CINeMA (indirectness)</td><td>the same values as the risk of bias</td></tr>
+  <tr><td>Effect modifiers</td><td>transitivity plots, NMA-KIT</td><td>any other column, preferably numeric (e.g. mean age, % male, baseline severity); study-level values may be repeated on each row of the study</td></tr>
+</table>
+<p class="small">Risk of bias and indirectness are judgements per study; the same column can be used for several outcomes.</p>
+
+<h2>5. Data in more than one file</h2>
+<p>The data can also be in several files, each in its own format, e.g. the outcomes in one file in long format and the effect modifiers in another file with one row per comparison. <b>All the files must belong to the same network meta-analysis</b> (the same review, studies and interventions): they are put together into one dataset. Upload the first file, then add the others with <b>&ldquo;+ Add another dataset&rdquo;</b>:</p>
+<ul>
+  <li>choose the format of each file, and its study ID and intervention column(s);</li>
+  <li>for each outcome, choose the file it is in; the study name, intervention class and year, and the effect modifiers, can come from any file;</li>
+  <li>the files are matched by <b>study ID and intervention names</b>, so they must be written in exactly the same way in every file. A comparison written in the other order in another file (B vs A instead of A vs B) is turned around automatically;</li>
+  <li>a file may include studies that are not in the others.</li>
+</ul>
+
+<h2>6. Checks before the analysis</h2>
+<p>At the end of the import NMAstudio lists the intervention names of your data and points out:</p>
+<ul>
+  <li>intervention names and study IDs that are <b>possibly the same</b> (differing only in capitals, spaces, underscores, hyphens or dots, e.g. <code>PBO</code> / <code>pbo</code>, <code>ACCEPT_2010</code> / <code>ACCEPT 2010</code>), with a button to use one name for all;</li>
+  <li>in the long format, studies with <b>only one arm</b>, which cannot be compared and are left out (often a study ID typed differently on one row);</li>
+  <li>with several files, the interventions and studies that are not in every file.</li>
+</ul>
+<div class="box warn">The data can be changed in NMAstudio with <b>&ldquo;Edit the data&rdquo;</b>. The changes are made to NMAstudio's copy of your data, not to your file: download the changed data to keep them.</div>
+
+</body>
+</html>

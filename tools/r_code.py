@@ -264,7 +264,7 @@ def _uploaded_steps(source, n):
 
 
 def build_r_script(df, num_outcomes, outcome_names, league_storage, title, source=None, cinema=None,
-                   analysis_opts=None, split_methods=None, versions=None):
+                   analysis_opts=None, split_methods=None, versions=None, import_settings=None):
     """The R script. analysis_opts: {outcome index: the options of the analysis run for it} (Set up analysis);
     split_methods: {outcome index: the method of the split of direct and indirect evidence used in the end, e.g.
     back-calculation when SIDDE took too long}; versions: the R and package versions and the date of "Run analysis"
@@ -312,6 +312,21 @@ def build_r_script(df, num_outcomes, outcome_names, league_storage, title, sourc
                       "# =========================================================================================="]
             return "\n".join(lines) + "\n"
         lines += ["# The code below is what NMAstudio ran itself from your study data."]
+    # the changes of the data made in NMAstudio before the analysis (data editor, one-click corrections): comments
+    # only, as they are already in the analysis data (and are written for the uploaded files)
+    imp = import_settings if isinstance(import_settings, dict) else {}
+    edits = [str(x) for x in imp.get("edits") or [] if str(x).strip()]
+    if edits:
+        extra = [e for e in imp.get("extra") or [] if isinstance(e, dict)]
+        files = ([f"dat = {imp.get('filename')}"] if not extra else
+                 [f"dat1 = {imp.get('filename')}"] + [f"dat{e.get('id')} = {e.get('filename')}" for e in extra])
+        lines += [
+            "#",
+            "# ---------- the data were changed in NMAstudio before the analysis ----------",
+            f"# (already applied in {DATA_FILE}; written for the uploaded file{'s' if extra else ''}:",
+            f"#  {'; '.join(files)})",
+            *[f"# {x}" for x in edits],
+        ]
     lines += [
         "#",
         "# To reproduce the results:",
@@ -524,10 +539,11 @@ def _run_options(net_data, df, num_outcomes, settings, netsplit_all):
     State("cinema_eval_STORAGE", "data"),
     State("analysis_settings_STORAGE", "data"),
     State("net_split_ALL_data_STORAGE", "data"),
+    State("import_settings_STORAGE", "data"),
     prevent_initial_call=True,
 )
 def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_names, league, title, source=None,
-                cinema=None, settings=None, netsplit_all=None):
+                cinema=None, settings=None, netsplit_all=None, import_settings=None):
     if ctx.triggered_id == "r-code-close":
         return False, no_update, no_update
     if not n_open:
@@ -538,7 +554,8 @@ def open_r_code(n_open, _close, results_ready, net_data, num_outcomes, outcome_n
         df = _analysis_data(net_data)
         opts, how = _run_options(net_data, df, num_outcomes, settings, netsplit_all)
         code = build_r_script(df, num_outcomes, outcome_names, league, title, source, cinema, opts, how,
-                              net_data.get("analysis_versions") if isinstance(net_data, dict) else None)
+                              net_data.get("analysis_versions") if isinstance(net_data, dict) else None,
+                              import_settings)
     except Exception as e:  # never leave the window empty
         return True, "", f"The R code could not be put together: {e}"
     if isinstance(source, dict) and source.get("results") == "uploaded":

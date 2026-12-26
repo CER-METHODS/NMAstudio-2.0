@@ -451,6 +451,254 @@
     border-radius: 999px;
 }
 
+/* checks of the dataset (tools/import_checks.py): names possibly the same, studies with one arm */
+.setup-page .setup-checks {
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+    text-align: left;
+}
+.setup-page .setup-check {
+    padding: 10px 14px;
+    background: #fff8ec;
+    border: 1px solid #f1d9a8;
+    border-radius: 10px;
+}
+.setup-page .setup-check-text {
+    color: var(--c-ink);
+    line-height: 1.5;
+}
+.setup-page .setup-check-name {
+    margin-right: 8px;
+}
+.setup-page .setup-check-name code {
+    color: var(--c-ink);
+    background: #fff;
+    padding: 1px 4px;
+    border-radius: 4px;
+}
+.setup-page .setup-check-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.setup-page .setup-check-button {
+    padding: 3px 10px;
+    font-size: 0.88em;
+    font-weight: 600;
+    color: var(--c-primary-dark);
+    background: #fff;
+    border: 1px solid #bfdedd;
+    border-radius: 999px;
+    cursor: pointer;
+}
+.setup-page .setup-check-button:hover {
+    background: var(--c-primary-soft);
+}
+.setup-page .setup-check-no {
+    color: var(--c-ink-muted);
+    border-color: #ddd;
+}
+/* the dataset corrected in NMAstudio: the data editor, another file, the corrected data */
+.setup-page .setup-data-actions {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+}
+.setup-page .setup-data-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+.setup-page .setup-data-button {
+    padding: 6px 14px;
+    font-size: 0.9em;
+}
+.setup-page .setup-data-edited {
+    color: var(--c-primary-dark);
+    font-size: 0.92em;
+}
+.nma-modal.setup-editor-modal .modal-dialog {
+    max-width: min(1400px, calc(100vw - 32px));
+}
+.setup-editor-modal .setup-editor-note {
+    margin: 0 0 8px;
+    color: var(--c-ink-muted);
+}
+.setup-editor-modal .setup-editor-search {
+    width: 320px;
+    margin-bottom: 10px;
+    padding: 6px 10px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+}
+
+.setup-page .setup-upload-error {
+    margin-top: 8px;
+    color: #b42318;
+    text-align: center;
+}
+/* more than one dataset (tools/multi_import_ui.py) */
+.setup-page .setup-multi .setup-optional-field {
+    display: none;   /* (the optional variables: one section for all the datasets) */
+}
+.setup-page .setup-extra-optional {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed #d8e4e4;
+}
+.setup-page .setup-opt-row {
+    display: grid;
+    grid-template-columns: minmax(115px, 1fr) 1.6fr;
+    gap: 8px;
+}
+/* the dataset drop-downs: a smaller font (the names of the files can be long) */
+.setup-page .setup-opt-ds .Select-control,
+.setup-page .setup-opt-ds .Select-menu-outer,
+.setup-page .setup-dataset-choice .Select-control,
+.setup-page .setup-dataset-choice .Select-menu-outer,
+.setup-editor-modal .setup-editor-ds .Select-control,
+.setup-editor-modal .setup-editor-ds .Select-menu-outer {
+    font-size: 0.86em;
+}
+.setup-page .setup-opt-cols {
+    display: grid;
+    gap: 6px;
+}
+.setup-page .setup-ds1-file {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 8px;
+}
+/* "Re-define overall variables": the card highlighted for a moment */
+.setup-page .setup-card-flash .ui-card {
+    box-shadow: 0 0 0 3px #f2b84b;
+    transition: box-shadow 0.3s;
+}
+/* the files uploaded: one row each (label, file name shortened with "...", Replace / Remove) */
+.setup-page .setup-file-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 6px;
+}
+.setup-page .setup-file-row:has(.setup-file-label:empty) {
+    grid-template-columns: minmax(0, 1fr) auto;   /* (one dataset: no label) */
+}
+.setup-page .setup-file-label:empty {
+    display: none;
+}
+.setup-page .setup-file-actions .setup-upload-link {
+    padding: 0;
+    line-height: 1.4;
+}
+.setup-page .setup-file-name {
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.setup-page .setup-file-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.9em;
+    white-space: nowrap;
+}
+.setup-page .setup-extra-upload {
+    margin-top: 10px;
+    text-align: center;
+    cursor: pointer;
+}
+.setup-page .setup-extra-list {
+    display: grid;
+    gap: 6px;
+    margin-top: 8px;
+}
+.setup-page .setup-extra-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+.setup-page .setup-extra-action {
+    display: inline-block;
+    cursor: pointer;
+}
+.setup-page .setup-extra-title {
+    margin: 14px 0 6px;
+    color: var(--c-ink);
+}
+.setup-page .setup-extra-format,
+.setup-page .setup-extra-overall,
+.setup-page .setup-extra-mods {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed #d8e4e4;
+}
+.setup-page .setup-extra-hint {
+    color: var(--c-ink-muted);
+    font-style: italic;
+}
+.setup-page .setup-dataset-choice {
+    max-width: 420px;
+}
+.setup-page .setup-chip-only {
+    color: #8a5a00;
+    background: #fff8ec;
+    border-color: #f1d9a8;
+}
+.setup-page .setup-studies-line {
+    margin-top: 10px;
+    color: var(--c-ink);
+}
+.setup-page .setup-studies-line details {
+    display: block;
+    margin-top: 2px;
+}
+.setup-page .setup-studies-line details:not([open]) .setup-studies-list {
+    display: none;   /* (closed: the list hidden, whatever the other styles of the page) */
+}
+.setup-page .setup-studies-list {
+    max-height: 180px;
+    overflow-y: auto;
+    margin-top: 6px;
+    padding: 8px 12px;
+    color: var(--c-ink);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: #fff;
+    border: 1px solid #d8e4e4;
+    border-radius: 8px;
+}
+.setup-page .setup-studies-list p {
+    margin: 0 0 6px;
+    color: var(--c-ink);
+    font-size: 0.9em;
+}
+.setup-page .setup-studies-line summary {
+    color: var(--c-primary-dark);
+    cursor: pointer;
+}
+.setup-editor-modal .setup-editor-ds-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+.setup-editor-modal .setup-editor-ds {
+    min-width: 340px;
+}
+.setup-editor-modal .setup-editor-download {
+    margin-right: auto;
+}
+
 /* ---------- Set up the analysis page (pages/setup_analysis.py) ---------- */
 .analysis-page .analysis-soon {
     display: flex;
@@ -1319,6 +1567,11 @@
     resize: vertical;
     box-shadow: none;
 }
+/* the R editors (data import on Setup, analysis on Set up analysis): taller at first, so that the code is seen
+   below its explanation (about 30 lines) */
+.setup-page .import-r-editor .analysis-r-code {
+    min-height: 46em;
+}
 .setup-page .analysis-r-editor .analysis-r-code:focus {
     outline: 2px solid var(--c-primary-soft);
     border: 0;
@@ -1414,7 +1667,7 @@
 
 /* upload card: the demonstration dataset and the explanation of its variables */
 .setup-page .setup-upload-help {
-    margin: 0.7em 0 0;
+    margin: 0 0 0.8em;   /* (above the upload box) */
     line-height: 1.9;
     font-size: 16px;
     color: var(--c-ink-muted);
@@ -1446,4 +1699,238 @@
     opacity: 0.6;
     background: var(--c-surface-muted, #f1f4f6);
     border-color: var(--c-border, #dfe6ec);
+}
+
+
+/* "Your project data" (data imported): the files, outcomes and state, and what to do next */
+.setup-page .setup-project-panel {
+    max-width: 1040px;
+    margin: 0 auto 18px;
+    padding: 18px 22px;
+    background: #fff;
+    border: 1px solid #cfe3e2;
+    border-left: 5px solid var(--c-primary, #1f8a87);
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.setup-page .setup-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.setup-page .setup-panel-title {
+    font-size: 1.15em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+.setup-page .setup-panel-state {
+    padding: 2px 10px;
+    font-size: 0.85em;
+    font-weight: 600;
+    color: #8a5a00;
+    background: #fff8ec;
+    border: 1px solid #f1d9a8;
+    border-radius: 999px;
+}
+.setup-page .setup-panel-state.setup-panel-done {
+    color: var(--c-primary-dark);
+    background: var(--c-primary-soft);
+    border-color: #bfdedd;
+}
+.setup-page .setup-panel-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    margin-top: 10px;
+}
+.setup-page .setup-panel-file {
+    margin: 0;
+}
+.setup-page .setup-panel-meta {
+    margin: 6px 0 0;
+    color: var(--c-ink-muted);
+}
+.setup-page .setup-panel-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+}
+.setup-page .setup-panel-button {
+    text-decoration: none;
+}
+/* "Start a new project?": the list readable, the buttons as elsewhere (secondary, and delete in red) */
+.setup-confirm-modal .setup-confirm-list {
+    margin: 4px 0 10px;
+    padding-left: 22px;
+    list-style: disc;
+}
+.setup-confirm-modal .setup-confirm-list li {
+    color: var(--c-ink);
+    font-size: 1em;
+    list-style: disc;
+}
+.nma-modal.setup-confirm-modal .ui-button.ui-button-secondary {
+    color: var(--c-primary-dark);
+    background: #fff;
+    border-color: #bfdedd;
+}
+.nma-modal.setup-confirm-modal .ui-button.ui-button-secondary:hover:not(:disabled) {
+    background: var(--c-primary-soft);
+}
+.nma-modal.setup-confirm-modal .ui-button.setup-danger-button {
+    color: #fff;
+    background: #b42318;
+    border-color: #b42318;
+}
+.nma-modal.setup-confirm-modal .ui-button.setup-danger-button:hover:not(:disabled) {
+    background: #912018;
+    border-color: #912018;
+}
+.setup-page .setup-upload-keep {
+    margin: 10px 0 0;
+    color: var(--c-ink-muted);
+    font-size: 0.9em;
+    text-align: center;
+}
+/* "Replace dataset k" (from an error of the analysis): the row of the file highlighted, its Replace pointed at */
+.setup-page .setup-file-row.setup-row-flash {
+    border-radius: 8px;
+    box-shadow: 0 0 0 3px #f2b84b;
+    background: #fff8ec;
+    transition: box-shadow 0.3s, background 0.3s;
+}
+.setup-page .setup-file-row.setup-row-flash .setup-file-actions .setup-upload-link:first-child,
+.setup-page .setup-file-row.setup-row-flash .setup-file-actions > div:first-child .setup-upload-link {
+    padding: 2px 8px;
+    color: #fff;
+    background: var(--c-primary);
+    border-radius: 6px;
+}
+/* the data editor: Table or R code */
+.setup-editor-modal .setup-editor-mode {
+    display: inline-flex;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding: 4px;
+    background: #eef4f4;
+    border-radius: 999px;
+}
+.setup-editor-modal .setup-editor-mode label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 4px 14px;
+    font-weight: 600;
+    color: var(--c-primary-dark);
+    border-radius: 999px;
+    cursor: pointer;
+}
+.setup-editor-modal .setup-editor-mode label:has(input:checked) {
+    color: #fff;
+    background: var(--c-primary);
+}
+.setup-editor-modal .setup-editor-mode input {
+    display: none;
+}
+.setup-editor-modal .analysis-r-editor.setup-data-r-editor .analysis-r-code {
+    min-height: 26em;
+}
+
+/* the R editor in the data editor window (outside the page): the same rules */
+.setup-editor-modal .analysis-r-editor {
+    position: relative;
+    --r-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --r-size: 15px;   /* (px: the root font size of the app is small, rem would be ~10px) */
+    --r-line: 1.55;
+    --r-pad-y: 0.8em;
+    --r-pad-x: 1em;
+    --r-gutter: 3.2em;
+    border: 1px solid #cfd8e0;
+    border-radius: 8px;
+    background: #fbfcfd;
+    overflow: hidden;
+}
+.setup-editor-modal .analysis-r-editor .analysis-r-code,
+.setup-editor-modal .analysis-r-editor .analysis-r-hl,
+.setup-editor-modal .analysis-r-editor .analysis-r-gutter {
+    font-family: var(--r-font);
+    font-size: var(--r-size);
+    line-height: var(--r-line);
+    tab-size: 2;
+    letter-spacing: normal;
+    font-variant-ligatures: none;
+}
+.setup-editor-modal .analysis-r-editor .analysis-r-code {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 18em;
+    margin: 0;
+    padding: var(--r-pad-y) var(--r-pad-x) var(--r-pad-y) calc(var(--r-gutter) + var(--r-pad-x));
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: transparent;          /* (the coloured copy behind is what is seen) */
+    caret-color: #1b242b;
+    -webkit-text-fill-color: transparent;
+    white-space: pre;
+    overflow: auto;
+    resize: vertical;
+    box-shadow: none;
+}
+.setup-editor-modal .analysis-r-editor .analysis-r-code:focus {
+    outline: 2px solid var(--c-primary-soft);
+    border: 0;
+}
+.setup-editor-modal .analysis-r-editor .analysis-r-code::selection {
+    background: rgba(31, 138, 138, 0.22);
+}
+.setup-editor-modal .analysis-r-editor .analysis-r-hl {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: var(--r-pad-y) var(--r-pad-x) var(--r-pad-y) calc(var(--r-gutter) + var(--r-pad-x));
+    border: 0;
+    background: transparent;
+    color: #1b242b;
+    white-space: pre;
+    overflow: hidden;
+    pointer-events: none;
+}
+.setup-editor-modal .analysis-r-editor .analysis-r-gutter {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: var(--r-gutter);
+    padding: var(--r-pad-y) 0.6em var(--r-pad-y) 0;
+    box-sizing: border-box;
+    text-align: right;
+    color: #a3aeb9;
+    background: #f1f4f7;
+    border-right: 1px solid #e2e8ee;
+    white-space: pre;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+.setup-editor-modal .analysis-r-buttons {
+    display: flex;
+    gap: 0.7em;
+    margin: 0.7em 0 0.4em;
+}
+.setup-editor-modal .analysis-r-msg ul {
+    margin: 0.3em 0 0 1.1em;
+    padding: 0;
+    color: inherit;   /* (assets/style.css makes every list white) */
+}
+.setup-editor-modal .setup-editor-mode .setup-editor-mode-hint {
+    font-size: 0.85em;
+    font-weight: 400;
+    opacity: 0.85;
 }

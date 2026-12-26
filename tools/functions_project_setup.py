@@ -722,7 +722,7 @@ def __selectbox1_options(search_value_format, contents, filename, preset=None):
                         clearable=True,
                     ),
                 ],
-                className="ui-field",
+                className="ui-field" + (" setup-optional-field" if "(optional)" in name else ""),
             )
             for var_names, col_var in zip(vars_names, col_vars)
             for j, (var_name, name) in enumerate(zip(var_names, col_var))
@@ -919,9 +919,12 @@ def __primaryout_selection(
 
 
 def __variable_selection(
-    number_outcomes, outcometype, data_format, contents, filename, outcome_names=None, preset=None
+    number_outcomes, outcometype, data_format, contents, filename, outcome_names=None, preset=None,
+    extra_store=None, ds_values=None
 ):
-    """Returns the per-outcome panels only; pages/setup.py decides when the step is shown."""
+    """Returns the per-outcome panels only; pages/setup.py decides when the step is shown. With datasets added
+    (extra_store, tools/multi_import_ui.py): a "Dataset" choice in each panel (ds_values: the dataset of each outcome
+    chosen so far), and the variables of the outcome are those of its dataset."""
     # [] and not None: with None, Dash 2.18 keeps the paths of the removed components and the page breaks
     # when a callback later writes to one of them (it stops applying updates)
     if not outcometype or not all(outcometype) or not number_outcomes:
@@ -932,62 +935,55 @@ def __variable_selection(
         return []
 
     data_user = parse_contents(contents, filename)
-    options_var = [
-        {"label": "{}".format(col, col), "value": col} for col in data_user.columns
-    ]
+    from tools.multi_import_ui import extras, dataset_choices, format_of, columns_of
+    added = extras(extra_store)
+    if not any(ds_values or []) and preset:   # ("Import additional data": the dataset of each outcome)
+        ds_values = preset.get("datasets")
+    choices = dataset_choices(filename, extra_store) if added else []
+    ds_of = [((list(ds_values or []) + [None] * number_outcomes)[i] or 1) for i in range(number_outcomes)]
+    ds_of = [k if any(c["value"] == k for c in choices) else 1 for k in ds_of] if added else [1] * number_outcomes
+    cols_of = {1: list(data_user.columns)}
+    for d in added:
+        cols_of[d["id"]] = columns_of(d)
+    fmt1 = data_format
+    fmt_of = [format_of(k, fmt1, extra_store) for k in ds_of]
+    opts_of = {k: [{"label": c, "value": c} for c in cols] for k, cols in cols_of.items()}
+    options_var = opts_of[1]
 
     col_vars = [[]] * number_outcomes
 
     for i in range(number_outcomes):
         # display names only (the order is what the analysis uses): the same wording in every format;
         # "(intervention 1)" / "(intervention 2)" where a row holds two arms
-        a1, a2 = " (intervention 1)", " (intervention 2)"
-        if data_format == "long":
-            if outcometype[i] == "continuous":
-                col_vars[i] = ["Mean", "Standard deviation", "No. of participants"]
-            else:
-                col_vars[i] = ["No. of events", "No. of participants"]
-
-        elif data_format == "contrast":
-            if outcometype[i] == "continuous":
-                col_vars[i] = ["Mean" + a1, "Standard deviation" + a1, "Mean" + a2, "Standard deviation" + a2,
-                               "No. of participants" + a1, "No. of participants" + a2]
-            else:
-                col_vars[i] = ["No. of events" + a1, "No. of participants" + a1,
-                               "No. of events" + a2, "No. of participants" + a2]
-
-        elif data_format == "iv":
-            # (the numbers of participants are optional; time-to-event: log hazard ratio and its SE)
-            effect_name = "Log hazard ratio (intervention 1 vs 2)" if outcometype[i] == "time-to-event" \
-                else "Treatment effect (intervention 1 vs 2)"
-            col_vars[i] = [effect_name, "Standard error of the treatment effect",
-                           "No. of participants" + a1 + " (optional)", "No. of participants" + a2 + " (optional)"]
+        col_vars[i] = outcome_field_names(fmt_of[i], outcometype[i])
 
     # "Import additional data": the choices of the last import for each outcome of the same type (same format)
-    if not (preset and preset.get("format") == data_format):
+    data_format = fmt_of[0] if number_outcomes else data_format
+    if not (preset and preset.get("format")):
         preset = None
     columns = list(data_user.columns)
 
     def same(i):
-        return preset is not None and _preset_value(preset, "types", i) == outcometype[i]
+        return (preset is not None and _preset_value(preset, "types", i) == outcometype[i]
+                and ((preset.get("formats") or [preset.get("format")] * number_outcomes)
+                     + [None] * number_outcomes)[i] == fmt_of[i]
+                and ((preset.get("datasets") or [1] * number_outcomes) + [1] * number_outcomes)[i] == ds_of[i])
 
     guesses = {}
 
     def var_value(i, k):
-        if preset is None:  # a fresh import: the columns guessed from their names
+        if preset is None or not same(i):  # a fresh import: the columns guessed from their names
             if i not in guesses:
-                guesses[i] = guess_outcome_variables(columns, data_format, outcometype[i],
+                guesses[i] = guess_outcome_variables(cols_of[ds_of[i]], fmt_of[i], outcometype[i],
                                                      (outcome_names or [None] * (i + 1))[i]
                                                      if i < len(outcome_names or []) else None,
                                                      number_outcomes == 1)
             return guesses[i][k] if k < len(guesses[i]) else None
-        if not same(i):
-            return None
         try:
             v = preset.get("variables", [])[i][k]
         except (IndexError, TypeError):
             return None
-        return v if v in columns else None
+        return v if v in cols_of[ds_of[i]] else None
 
     # One panel per outcome; only one is visible at a time (Previous / Next).
     # The `style` of each panel is toggled by next_outcome_display in pages/setup.py.
@@ -1042,67 +1038,25 @@ def __variable_selection(
                     ],
                     className="setup-option",
                 ),
-                html.P("Variables", className="ui-subtitle setup-section-title"),
+                # the dataset of the outcome (with more than one dataset)
                 html.Div(
                     [
-                        html.Div(
-                            [
-                                html.P([f"{name}"] + ([] if "(optional)" in name else
-                                                      [html.Span(" *", className="ui-required", title="Required")]),
-                                       className="ui-field-label"),
-                                dcc.Dropdown(
-                                    # one id per field ("outcome-field"): with the same id for all fields of an
-                                    # outcome, values set by a callback (guessed columns) went to the wrong field
-                                    id={"type": "variableselectors", "index": f"{i}-{k}"},
-                                    value=var_value(i, k),
-                                    options=options_var,
-                                    searchable=True,
-                                    placeholder="Select column...",
-                                    className="ui-dropdown",
-                                    clearable="(optional)" in name,
-                                ),
-                            ],
-                            className="ui-field",
-                        )
-                        for k, name in enumerate(col_vars[i])
-                    ]
-                    # risk of bias of this outcome (optional; the same column may be used for several outcomes)
-                    + [
-                        html.Div(
-                            [
-                                html.P("Risk of bias (optional)", className="ui-field-label"),
-                                dcc.Dropdown(
-                                    id={"type": "robselectors", "index": f"{i}"},
-                                    value=_preset_value(preset, "rob", i, columns) if same(i) else None,
-                                    options=options_var,
-                                    searchable=True,
-                                    placeholder="Select column...",
-                                    className="ui-dropdown",
-                                    clearable=True,
-                                ),
-                            ],
-                            className="ui-field",
-                        ),
-                        # indirectness of the studies for this outcome (optional; CINeMA evaluation in NMAstudio)
-                        html.Div(
-                            [
-                                html.P("Indirectness (optional)", className="ui-field-label",
-                                       title="Low / moderate / high indirectness of each study (1/2/3 or l/m/h), "
-                                             "used by the CINeMA evaluation"),
-                                dcc.Dropdown(
-                                    id={"type": "indirselectors", "index": f"{i}"},
-                                    value=_preset_value(preset, "indirect", i, columns) if same(i) else None,
-                                    options=options_var,
-                                    searchable=True,
-                                    placeholder="Select column...",
-                                    className="ui-dropdown",
-                                    clearable=True,
-                                ),
-                            ],
-                            className="ui-field",
-                        ),
+                        html.P(["Dataset", html.Span(" *", className="ui-required", title="Required")],
+                               className="ui-subtitle"),
+                        dcc.Dropdown(id={"type": "outcome_dataset", "index": f"{i}"}, value=ds_of[i],
+                                     options=[c for c in choices
+                                              if outcometype[i] != "time-to-event"
+                                              or format_of(c["value"], fmt1, extra_store) == "iv"],
+                                     clearable=False, className="ui-dropdown setup-dataset-choice"),
                     ],
-                    className="ui-field-grid",
+                    className="setup-option",
+                ) if choices else None,
+                html.P("Variables", className="ui-subtitle setup-section-title"),
+                html.Div(
+                    outcome_grid(i, col_vars[i], opts_of[ds_of[i]], lambda k, i=i: var_value(i, k),
+                                 _preset_value(preset, "rob", i, cols_of[ds_of[i]]) if same(i) else None,
+                                 _preset_value(preset, "indirect", i, cols_of[ds_of[i]]) if same(i) else None),
+                    id={"type": "outcomevars", "index": f"{i}"},
                 ),
                 # the same column chosen for two variables of this outcome (next_outcome in pages/setup.py)
                 html.Div(id={"type": "outcomedup", "index": f"{i}"}, className="setup-dup-message"),
@@ -1134,6 +1088,60 @@ def __variable_selection(
     ]
 
     return selectors_ef
+
+
+def outcome_field_names(data_format, outcome_type):
+    """The variables of an outcome in a dataset of this format (display names; the order is what the import uses)."""
+    a1, a2 = " (intervention 1)", " (intervention 2)"
+    if data_format == "long":
+        return (["Mean", "Standard deviation", "No. of participants"] if outcome_type == "continuous"
+                else ["No. of events", "No. of participants"])
+    if data_format == "contrast":
+        return (["Mean" + a1, "Standard deviation" + a1, "Mean" + a2, "Standard deviation" + a2,
+                 "No. of participants" + a1, "No. of participants" + a2] if outcome_type == "continuous"
+                else ["No. of events" + a1, "No. of participants" + a1, "No. of events" + a2,
+                      "No. of participants" + a2])
+    if data_format == "iv":
+        effect_name = ("Log hazard ratio (intervention 1 vs 2)" if outcome_type == "time-to-event"
+                       else "Treatment effect (intervention 1 vs 2)")
+        return [effect_name, "Standard error of the treatment effect",
+                "No. of participants" + a1 + " (optional)", "No. of participants" + a2 + " (optional)"]
+    return []
+
+
+def outcome_grid(i, names, options, value_of, rob_value=None, indir_value=None):
+    """The fields of outcome i (its columns, risk of bias and indirectness) for the columns `options` of its
+    dataset; value_of(k): the column of field k."""
+    def drop(id_, value, clearable):
+        return dcc.Dropdown(id=id_, value=value, options=options, searchable=True, placeholder="Select column...",
+                            className="ui-dropdown", clearable=clearable)
+    return html.Div(
+        [
+            html.Div(
+                [
+                    html.P([f"{name}"] + ([] if "(optional)" in name else
+                                          [html.Span(" *", className="ui-required", title="Required")]),
+                           className="ui-field-label"),
+                    # one id per field ("outcome-field"): with the same id for all fields of an outcome, values set
+                    # by a callback (guessed columns) went to the wrong field
+                    drop({"type": "variableselectors", "index": f"{i}-{k}"}, value_of(k), "(optional)" in name),
+                ],
+                className="ui-field",
+            )
+            for k, name in enumerate(names)
+        ]
+        # risk of bias of this outcome (optional; the same column may be used for several outcomes)
+        + [
+            html.Div([html.P("Risk of bias (optional)", className="ui-field-label"),
+                      drop({"type": "robselectors", "index": f"{i}"}, rob_value, True)], className="ui-field"),
+            # indirectness of the studies for this outcome (optional; CINeMA evaluation in NMAstudio)
+            html.Div([html.P("Indirectness (optional)", className="ui-field-label",
+                             title="Low / moderate / high indirectness of each study (1/2/3 or l/m/h), used by the "
+                                   "CINeMA evaluation"),
+                      drop({"type": "indirselectors", "index": f"{i}"}, indir_value, True)], className="ui-field"),
+        ],
+        className="ui-field-grid",
+    )
 
 
 def outcome_panel_label(name, i, number_outcomes):

@@ -1560,3 +1560,92 @@ textarea::placeholder {
 
 /* the analysis window: the analysis of each outcome (pages/setup_analysis.py _methods_note) */
 .nma-modal .nma-methods-intro { margin: 0 0 0.35em; }
+
+
+/* the errors of the analysis in R (assets/alerts.py) */
+.r-error-modal .modal-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.r-error-modal .r-error-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    font-weight: 700;
+    color: #fff;
+    background: #b42318;
+    border-radius: 50%;
+}
+.r-error-modal .r-error-lead {
+    margin: 0 0 10px;
+    color: var(--c-ink);
+}
+.r-error-modal .r-error-hint {
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    color: var(--c-ink);
+    background: #fff8ec;
+    border: 1px solid #f1d9a8;
+    border-radius: 8px;
+}
+.r-error-modal .r-error-hint:empty {
+    display: none;
+}
+.r-error-modal .r-error-hint p {
+    margin: 0 0 6px;
+}
+.r-error-modal .r-error-hint .r-error-next {
+    margin: 6px 0 0;
+    color: var(--c-ink-muted);
+}
+.r-error-modal .r-error-details summary {
+    color: var(--c-primary-dark);
+    font-weight: 600;
+    cursor: pointer;
+}
+.r-error-modal .r-error-pre {
+    margin: 6px 0 0;
+    padding: 10px 12px;
+    max-height: 260px;
+    overflow: auto;
+    font-size: 0.85em;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    color: #3a2a2a;
+    background: #faf3f2;
+    border: 1px solid #ecd2cf;
+    border-radius: 6px;
+}
+.r-error-modal .modal-footer {
+    justify-content: flex-start;
+}
+.r-error-modal .r-error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.r-error-modal .r-error-actions:empty {
+    display: none;
+}
+.r-error-modal .r-error-action {
+    text-decoration: none;
+}
+
+/* Results, Converted / Imported Data (AG Grid): the header colour of the former tables, compact rows */
+.results-data-grid {
+    --ag-header-background-color: #f5c198;
+    --ag-font-size: 12px;
+    --ag-row-height: 30px;
+    --ag-header-height: 34px;
+    --ag-odd-row-background-color: rgba(0, 0, 0, 0.04);
+}
+.results-data-grid .ag-header-cell-label {
+    justify-content: center;
+    font-weight: 700;
+}
+.results-data-grid .ag-cell {
+    text-align: center;
+}

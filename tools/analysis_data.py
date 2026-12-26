@@ -18,7 +18,12 @@ MEASURES = {"binary": list(BINARY_MEASURES), "continuous": list(CONTINUOUS_MEASU
 def convertible(net_data):
     """True when the data were imported per arm with their prepared data kept (the measure can be chosen)."""
     return bool(isinstance(net_data, dict) and net_data.get("prepared")
-                and net_data.get("format") in ("long", "contrast"))
+                and net_data.get("format") in ("long", "contrast", "multi"))
+
+
+def multi(net_data):
+    """True for data imported from several datasets (tools/multi_data.py)."""
+    return isinstance(net_data, dict) and net_data.get("format") == "multi"
 
 
 def converted(net_data):
@@ -32,7 +37,7 @@ def info_df(net_data):
     try:
         # (all the outcomes: the prepared data of an import per arm, else the data of all the outcomes kept when some
         # were skipped, else the data of the analysis)
-        if convertible(net_data):
+        if convertible(net_data) and not multi(net_data):
             return pd.read_json(net_data["prepared"], orient="split", dtype=False, convert_dates=False)
         if isinstance(net_data, dict) and net_data.get("full_data"):
             return pd.read_json(get_net_data_json({"data": net_data["full_data"]}), orient="split")
@@ -94,6 +99,12 @@ def reconvert(net_data, measures):
         if all(stored_measure(net_df, k) == m for k, m in enumerate(measures[:n])):
             return net_data
     from tools.functions_modal_SUBMIT_data import convert_prepared
+    if multi(net_data):   # several datasets: each converted with its format, then put together
+        from tools.multi_data import combine
+        data = combine(net_data, list(measures[:n]), convert_prepared)
+        new = dict(net_data)
+        new["data"] = data.to_json(orient="split")
+        return new
     # (no type guessing: the columns as imported, e.g. study IDs "001" stay text)
     prepared = pd.read_json(net_data["prepared"], orient="split", dtype=False, convert_dates=False)
     for k, m in enumerate(measures[:n]):
@@ -112,11 +123,18 @@ def nonpositive_means(net_data, k):
     known."""
     if not convertible(net_data):
         return 0, 0
+    fmt, src = net_data.get("format"), net_data.get("prepared")
+    if multi(net_data):   # (the dataset of the outcome, where it is outcome j)
+        from tools.multi_data import part_of
+        part, j = part_of(net_data, k)
+        if part is None or part.get("format") not in ("long", "contrast"):
+            return 0, 0
+        fmt, src, k = part["format"], part["prepared"], j
     try:
-        prepared = pd.read_json(net_data["prepared"], orient="split", dtype=False, convert_dates=False)
+        prepared = pd.read_json(src, orient="split", dtype=False, convert_dates=False)
     except (ValueError, KeyError):
         return 0, 0
-    cols = ([f"y{k + 1}"] if net_data.get("format") == "long" else [f"y1{k + 1}", f"y2{k + 1}"])
+    cols = ([f"y{k + 1}"] if fmt == "long" else [f"y1{k + 1}", f"y2{k + 1}"])
     vals = pd.concat([pd.to_numeric(prepared[c], errors="coerce") for c in cols if c in prepared.columns]
                      or [pd.Series(dtype=float)]).dropna()
     return int((vals <= 0).sum()), int(len(vals))

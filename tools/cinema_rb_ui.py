@@ -518,6 +518,17 @@ def pairwise_table(net_df, k, store, raw_data=None, settings=None):
         except (ValueError, TypeError):
             raw_df = None
     extra = raw_extra_pairs(raw_df, settings, net_df)
+    # more than one dataset: also the studies of the datasets added (each with its own format and columns)
+    for e in (raw_data.get("extra") or []) if isinstance(raw_data, dict) else []:
+        try:
+            import io
+            o = list(e.get("overall") or [])
+            ovr = [o[0], None, o[1]] if e.get("format") == "long" else [o[0], None, o[1], o[2]]
+            extra += raw_extra_pairs(pd.read_json(io.StringIO(e["data"]), orient="split"),
+                                     {"format": e.get("format"), "overall": ovr}, net_df)
+        except (ValueError, TypeError, KeyError, IndexError):
+            continue
+    extra = list(dict.fromkeys(extra))
     rows = pairwise_rows(net_df, k, trts, extra)
     tests = {}
     try:

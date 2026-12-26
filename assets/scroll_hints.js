@@ -178,7 +178,10 @@
             return true;
         });
         if (relevant) { schedule(); }
-    }).observe(document.documentElement, {childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class']});
+    }).observe(document.documentElement, {childList: true, subtree: true, attributes: true,
+                                           attributeFilter: ['style', 'class', 'open']});
+    // a <details> opened or closed (e.g. "Show them"): its boxes appear or disappear without other changes
+    document.addEventListener('toggle', schedule, true);
     document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', schedule);
     document.addEventListener('DOMContentLoaded', schedule);
