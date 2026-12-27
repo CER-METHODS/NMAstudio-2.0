@@ -1,11 +1,12 @@
-"""Contact page (/contact): a form whose message is opened in the user's email program (mailto:) to the address
-below, or copied to the clipboard; nothing is sent or stored by NMAstudio (clientside callbacks only).
+"""News & Contact page (/contact): the news of NMAstudio (tools/news.py), then a form whose message is opened in the
+user's email program (mailto:) to the address below, or copied to the clipboard; nothing is sent or stored by
+NMAstudio (clientside callbacks only).
 Styles: assets/contact.css (shared pieces from assets/theme.css)."""
 
 import dash
 from dash import html, dcc, Input, Output, State, clientside_callback
 
-dash.register_page(__name__, path="/contact", name="Contact")
+dash.register_page(__name__, path="/contact", name="News & Contact")
 
 CONTACT_EMAIL = "anna.chaimani@medisin.uio.no"
 
@@ -16,6 +17,38 @@ SUBJECTS = [
     "Collaboration or training",
     "Other",
 ]
+
+
+def _news():
+    """The news by month, from the newest to the oldest (tools/news.py)."""
+    import datetime
+    from tools.news import NEWS, SHOWN
+
+    def month(m):
+        try:
+            when = datetime.date.fromisoformat(m["month"] + "-01").strftime("%B %Y")
+        except (KeyError, ValueError):
+            when = str(m.get("month", ""))
+        items = []
+        for n in m.get("items") or []:
+            link = ([" ", html.A(n.get("link_text") or "More", href=n["link"], target="_blank",
+                                 className="news-link")] if n.get("link") else [])
+            items.append(html.Li([html.B(n.get("title", "")), html.Span([n.get("text", "")] + link)],
+                                 className="news-item"))
+        return html.Div([html.H4(when, className="news-month"), html.Ul(items, className="news-list")],
+                        className="news-block")
+    # (from the newest to the oldest: the months, and the items of each month, written from the oldest in NEWS)
+    months = [dict(m, items=list(reversed(m.get("items") or [])))
+              for m in sorted(NEWS, key=lambda m: m.get("month", ""), reverse=True)]
+    if not months:
+        return None
+    shown, older = months[:SHOWN], months[SHOWN:]
+    return html.Div([
+        html.H3("What's new", className="news-heading"),
+        *[month(m) for m in shown],
+        html.Details([html.Summary("Older news"), *[month(m) for m in older]], className="news-older")
+        if older else None,
+    ], className="ui-card news-card")
 
 
 def _field(label, control, required=False, hint=None):
@@ -33,18 +66,20 @@ layout = html.Div(
         html.Div(
             html.Div(
                 [
-                    html.Span("Contact", className="ui-eyebrow"),
-                    html.H2("Contact us", className="ui-heading"),
-                    html.P("Found a bug, have an idea for a new feature or a question about NMAstudio or NMA-KIT? "
-                           "Write to us: the form opens a new email in your email program with your message, "
-                           "ready to send.", className="ui-intro"),
+                    html.Span("News & Contact", className="ui-eyebrow"),
+                    html.H2("News and contact", className="ui-heading"),
+                    html.P("What is new in NMAstudio, and how to reach us: found a bug, have an idea for a new "
+                           "feature or a question about NMAstudio or NMA-KIT? The form below opens a new email in "
+                           "your email program with your message, ready to send.", className="ui-intro"),
                 ],
                 className="ui-hero-text",
             ),
             className="ui-hero ui-hero-compact",
         ),
+        _news(),
         html.Div(
             [
+                html.H3("Contact us", className="news-heading"),
                 _field("Subject", dcc.Dropdown(id="contact_subject",
                                                options=[{"label": s, "value": s} for s in SUBJECTS],
                                                value=None, placeholder="Choose a subject...", clearable=False,

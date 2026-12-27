@@ -107,3 +107,55 @@
 @media (max-width: 700px) {
     .nma-contact .contact-subject { max-width: none; }
 }
+
+/* the news by month (tools/news.py): above the form, in a card as wide as the form */
+.nma-contact .news-card {
+    max-width: 860px;
+    margin: 0 auto 1.4em;
+    padding: 1.4em 1.9em;
+}
+.nma-contact .news-heading {
+    margin: 0 0 0.4em;
+    font-size: 1.25em;
+    font-weight: 700;
+    color: var(--c-ink);
+}
+.nma-contact .news-block + .news-block {
+    margin-top: 0.6em;
+    padding-top: 0.6em;
+    border-top: 1px solid #e3ecec;
+}
+.nma-contact .news-month {
+    margin: 0.5em 0 0.4em;
+    font-size: 1.02em;
+    font-weight: 700;
+    color: var(--c-primary-dark);
+}
+.nma-contact .news-list {
+    margin: 0;
+    padding-left: 1.2em;
+}
+.nma-contact .news-item {
+    margin: 0 0 0.5em;
+    color: var(--c-ink);
+    font-size: 15px;
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.nma-contact .news-item b {
+    margin-right: 0.35em;
+}
+.nma-contact .news-item b::after {
+    content: ":";
+}
+.nma-contact .news-link {
+    color: var(--c-primary-dark);
+    font-weight: 600;
+}
+.nma-contact .news-older summary {
+    margin-top: 0.6em;
+    color: var(--c-primary-dark);
+    font-weight: 600;
+    cursor: pointer;
+}
